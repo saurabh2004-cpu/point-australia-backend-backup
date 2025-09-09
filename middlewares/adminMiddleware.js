@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken"
 import Admin from "../models/admin.schema.js";
 import ApiError from "../utils/apiError.js";
+import ApiResponse from "../utils/apiResponse.js";
 
 const verifyAdmin = async (req, res, next) => {
 
@@ -8,7 +9,7 @@ const verifyAdmin = async (req, res, next) => {
         const token = req.headers.authorization?.split(" ")[1] || req.cookies?.accessToken;
 
         if (!token) {
-            throw new ApiError(401, "Unauthorized request")
+            return res.json(new ApiResponse(400, null, "unauthoruized request"));
         }
 
         const decodedToken = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET)

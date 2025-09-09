@@ -127,8 +127,14 @@ const createProduct = async (req, res) => {
 // Get all products with pagination and filtering
 const getAllProducts = async (req, res) => {
 
-    // await Product.deleteMany({});
-    // return res.status(200).json(new ApiResponse(200, [], "Products deleted successfully"));
+    const p = await Product.find({}).populate([
+        { path: 'pricingGroup' },
+        { path: 'commerceCategoriesOne' },
+        { path: 'commerceCategoriesTwo' },
+        { path: 'commerceCategoriesThree' },
+        { path: 'typesOfPacks' }
+    ]);
+    return res.status(200).json(new ApiResponse(200, p, "Products deleted successfully"));
     try {
         const {
             page = 1,
@@ -254,7 +260,7 @@ const getAllProducts = async (req, res) => {
             limit: parseInt(limit)
         };
 
-        const products = await Product.aggregatePaginate(aggregate, options);
+        const products = await Product.aggregatePaginate(aggregate);
 
         res.status(200).json(
             new ApiResponse(200, products, "Products retrieved successfully")
@@ -680,7 +686,6 @@ const importProducts = async (req, res) => {
                     console.log(`Processing pack types: ${typesOfPacks}`);
                     packsTypeDocs = await parsePackTypes(typesOfPacks);
                 }
-
 
                 // Excluded units
                 const excludedUnitsDocs = [];

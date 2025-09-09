@@ -215,6 +215,10 @@ const changeCurrentPassword = async (req, res) => {
 //6.get current admin
 const getCurrentAdmin = async (req, res) => {
 
+    if(!req.admin){
+        res.json(new ApiResponse(400, null, "user not found"))
+    }
+
     return res
         .status(200)
         .json(new ApiResponse(200, req.admin, "current user fetched succusssfully"))

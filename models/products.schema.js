@@ -55,7 +55,7 @@ const productSchema = new mongoose.Schema(
         pricingGroup: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "PricingGroups",
-            required: true
+            // required: true
         },
 
         displayInWebsite: {
