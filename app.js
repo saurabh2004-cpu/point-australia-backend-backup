@@ -27,13 +27,13 @@
     import subCategoryRoutes from './routes/subCategory.routes.js'
     import badgeRoutes from './routes/badge.routes.js'
     import pricingGroupsRoutes from './routes/pricingGroups.routes.js'
-    import pricingGroupsDiscountRoutes from './routes/pricingGroupsDiscount.routes.js'
+    import itemBasedDiscountroutes from './routes/itemBasedDiscounts.routes.js'
     import taxRoutes from './routes/tax.routes.js'
     import deliveryVendorRoutes from './routes/deliveryVendor.routes.js'
     import packsTypesRoutes from './routes/packsTypes.routes.js'
     import productroutes from './routes/products.routes.js'
     import salesOrderroutes from './routes/salesOrder.routes.js'
-    import itemBasedDiscountroutes from './routes/itemBasedDiscount.routes.js'
+    import pricingGroupsDiscountRoutes from './routes/pricingGroupsDiscounts.route.js'
 
 
 
@@ -51,7 +51,7 @@
 
     app.use('/api/v1/pricing-groups', pricingGroupsRoutes) //done
 
-    app.use('/api/v1/pricing-groups-discount', pricingGroupsDiscountRoutes) //done
+    app.use('/api/v1/item-based-discount', itemBasedDiscountroutes) //done
 
     app.use('/api/v1/tax', taxRoutes) //done
 
@@ -61,9 +61,9 @@
 
     app.use('/api/v1/products', productroutes) //done
 
-    app.use('/api/v1/sales-order', salesOrderroutes)
+    app.use('/api/v1/sales-order', salesOrderroutes) //done
 
-    app.use('/api/v1/item-based-discount', itemBasedDiscountroutes)
+    app.use('/api/v1/pricing-groups-discount', pricingGroupsDiscountRoutes)
 
 
     export { app }

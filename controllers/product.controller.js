@@ -434,6 +434,87 @@ const deleteProduct = async (req, res) => {
     }
 };
 
+const getProductsPackTypes = async (req, res) => {
+
+    try {
+        const packTypes = await Product.findOne({ sku: req.params.sku })
+            .populate('typesOfPacks');
+
+        console.log("Pack types:", packTypes);
+
+        if (!packTypes) {
+            return res.json(new ApiResponse(400, null, "Product not found "))
+        }
+
+
+        res.status(200).json(new ApiResponse(200, packTypes.typesOfPacks, "Pack types retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+const extractQuantityFromPackType = (packTypeString) => {
+    if (!packTypeString) return 1;
+
+    // Convert to lowercase for easier matching
+    const lowerStr = packTypeString.toLowerCase().trim();
+
+    // Remove common prefixes and clean the string
+    const cleanStr = lowerStr.replace(/^(pack of |carton of |box of |case of )/i, '');
+
+    // Extract number using regex
+    const numberMatch = cleanStr.match(/(\d+)/);
+
+    if (numberMatch) {
+        return parseInt(numberMatch[1], 10);
+    }
+
+    // Default cases
+    if (lowerStr.includes('each')) return 1;
+    if (lowerStr.includes('dozen')) return 12;
+    if (lowerStr.includes('pair')) return 2;
+
+    return 1; // Default quantity
+};
+
+// Function to parse multiple pack types from comma-separated string
+const parsePackTypes = async (typesOfPacksString) => {
+    if (!typesOfPacksString) return [];
+
+    const packTypes = [];
+    const packStrings = typesOfPacksString.split(',').map(s => s.trim()).filter(s => s);
+
+    for (const packString of packStrings) {
+        if (!packString) continue;
+
+        const quantity = extractQuantityFromPackType(packString);
+        const cleanName = packString.trim();
+
+        // Check if pack type already exists
+        let packTypeDoc = await PacksType.findOne({
+            name: { $regex: new RegExp(`^${cleanName}$`, "i") }
+        });
+
+        if (!packTypeDoc) {
+            // Create new pack type
+            packTypeDoc = await PacksType.create({
+                name: cleanName,
+                quantity: quantity
+            });
+            console.log(`Created new pack type: ${cleanName} (Quantity: ${quantity})`);
+        } else if (packTypeDoc.quantity !== quantity) {
+            // Update quantity if different
+            packTypeDoc.quantity = quantity;
+            await packTypeDoc.save();
+            console.log(`Updated pack type quantity: ${cleanName} -> ${quantity}`);
+        }
+
+        packTypes.push(packTypeDoc._id);
+    }
+
+    return packTypes;
+};
+
 // Import products from CSV (Simplified version for reference structure)
 const importProducts = async (req, res) => {
     const file = req.file;
@@ -593,24 +674,13 @@ const importProducts = async (req, res) => {
                     }
                 }
 
-                // Types of packs
-                let packsTypeDoc = null;
+                // Enhanced Types of packs parsing - Handle multiple pack types
+                let packsTypeDocs = [];
                 if (typesOfPacks) {
-                    const packTypeName = typesOfPacks.split(",")[0].trim();
-                    if (packTypeName) {
-                        packsTypeDoc = await PacksType.findOne({
-                            name: { $regex: new RegExp(packTypeName, "i") }
-                        });
-
-                        if (!packsTypeDoc) {
-                            packsTypeDoc = await PacksType.create({
-                                name: packTypeName,
-                                quantity: packTypeName
-                            });
-                            console.log(`Created new packs type: ${packTypeName}`);
-                        }
-                    }
+                    console.log(`Processing pack types: ${typesOfPacks}`);
+                    packsTypeDocs = await parsePackTypes(typesOfPacks);
                 }
+
 
                 // Excluded units
                 const excludedUnitsDocs = [];
@@ -647,7 +717,7 @@ const importProducts = async (req, res) => {
                     existingProduct.pricingGroup = pricingGroupDoc?._id;
                     existingProduct.sellingUOMUnit = sellingUOMUnit;
                     existingProduct.stockLevel = cleanStockLevel;
-                    existingProduct.typesOfPacks = packsTypeDoc?._id;
+                    existingProduct.typesOfPacks = packsTypeDocs.map(doc => doc._id);
                     existingProduct.excludedUnitsOnStore = excludedUnitsDocs;
                     existingProduct.displayInWebsite = cleanDisplayInWebsite;
                     existingProduct.inactive = cleanInactive;
@@ -674,7 +744,7 @@ const importProducts = async (req, res) => {
                         pricingGroup: pricingGroupDoc?._id,
                         sellingUOMUnit: sellingUOMUnit,
                         stockLevel: cleanStockLevel,
-                        typesOfPacks: packsTypeDoc?._id,
+                        typesOfPacks: packsTypeDocs.map(doc => doc._id),
                         excludedUnitsOnStore: excludedUnitsDocs,
                         displayInWebsite: cleanDisplayInWebsite,
                         inactive: cleanInactive,
@@ -719,53 +789,75 @@ const importProducts = async (req, res) => {
 };
 
 
+
+
 // Export products to CSV
 const exportProductsCSV = async (req, res) => {
     try {
-        const products = await Product.find()
-            .populate('pricingGroup', 'name')
-            .populate('commerceCategoriesOne', 'name')
-            .populate('commerceCategoriesTwo', 'name')
-            .populate('commerceCategoriesThree', 'name')
-            .populate('typesOfPacks', 'name')
-            .sort({ sku: 1 });
+        // Fetch all products with populated references
+        const products = await Product.find({})
+            .populate('pricingGroup')
+            .populate('commerceCategoriesOne')
+            .populate('commerceCategoriesTwo')
+            .populate('commerceCategoriesThree')
+            .populate('typesOfPacks')
+            .populate('excludedUnitsOnStore');
 
-        if (!products || products.length === 0) {
-            throw new ApiError(404, "No products found");
-        }
+        // Create CSV header rows (exactly matching the import format)
+        const headerRow1 = ',SKU,Product Name,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,Product Description,,,';
+        const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
+        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes';
 
-        // Create CSV header
-        let csvData = 'SKU,Product Name,Each Price,Type,Stock Level,Pricing Group,Brand,Category,SubCategory,Packs Type,Display in Website,Inactive\n';
+        // Prepare CSV content
+        let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
 
-        // Add product data
-        products.forEach((product) => {
+        // Add product rows
+        for (const product of products) {
             const row = [
-                `"${product.sku.replace(/"/g, '""')}"`,
-                `"${product.ProductName.replace(/"/g, '""')}"`,
-                product.eachPrice,
-                `"${product.type.replace(/"/g, '""')}"`,
-                product.stockLevel,
-                `"${product.pricingGroup?.name.replace(/"/g, '""') || ''}"`,
-                `"${product.commerceCategoriesOne?.name.replace(/"/g, '""') || ''}"`,
-                `"${product.commerceCategoriesTwo?.name.replace(/"/g, '""') || ''}"`,
-                `"${product.commerceCategoriesThree?.name.replace(/"/g, '""') || ''}"`,
-                `"${product.typesOfPacks?.name.replace(/"/g, '""') || ''}"`,
+                product.internalId || '',
+                product.sku || '',
+                product.ProductName || '',
+                product.eachPrice ? product.eachPrice.toFixed(2) + ' ' : '0.00 ',
+                product.type || 'Inventory Item',
+                product.primaryUnitsType || '',
+                product.sellingUOMUnit || '',
+                product.stockLevel?.toString() || '0',
+                product.typesOfPacks?.map(pack => pack.name).join(',') || '',
+                product.excludedUnitsOnStore?.map(unit => unit.name).join(',') || '',
+                product.pricingGroup?.name || '',
                 product.displayInWebsite ? 'Yes' : 'No',
-                product.inactive ? 'Yes' : 'No'
-            ].join(',');
+                product.inactive ? 'Yes' : 'No',
+                product.commerceCategoriesOne?.name || '',
+                product.commerceCategoriesTwo?.name || '',
+                product.commerceCategoriesThree?.name || '',
+                product.storeDescription || '',
+                product.pageTitle || '',
+                product.eachBarcodes || '',
+                product.packBarcodes || ''
+            ];
 
-            csvData += row + '\n';
-        });
+            // Convert all fields to strings and escape fields that contain commas by wrapping in quotes
+            const escapedRow = row.map(field => {
+                const fieldString = String(field || '');
+                if (fieldString.includes(',') || fieldString.includes('"') || fieldString.includes('\n')) {
+                    return `"${fieldString.replace(/"/g, '""')}"`;
+                }
+                return fieldString;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
 
         // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', 'attachment; filename="products_export.csv"');
-        res.setHeader('Content-Length', Buffer.byteLength(csvData, 'utf8'));
+        res.setHeader('Content-Disposition', 'attachment; filename=products_export.csv');
 
-        res.status(200).send(csvData);
+        // Send the CSV content
+        res.send(csvContent);
 
     } catch (error) {
-        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+        console.error('Error exporting products:', error);
+        throw new ApiError(500, 'Failed to export products');
     }
 };
 
@@ -777,5 +869,6 @@ export {
     updateProduct,
     deleteProduct,
     importProducts,
-    exportProductsCSV
+    exportProductsCSV,
+    getProductsPackTypes
 };

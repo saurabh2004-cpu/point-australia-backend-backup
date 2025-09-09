@@ -40,12 +40,12 @@ const SalesOrderSchema = new mongoose.Schema({
         required: true
     },
     packQuantity: {
-        type: Number,
+        type: String,
         required: true,
         min: 0
     },
-    quantity: {
-        type: Number,
+    unitsQuantity: {
+        type: String,
         required: true,
         min: 0
     },
@@ -58,15 +58,6 @@ const SalesOrderSchema = new mongoose.Schema({
         default: 0
     }
 }, { timestamps: true });
-
-// Calculate final amount before saving
-SalesOrderSchema.pre('save', function (next) {
-    if (this.packQuantity && this.quantity) {
-        const total = this.packQuantity * this.quantity;
-        this.finalAmount = total * this.amount;
-    }
-    next();
-});
 
 
 // Index for better query performance

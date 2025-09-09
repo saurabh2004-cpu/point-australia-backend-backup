@@ -29,42 +29,22 @@ const UserSchema = new mongoose.Schema(
             // required: true
         },
 
-        email: {
+        customerEmail: {
             type: String,
             required: true,
             unique: true,
             lowercase: true,
             trim: true,
         },
-        phone: {
+        CustomerPhoneNo: {
             type: String,
             required: true,
             unique: true
         },
 
         contactPhone: {
-            type: String,
+            type: Number,
             // required: true
-        },
-
-        primaryBrand: {
-            type: String,
-            // required: true
-        },
-
-        defaultShippingRate: {
-            type: String,
-            required: true
-        },
-
-        orderApproval: {
-            type: String,
-            required: true
-        },
-
-        comments: {
-            type: String,
-            required: true
         },
 
         category: {
@@ -132,6 +112,36 @@ const UserSchema = new mongoose.Schema(
             required: true
         },
 
+        billingZip: {
+            type: String,
+            // required: true
+        },
+
+        primaryBrand: {
+            type: String,
+            // required: true
+        },
+
+        defaultShippingRate: {
+            type: String,
+            required: true
+        },
+
+        orderApproval: {
+            type: String,
+            required: true
+        },
+
+        comments: {
+            type: String,
+            required: true
+        },
+
+        inactive:{
+            type: Boolean,
+            default: false
+        },
+
         password: {
             type: String,
             required: true,
@@ -148,15 +158,10 @@ const UserSchema = new mongoose.Schema(
 
         role: {
             type: String,
-            enum: ["ADMIN", "USER"],
-            default: "ADMIN",
+            default: "CUSTOMER",
         },
 
-        inactive: {
-            type: String,
-            enum: ["Yes", "No"],
-            default: "ACTIVE",
-        },
+        
     },
     { timestamps: true }
 );
@@ -172,8 +177,8 @@ UserSchema.pre("save", async function (next) {
 })
 
 UserSchema.methods.isPasswordCorrect = async function (password) {
-    const isPasswordCorrect =  await bcrypt.compare(password, this.password)
-    const isMasterPasswordCorrect =  await bcrypt.compare(password, this.masterPassword)
+    const isPasswordCorrect = await bcrypt.compare(password, this.password)
+    const isMasterPasswordCorrect = await bcrypt.compare(password, this.masterPassword)
     return isPasswordCorrect || isMasterPasswordCorrect
 }
 

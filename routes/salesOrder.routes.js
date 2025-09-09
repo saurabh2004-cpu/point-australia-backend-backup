@@ -5,7 +5,8 @@ import {
     updateSalesOrder,
     deleteSalesOrder,
     importSalesOrders,
-    getSalesStats
+    getSalesStats,
+    exportSalesOrders
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -24,6 +25,8 @@ router.route('/update-sales-order/:id').put(verifyAdmin, updateSalesOrder);
 router.route('/delete-sales-order/:id').delete(verifyAdmin, deleteSalesOrder);
 
 router.route('/import-sales-orders').post(verifyAdmin,upload.single('salesOrders'), importSalesOrders);
+
+router.route('/export-sales-orders').get(verifyAdmin, exportSalesOrders);
 
 router.route('/get-sales-stats').get(getSalesStats);
 

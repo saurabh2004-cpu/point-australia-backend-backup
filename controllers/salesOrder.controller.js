@@ -3,19 +3,49 @@ import csv from 'csv-parser';
 import fs from 'fs';
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
+import Product from '../models/products.schema.js';
+import { formatDate } from 'date-fns';
 
 
 // Create a new sales order
 const createSalesOrder = async (req, res) => {
+    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, amount } = req.body
     try {
-        if (!req.body) {
-            return res.json(new ApiResponse(400, null, "Request body is empty"));
+        if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
+            return res.json(new ApiResponse(400, null, "All Fields are required"));
         }
 
-        const salesOrder = new SalesOrder(req.body);
+        const product = await Product.findOne({ sku: itemSku });
+        if (!product) {
+            return res.json(new ApiResponse(400, null, "Product not found"));
+        }
 
+        const salesOrder = new SalesOrder({
+            date: date ? date : new Date().toISOString().split('T')[0],
+            documentNumber,
+            customerName,
+            salesChannel,
+            trackingNumber: trackingNumber ?? '',
+            shippingAddress,
+            billingAddress,
+            customerPO,
+            itemSku,
+            packQuantity,
+            unitsQuantity,
+            amount
+        });
 
         const savedOrder = await salesOrder.save();
+
+        if (!savedOrder) {
+            return res.json(new ApiResponse(400, null, "Error creating sales order"));
+        }
+
+        // Deduct stock level
+        product.stockLevel -= (packQuantity * unitsQuantity);
+        await product.save();
+
+
         res.json(new ApiResponse(200, savedOrder, "Sales order created successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
@@ -24,9 +54,9 @@ const createSalesOrder = async (req, res) => {
 
 // Get all sales orders with optional filtering
 const getSalesOrders = async (req, res) => {
-    const deletedOrders = await SalesOrder.find({});
+    // const deletedOrders = await SalesOrder.find({});
 
-    return res.json(new ApiResponse(200, deletedOrders, "Sales orders deleted successfully"));
+    // return res.json(new ApiResponse(200, deletedOrders, "Sales orders deleted successfully"));
     try {
         const {
             page = 1,
@@ -52,7 +82,7 @@ const getSalesOrders = async (req, res) => {
 
         const options = {
             page: parseInt(page),
-            limit: parseInt(limit),
+            // limit: parseInt(limit),
             sort: { date: -1 }
         };
 
@@ -63,7 +93,7 @@ const getSalesOrders = async (req, res) => {
 
         const total = await SalesOrder.countDocuments(query);
 
-        res.json(new ApiResponse(200, {salesOrders,total:salesOrders.length}, "Sales orders retrieved successfully", total));
+        res.json(new ApiResponse(200, { salesOrders, total: salesOrders.length }, "Sales orders retrieved successfully", total));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
@@ -119,119 +149,116 @@ const deleteSalesOrder = async (req, res) => {
 
 
 const importSalesOrders = async (req, res) => {
-  try {
-    const file = req.file;
-    if (!file) {
-      return res.status(400).json({ error: "No file uploaded" });
+    try {
+        const file = req.file;
+        if (!file) {
+            return res.status(400).json({ error: "No file uploaded" });
+        }
+
+        const filePath = file.path;
+        const rows = [];
+
+        // Step 1: Read raw CSV
+        await new Promise((resolve, reject) => {
+            fs.createReadStream(filePath)
+                .pipe(csv({ headers: false })) // Don't auto-use first row as header
+                .on("data", (row) => rows.push(row))
+                .on("end", resolve)
+                .on("error", reject);
+        });
+
+        if (rows.length < 4) {
+            return res.status(400).json({ error: "CSV does not have enough rows" });
+        }
+
+        // Step 2: Find the actual header row (look for "Date" in the first column)
+        let headerRowIndex = -1;
+        for (let i = 0; i < rows.length; i++) {
+            if (rows[i][0] === "Date") {
+                headerRowIndex = i;
+                break;
+            }
+        }
+
+        if (headerRowIndex === -1) {
+            return res.status(400).json({ error: "Could not find header row with 'Date' column" });
+        }
+
+        // Get headers from the identified row
+        const headers = Object.values(rows[headerRowIndex]).map((h) => h.trim());
+
+        // Data starts from the row after the header
+        const dataRows = rows.slice(headerRowIndex + 1);
+
+        const salesOrders = [];
+
+        for (const rowObj of dataRows) {
+            // Skip empty rows
+            if (!rowObj || !rowObj[0] || rowObj[0].trim() === "") continue;
+
+            const row = {};
+            headers.forEach((header, idx) => {
+                row[header] = rowObj[idx] || "";
+            });
+
+            // Skip rows that don't have essential data
+            if (!row.Date || !row["Document Number"] || !row.Item) continue;
+
+            // Extract numbers from pack description (e.g., "Pack of 6" → 6)
+            const packText = row.Units || "";
+            let packQty = 0;
+
+            // Handle different pack formats
+            if (packText.toLowerCase().includes("pack of")) {
+                packQty = parseInt(packText.replace(/\D/g, "")) || 0;
+            } else if (packText.toLowerCase().includes("carton of")) {
+                packQty = parseInt(packText.replace(/\D/g, "")) || 0;
+            } else if (packText.toLowerCase() === "each") {
+                packQty = 1;
+            } else {
+                // Default to 1 if we can't determine
+                packQty = 1;
+            }
+
+            const qty = Number(row.Quantity) || 0;
+            const amount = Number(row.Amount) || 0;
+
+            // Clean up addresses - they might have newlines
+            const shippingAddress = (row["Shipping Address"] || "").replace(/\n/g, ", ");
+            const billingAddress = (row["Billing Address"] || "").replace(/\n/g, ", ");
+
+
+            salesOrders.push({
+                date: new Date(row.Date),
+                documentNumber: row["Document Number"],
+                customerName: row.Name,
+                salesChannel: row["Sales Channel"],
+                trackingNumber: row["Tracking #1"] || null,
+                shippingAddress: shippingAddress,
+                billingAddress: billingAddress,
+                customerPO: row["Customer PO#"] || null,
+                itemSku: row.Item,
+                packQuantity: packQty,
+                unitsQuantity: qty,
+                amount: amount,
+            });
+        }
+
+        if (salesOrders.length > 0) {
+            await SalesOrder.insertMany(salesOrders);
+            console.log(`✅ ${salesOrders.length} sales orders imported successfully!`);
+            return res.json(new ApiResponse(200, null, `${salesOrders.length} sales orders imported successfully`));
+        } else {
+            return res.json(new ApiResponse(400, null, "No valid records found in CSV"));
+        }
+    } catch (err) {
+        console.error("❌ Error importing sales orders:", err);
+        return res.json(new ApiResponse(500, null, "Failed to import sales orders"));
     }
-
-    const filePath = file.path;
-    const rows = [];
-
-    // Step 1: Read raw CSV
-    await new Promise((resolve, reject) => {
-      fs.createReadStream(filePath)
-        .pipe(csv({ headers: false })) // Don't auto-use first row as header
-        .on("data", (row) => rows.push(row))
-        .on("end", resolve)
-        .on("error", reject);
-    });
-
-    if (rows.length < 4) {
-      return res.status(400).json({ error: "CSV does not have enough rows" });
-    }
-
-    // Step 2: Find the actual header row (look for "Date" in the first column)
-    let headerRowIndex = -1;
-    for (let i = 0; i < rows.length; i++) {
-      if (rows[i][0] === "Date") {
-        headerRowIndex = i;
-        break;
-      }
-    }
-    
-    if (headerRowIndex === -1) {
-      return res.status(400).json({ error: "Could not find header row with 'Date' column" });
-    }
-
-    // Get headers from the identified row
-    const headers = Object.values(rows[headerRowIndex]).map((h) => h.trim());
-    
-    // Data starts from the row after the header
-    const dataRows = rows.slice(headerRowIndex + 1);
-
-    const salesOrders = [];
-    
-    for (const rowObj of dataRows) {
-      // Skip empty rows
-      if (!rowObj || !rowObj[0] || rowObj[0].trim() === "") continue;
-      
-      const row = {};
-      headers.forEach((header, idx) => {
-        row[header] = rowObj[idx] || "";
-      });
-
-      // Skip rows that don't have essential data
-      if (!row.Date || !row["Document Number"] || !row.Item) continue;
-
-      // Extract numbers from pack description (e.g., "Pack of 6" → 6)
-      const packText = row.Units || "";
-      let packQty = 0;
-      
-      // Handle different pack formats
-      if (packText.toLowerCase().includes("pack of")) {
-        packQty = parseInt(packText.replace(/\D/g, "")) || 0;
-      } else if (packText.toLowerCase().includes("carton of")) {
-        packQty = parseInt(packText.replace(/\D/g, "")) || 0;
-      } else if (packText.toLowerCase() === "each") {
-        packQty = 1;
-      } else {
-        // Default to 1 if we can't determine
-        packQty = 1;
-      }
-      
-      const qty = Number(row.Quantity) || 0;
-      const amount = Number(row.Amount) || 0;
-
-      // Clean up addresses - they might have newlines
-      const shippingAddress = (row["Shipping Address"] || "").replace(/\n/g, ", ");
-      const billingAddress = (row["Billing Address"] || "").replace(/\n/g, ", ");
-
-      salesOrders.push({
-        date: new Date(row.Date),
-        documentNumber: row["Document Number"],
-        customerName: row.Name,
-        salesChannel: row["Sales Channel"],
-        trackingNumber: row["Tracking #1"] || null,
-        shippingAddress: shippingAddress,
-        billingAddress: billingAddress,
-        customerPO: row["Customer PO#"] || null,
-        itemSku: row.Item,
-        packQuantity: packQty,
-        quantity: qty,
-        amount: amount,
-        finalAmount: amount, // The CSV already has the final amount calculated
-      });
-    }
-
-    if (salesOrders.length > 0) {
-      await SalesOrder.insertMany(salesOrders);
-      console.log(`✅ ${salesOrders.length} sales orders imported successfully!`);
-      return res.status(200).json({
-        message: "Sales orders imported successfully",
-        count: salesOrders.length,
-      });
-    } else {
-      return res.status(400).json({ error: "No valid records found in CSV" });
-    }
-  } catch (err) {
-    console.error("❌ Error importing sales orders:", err);
-    return res.status(500).json({ error: "Failed to import sales orders" });
-  }
 };
 
 //  sales orders to CSV
-const SalesOrders = async (req, res) => {
+const exportSalesOrders = async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
 
@@ -248,33 +275,54 @@ const SalesOrders = async (req, res) => {
             return res.json(new ApiResponse(404, null, "No sales orders found"));
         }
 
-        // Transform data to match CSV format
-        const csvData = salesOrders.map(order => ({
-            Date: order.date.toISOString().split('T')[0],
-            'Document Number': order.documentNumber,
-            Name: order.customerName,
-            'Sales Channel': order.salesChannel,
-            'Tracking #1': order.trackingNumber,
-            'Shipping Address': order.shippingAddress,
-            'Billing Address': order.billingAddress,
-            'Customer PO#': order.customerPO,
-            Item: order.itemSku,
-            Units: order.packQuantity,
-            Quantity: order.quantity,
-            Amount: order.amount
-        }));
+        // Create the exact same header structure as the import CSV
+        const headerRow1 = ',Order number,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
+        const headerRow2 = ',,,,,,,,,,,';
+        const headerRow3 = 'Date,Document Number,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
 
-        // Convert to CSV
-        const parser = new Parser();
-        const csv = parser.parse(csvData);
+        // Prepare CSV content with the exact same structure
+        let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
 
-        // Set headers for file download
+        // Add data rows
+        for (const order of salesOrders) {
+            const row = [
+                order.date ,
+                order.documentNumber || '',
+                order.customerName || '',
+                order.salesChannel || '',
+                order.trackingNumber || '',
+                order.shippingAddress || '',
+                order.billingAddress || '',
+                order.customerPO || '',
+                order.itemSku || '',
+                // Convert pack quantity back to descriptive format
+                order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
+                order.unitsQuantity || '',
+                order.amount ? `${order.amount} ` : '0.00 ' // Add space after amount like in CSV
+            ];
+
+            // Escape fields that contain commas by wrapping in quotes
+            const escapedRow = row.map(field => {
+                const fieldString = String(field || '');
+                if (fieldString.includes(',') || fieldString.includes('"') || fieldString.includes('\n')) {
+                    return `"${fieldString.replace(/"/g, '""')}"`;
+                }
+                return fieldString;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
+
+        // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', 'attachment; filename=sales-orders-.csv');
+        res.setHeader('Content-Disposition', 'attachment; filename=sales-orders-export.csv');
+        
+        // Send the CSV content
+        res.send(csvContent);
 
-        res.send(csv);
     } catch (error) {
-        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+        console.error('Error exporting sales orders:', error);
+        throw new ApiError(500, 'Failed to export sales orders');
     }
 };
 
@@ -352,6 +400,6 @@ export {
     updateSalesOrder,
     deleteSalesOrder,
     importSalesOrders,
-    SalesOrders,
+    exportSalesOrders,
     getSalesStats
 };

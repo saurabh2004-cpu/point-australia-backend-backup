@@ -6,7 +6,8 @@ import {
     updateProduct,
     deleteProduct,
     importProducts,
-    exportProductsCSV
+    exportProductsCSV,
+    getProductsPackTypes
 } from "../controllers/product.controller.js";
 import { Router } from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -25,6 +26,8 @@ router.route('/get-product-by-sku/:sku').get(getProductBySku);
 router.route('/update-product/:id').put(verifyAdmin, updateProduct);
 
 router.route('/delete-product/:id').delete(verifyAdmin,deleteProduct);
+
+router.route('/get-products-pack-types/:sku').get(getProductsPackTypes);
 
 router.route('/import-products').post(
     verifyAdmin,

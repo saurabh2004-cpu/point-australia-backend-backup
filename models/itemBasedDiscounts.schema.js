@@ -2,7 +2,7 @@
 import mongoose from "mongoose";
 import mongooseAggregatePaginate from "mongoose-aggregate-paginate-v2";
 
-const pricingGroupDiscountSchema = new mongoose.Schema(
+const itemBasedDiscountsschema = new mongoose.Schema(
     {
         productSku: {
             type: String,
@@ -28,6 +28,6 @@ const pricingGroupDiscountSchema = new mongoose.Schema(
 );
 
 
-const PricingGroupDiscount = mongoose.model("PricingGroupDiscount", pricingGroupDiscountSchema);
+const ItemBasedDiscounts = mongoose.model("ItemBasedDiscounts", itemBasedDiscountsschema);
 
-export default PricingGroupDiscount;
+export default ItemBasedDiscounts;

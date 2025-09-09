@@ -196,7 +196,7 @@ const changeCurrentPassword = async (req, res) => {
         throw new ApiError(400, "new password can not be same as old password")
     }
 
-    const admin = await Admin.findById(req.admin?._id)
+    const admin = await Admin.findById(req.user?._id)
     const isPasswordCorrect = await admin.isPasswordCorrect(oldPassword)
 
     if (!isPasswordCorrect) {
@@ -218,6 +218,35 @@ const getCurrentAdmin = async (req, res) => {
     return res
         .status(200)
         .json(new ApiResponse(200, req.admin, "current user fetched succusssfully"))
+}
+
+
+const createNewAdmin = async (req, res) => {
+
+    const { email, password } = req.body;
+
+    if ([email, password].some((field) => field?.trim() === "")) {
+        throw new ApiError(400, "all fields are required")
+    }
+
+    const existing = await Admin.findOne({ email });
+    if (existing) {
+        return res.json(new ApiResponse(400, null, "Admin already exists"));
+    }
+
+    const admin = await Admin.create({
+        email,
+        password,
+
+    });
+    const refreshToken = admin.generateRefreshToken();
+
+    admin.refreshToken = refreshToken;
+    await admin.save({ validateBeforeSave: false });
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, admin, "Admin created successfully"));
 }
 
 const importUsers = async (req, res) => {
@@ -255,9 +284,11 @@ const importUsers = async (req, res) => {
                 console.log(`CSV file successfully processed. Found ${users.length} valid rows.`);
 
                 // Process each user
-                for (let i = 1; i < users.length; i++) {
+                for (let i = 0; i < users.length; i++) {
                     try {
                         const userData = users[i];
+
+                        // Check if user already exists
                         const exists = await User.findOne({ customerId: userData.ID });
 
                         if (exists) {
@@ -266,60 +297,69 @@ const importUsers = async (req, res) => {
                         }
 
                         console.log(`Processing user: ${userData.ID}`);
-                        // return
 
-                        // Create user with default fields
+                        // Map CSV columns to schema fields correctly
                         const newUser = new User({
-                            internalId: userData['Internal ID'],
-                            customerId: userData.ID,
-                            customerName: userData.Name,
-                            email: userData.Email,
-                            phone: userData.Phone,
-                            category: userData.Category,
-                            netTerms: userData.Terms,
-                            shippingAddressOne: userData['Shipping Address 1'],
-                            shippingAddressTwo: userData['Shipping Address 2'],
-                            shippingAddressThree: userData['Shipping Address 3'],
-                            shippingCity: userData['Shipping City'],
-                            shippingState: userData['Shipping State/Province'],
-                            shippingZip: userData['Shipping Zip'],
-                            billingAddressOne: userData['Billing Address 1'],
-                            billingAddressTwo: userData['Billing Address 2'],
-                            billingAddressThree: userData['Billing Address 3'],
-                            billingCity: userData['Billing City'],
-                            billingState: userData['Billing State/Province'],
-                            billingZip: userData['Billing Zip'],
-                            contactName: userData['Contact Name'],
-                            contactEmail: userData['Contact Email'],
-                            contactPhone: userData['Contact Phone'],
-                            primaryBrand: userData['Primary Brand'],
-                            defaultShippingRate: userData['Default Shipping Rate'],
-                            orderApproval: userData['Order Approval'],
-                            comments: userData.Comments,
-                            inactive: userData.Inactive,
+                            internalId: userData['Internal ID'] || '',
+                            customerId: userData['ID'], // This is 'ID' in CSV, not 'Customer ID'
+                            customerName: userData['Name'], // This is 'Name' in CSV, not 'Customer Name'
+                            contactName: userData['Contact Name'] || '',
+                            contactEmail: userData['Contact Email'] || '',
+                            customerEmail: userData['Email'], // This is 'Email' in CSV, not 'Customer Email'
+                            CustomerPhoneNo: userData['Phone'], // This is 'Phone' in CSV, not 'Customer Phone No'
+                            contactPhone: userData['Contact Phone'] ? parseInt(userData['Contact Phone'].replace(/\D/g, '')) || null : null,
+                            category: userData['Category'] || '',
+                            netTerms: parseInt(userData['Terms'].replace(/\D/g, '') || null),
+                            shippingAddressOne: userData['Shipping Address 1'] || '',
+                            shippingAddressTwo: userData['Shipping Address 2'] || '',
+                            shippingAddressThree: userData['Shipping Address 3'] || '',
+                            shippingCity: userData['Shipping City'] || '',
+                            shippingState: userData['Shipping State/Province'] || '',
+                            shippingZip: userData['Shipping Zip'] || '',
+                            billingAddressOne: userData['Billing Address 1'] || '',
+                            billingAddressTwo: userData['Billing Address 2'] || '',
+                            billingAddressThree: userData['Billing Address 3'] || '',
+                            billingCity: userData['Billing City'] || '',
+                            billingState: userData['Billing State/Province'] || '',
+                            billingZip: userData['Billing Zip'] || '',
+                            primaryBrand: userData['Primary Brand'] || '',
+                            defaultShippingRate: parseFloat(userData['Default Shipping Rate'].replace(/[^\d.]/g, '') || null),
+                            orderApproval: userData['Order Approval'] || 'N/A',
+                            comments: userData['Comments'] || 'No comments',
+                            inactive: userData['Inactive'] === 'Yes' || userData['Inactive'] === 'true' || userData['Inactive'] === '1',
                             password: 'pass123',
                             masterPassword: 'master123',
                             refreshToken: "",
+                            role: "CUSTOMER"
                         });
 
                         await newUser.save();
-                        console.log(`Processed user: ${userData.Name}`);
+                        console.log(`Successfully created user: ${userData.Name}`);
 
                     } catch (err) {
-                        throw new ApiError(500, err.message);
+                        console.error(`Error processing user ${users[i]?.ID}:`, err.message);
+                        // Continue with next user instead of stopping
+                        continue;
                     }
                 }
 
-                res.json(new ApiResponse(200, users, "Users imported successfully"));
+                // Clean up uploaded file
+                fs.unlinkSync(file.path);
+
+                res.json(new ApiResponse(200, { importedCount: users.length }, "Users imported successfully"));
             })
             .on("error", (error) => {
                 console.error("Error reading CSV file:", error.message);
-                res.status(500).json({ message: "Error reading CSV file" });
+                throw new ApiError(500, "Error reading CSV file");
             });
 
     } catch (error) {
+        // Clean up uploaded file in case of error
+        if (file && fs.existsSync(file.path)) {
+            fs.unlinkSync(file.path);
+        }
         console.error("Error in importUsers:", error.message);
-        res.status(500).json({ message: "Internal server error" });
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
 
@@ -339,8 +379,8 @@ const createSingleUser = async (req, res) => {
             customerName,
             contactName,
             contactEmail,
-            email,
-            phone,
+            customerEmail,       // ✅ matches schema
+            CustomerPhoneNo,     // ✅ matches schema
             contactPhone,
             primaryBrand,
             defaultShippingRate,
@@ -359,58 +399,55 @@ const createSingleUser = async (req, res) => {
             billingAddressThree,
             billingCity,
             billingState,
+            billingZip,
             password,
-            role,
             inactive,
         } = req.body;
 
+        // ✅ validate only required fields from schema
         if (
             !customerId ||
             !customerName ||
             !contactName ||
-            !contactEmail ||
-            !email ||
-            !phone ||
-            !contactPhone ||
-            !primaryBrand ||
-            !defaultShippingRate ||
-            !orderApproval ||
-            !comments ||
+            !customerEmail ||
+            !CustomerPhoneNo ||
             !category ||
-            !netTerms ||
             !shippingAddressOne ||
-            !shippingAddressTwo ||
-            !shippingAddressThree ||
             !shippingCity ||
             !shippingState ||
             !shippingZip ||
             !billingAddressOne ||
-            !billingAddressTwo ||
-            !billingAddressThree ||
             !billingCity ||
             !billingState ||
+            !defaultShippingRate ||
+            !orderApproval ||
+            !comments ||
             !password
         ) {
-            return res.status(400).json({ message: "All required fields must be provided" });
+            return res.status(400).json({ message: "Missing required fields" });
         }
 
-        // Check for unique fields
+        // ✅ unique checks
         const existingUser = await User.findOne({
-            $or: [{ email }, { phone }, { customerId }],
+            $or: [
+                { customerEmail },
+                { CustomerPhoneNo },
+                { customerId }
+            ],
         });
 
         if (existingUser) {
-            return res.json(new ApiResponse(400, null, "User already exists with the same phone number or email"));
+            return res.json(new ApiResponse(400, null, "User already exists with same email/phone/customerId"));
         }
 
-
+        // ✅ create user
         const user = await User.create({
             customerId,
             customerName,
             contactName,
             contactEmail,
-            email,
-            phone,
+            customerEmail,
+            CustomerPhoneNo,
             contactPhone,
             primaryBrand,
             defaultShippingRate,
@@ -429,30 +466,178 @@ const createSingleUser = async (req, res) => {
             billingAddressThree,
             billingCity,
             billingState,
+            billingZip,
             password,
             inactive: inactive || "No",
         });
 
         if (!user) {
-            return res.json(new ApiResponse(400, null, "User already exists with the same phone number or email"));
+            return res.json(new ApiResponse(400, null, "Failed to create user"));
         }
 
+        // ✅ generate tokens
         const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
         user.refreshToken = refreshToken;
         await user.save({ validateBeforeSave: false });
 
-        if (!accessToken || !refreshToken) {
-            return res.json(new ApiResponse(400, null, "Error generating tokens"));
-        }
-
-        return res
-            .json(new ApiResponse(201, user, "User registered successfully"))
-
+        return res.json(new ApiResponse(200, user, "User registered successfully"));
     } catch (err) {
         throw new ApiError(500, err.message);
     }
 };
+
+const deleteUser = async (req, res) => {
+    try {
+        const user = await User.findByIdAndDelete(req.params.id);
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        res.json(new ApiResponse(200, user, "User deleted successfully"));
+    } catch (err) {
+        throw new ApiError(500, err.message);
+    }
+};
+
+const getUser = async (req, res) => {
+    try {
+        const user = await User.findById(req.params.id);
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        res.json(new ApiResponse(200, user, "User fetched successfully"));
+    } catch (err) {
+        throw new ApiError(500, err.message);
+    }
+};
+
+const updateUserDetails = async (req, res) => {
+    try {
+        const user = await User.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        res.json(new ApiResponse(200, user, "User updated successfully"));
+    } catch (err) {
+        throw new ApiError(500, err.message);
+    }
+};
+
+const exportUsersToCSV = async (req, res) => {
+    try {
+        // Fetch all users from the database
+        const users = await User.find({}).sort({ internalId: 1 });
+
+        if (!users || users.length === 0) {
+            return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
+        }
+
+        // Create CSV headers exactly matching the original format
+        const csvHeaders = [
+            'Text Field', 'Unique Customer ID', 'Customer Name', '', '', 'Dropdown Menu', 'Net Terms',
+            '', '', '', '', '', '', '', '', '', '', '', '',
+            'Contact name', 'Contact Email', 'Contact Phone', 'Primary Brand', 'Default Shipping Rate',
+            'Text Field', 'Text Field', 'Tick Box'
+        ];
+
+        // Second row with actual column mappings
+        const columnHeaders = [
+            'Internal ID', 'ID', 'Name', 'Email', 'Phone', 'Category', 'Terms',
+            'Shipping Address 1', 'Shipping Address 2', 'Shipping Address 3',
+            'Shipping City', 'Shipping State/Province', 'Shipping Zip',
+            'Billing Address 1', 'Billing Address 2', 'Billing Address 3',
+            'Billing City', 'Billing State/Province', 'Billing Zip',
+            'Name', 'Email', 'Phone', 'Default Invoice Brand', 'Default Shipping Method',
+            'Order Approval', 'Comments', 'Inactive'
+        ];
+
+        // Prepare CSV content
+        let csvContent = '"Reason for multiple entries for same customer is due to contact(name,email, phone)"\n\n';
+
+        // Add headers
+        csvContent += csvHeaders.join(',') + '\n';
+        csvContent += columnHeaders.join(',') + '\n';
+
+        // Add user data
+        users.forEach(user => {
+            const row = [
+                user.internalId || '',
+                user.customerId || '',
+                user.customerName || '',
+                user.customerEmail || '',
+                user.CustomerPhoneNo || '',
+                user.category || '',
+                user.netTerms || '',
+                user.shippingAddressOne || '',
+                user.shippingAddressTwo || '',
+                user.shippingAddressThree || '',
+                user.shippingCity || '',
+                user.shippingState || '',
+                user.shippingZip || '',
+                user.billingAddressOne || '',
+                user.billingAddressTwo || '',
+                user.billingAddressThree || '',
+                user.billingCity || '',
+                user.billingState || '',
+                user.billingZip || '',
+                user.contactName || '',
+                user.contactEmail || '',
+                user.contactPhone || '',
+                user.primaryBrand || '',
+                user.defaultShippingRate || '',
+                user.orderApproval || '',
+                user.comments || '',
+                user.inactive ? 'Yes' : 'No'
+            ];
+
+            // Escape fields that might contain commas or quotes
+            const escapedRow = row.map(field => {
+                if (typeof field === 'string' && (field.includes(',') || field.includes('"'))) {
+                    return `"${field.replace(/"/g, '""')}"`;
+                }
+                return field;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        });
+
+        // Set response headers for file download
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename=customer_export.csv');
+
+        // Send the CSV content
+        res.send(csvContent);
+
+    } catch (error) {
+        console.error("Error exporting users to CSV:", error.message);
+        throw new ApiError(500, "Error exporting users to CSV");
+    }
+};
+
+
+const changeUsersPassword = async (req, res) => {
+
+    const userId = req.params.id
+    const { masterPassword, newPassword } = req.body
+
+    try {
+        const user = await User.findById(userId)
+
+        if (!user) throw new ApiError(404, "User not found")
+
+        if (masterPassword === user.masterPassword) {
+            const hashedPassword = await bcrypt.hash(newPassword, 10)
+            user.password = hashedPassword
+            await user.save()
+            res.json(new ApiResponse(200, user, "Password changed successfully"))
+        } else {
+            throw new ApiError(400, "Invalid master password")
+        }
+
+    } catch (error) {
+        throw new ApiError(500, error.message)
+    }
+}
 
 export {
     signup,
@@ -463,5 +648,11 @@ export {
     getCurrentAdmin,
     importUsers,
     getAllUsers,
-    createSingleUser
+    createSingleUser,
+    deleteUser,
+    getUser,
+    updateUserDetails,
+    exportUsersToCSV,
+    changeUsersPassword,
+    createNewAdmin
 }

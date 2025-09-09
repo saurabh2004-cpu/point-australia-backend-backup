@@ -1,27 +1,22 @@
 // controllers/pricingGroupDiscountController.js
-import PricingGroupDiscount from "../models/pricingGroupsDiscount.schema.js";
+import ItemBasedDiscounts from '../models/itemBasedDiscounts.schema.js';
 import PricingGroups from "../models/pricingGroups.schema.js";
 import User from "../models/user.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import csv from "csv-parser";
 import fs from "fs";
-import aggregatePaginate from "mongoose-aggregate-paginate-v2";
 
 // Create a new pricing group discount
-const createPricingGroupDiscount = async (req, res) => {
+const createItemBasedDiscount = async (req, res) => {
+
+    console.log("create item based discount");
     try {
-        const { pricingGroupId, customerId, percentage, productSku } = req.body;
+        const { customerId, percentage, productSku, pricingGroupId } = req.body;
 
         // Validate required fields
-        if (!pricingGroupId || !customerId || percentage === undefined) {
+        if (!productSku || !customerId || percentage === undefined) {
             throw new ApiError(400, "All fields are required");
-        }
-
-        // Check if pricing group exists
-        const pricingGroup = await PricingGroups.findById(pricingGroupId);
-        if (!pricingGroup) {
-            throw new ApiError(404, "Pricing group not found");
         }
 
         // Check if user exists
@@ -35,22 +30,13 @@ const createPricingGroupDiscount = async (req, res) => {
             throw new ApiError(400, "Percentage must be between 0 and 100");
         }
 
-        // Check if discount already exists for this user and pricing group
-        const existingDiscount = await PricingGroupDiscount.findOne({
-            pricingGroup: pricingGroupId,
-            user: customerId
-        });
-
-        if (existingDiscount) {
-            throw new ApiError(400, "Discount already exists for this user and pricing group");
-        }
 
         // Create new discount
-        const discount = await PricingGroupDiscount.create({
-            pricingGroup: pricingGroupId,
+        const discount = await ItemBasedDiscounts.create({
             customerId,
             percentage,
-            productSku
+            productSku,
+            pricingGroup: pricingGroupId
         });
 
         // Populate references
@@ -67,22 +53,27 @@ const createPricingGroupDiscount = async (req, res) => {
 };
 
 // Get all pricing group discounts
-const getAllPricingGroupDiscounts = async (req, res) => {
+const getAllItemBasedDiscounts = async (req, res) => {
     // await PricingGroupDiscount.deleteMany({});
 
     // res.json(new ApiResponse(200, null, "Pricing group discounts deleted successfully"));
     // return;
+
+    console.log("/get-item-based-discounts")
     try {
-        const pricingGroupsDiscount = await PricingGroupDiscount.find()
+        const itemBasedDiscounts = await ItemBasedDiscounts.find()
             .populate("pricingGroup")
+            .populate('customerId');
 
 
-        if (!pricingGroupsDiscount) {
+        console.log("itemBasedDiscounts", itemBasedDiscounts)
+
+        if (!itemBasedDiscounts) {
             throw new ApiError(404, "Pricing group discounts not found");
         }
 
         res.status(200).json(
-            new ApiResponse(200, pricingGroupsDiscount, "Pricing group discounts retrieved successfully")
+            new ApiResponse(200, itemBasedDiscounts, "Pricing group discounts retrieved successfully")
         );
 
     } catch (error) {
@@ -91,11 +82,11 @@ const getAllPricingGroupDiscounts = async (req, res) => {
 };
 
 // Get discount by ID
-const getPricingGroupDiscountById = async (req, res) => {
+const geItemBasedDiscountById = async (req, res) => {
     try {
         const { id } = req.params;
 
-        const discount = await PricingGroupDiscount.findById(id)
+        const discount = await ItemBasedDiscounts.findById(id)
             .populate("pricingGroup")
             .populate("customerId");
 
@@ -113,7 +104,7 @@ const getPricingGroupDiscountById = async (req, res) => {
 };
 
 // Update pricing group discount
-const updatePricingGroupDiscount = async (req, res) => {
+const updateItemBasedDiscountDiscount = async (req, res) => {
     try {
         const { id } = req.params;
         const { percentage, productSku, pricingGroupId } = req.body;
@@ -126,7 +117,7 @@ const updatePricingGroupDiscount = async (req, res) => {
             throw new ApiError(400, "Percentage must be between 0 and 100");
         }
 
-        const discount = await PricingGroupDiscount.findByIdAndUpdate(
+        const discount = await ItemBasedDiscounts.findByIdAndUpdate(
             id,
             { percentage, productSku, pricingGroup: pricingGroupId },
             { new: true, runValidators: true }
@@ -148,11 +139,11 @@ const updatePricingGroupDiscount = async (req, res) => {
 };
 
 // Delete pricing group discount
-const deletePricingGroupDiscount = async (req, res) => {
+const deleteItemBasedDiscountDiscount = async (req, res) => {
     try {
         const { id } = req.params;
 
-        const discount = await PricingGroupDiscount.findByIdAndDelete(id);
+        const discount = await ItemBasedDiscounts.findByIdAndDelete(id);
 
         if (!discount) {
             throw new ApiError(404, "Pricing group discount not found");
@@ -168,7 +159,7 @@ const deletePricingGroupDiscount = async (req, res) => {
 };
 
 // Import pricing group discounts from CSV
-const importPricingGroupDiscounts = async (req, res) => {
+const importItemBasedDiscountDiscounts = async (req, res) => {
     const file = req.file;
 
     if (!file) {
@@ -220,7 +211,7 @@ const importPricingGroupDiscounts = async (req, res) => {
                     }
 
                     // Check if discount exists
-                    const existingDiscount = await PricingGroupDiscount.findOne({
+                    const existingDiscount = await ItemBasedDiscounts.findOne({
                         customerId,
                         productSku
                     });
@@ -231,7 +222,7 @@ const importPricingGroupDiscounts = async (req, res) => {
                         discount = await existingDiscount.save();
                         importStats.updatedDiscounts++;
                     } else {
-                        discount = await PricingGroupDiscount.create({
+                        discount = await ItemBasedDiscounts.create({
                             customerId,
                             productSku,
                             percentage
@@ -277,11 +268,11 @@ const importPricingGroupDiscounts = async (req, res) => {
 
 
 // Get discounts for a specific user
-const getUserPricingGroupDiscounts = async (req, res) => {
+const getUserItemBasedDiscountDiscounts = async (req, res) => {
     try {
         const { customer } = req.params;
 
-        const discounts = await PricingGroupDiscount.find({ customerId: customer })
+        const discounts = await ItemBasedDiscounts.find({ customerId: customer })
             .populate("pricingGroup", "name")
             .sort({ createdAt: -1 });
 
@@ -296,10 +287,10 @@ const getUserPricingGroupDiscounts = async (req, res) => {
 
 
 // Export pricing group discounts in the same format as import CSV
-const exportPricingGroupDiscountsCSV = async (req, res) => {
+const exportItemBasedDiscountCSV = async (req, res) => {
     try {
         // Fetch all discounts with pricingGroup populated
-        const discounts = await PricingGroupDiscount.find()
+        const discounts = await ItemBasedDiscounts.find()
             .populate("pricingGroup", "name")
             .sort({ customerId: 1, productSku: 1 });
 
@@ -369,12 +360,12 @@ const exportPricingGroupDiscountsCSV = async (req, res) => {
 
 
 export {
-    createPricingGroupDiscount,
-    getAllPricingGroupDiscounts,
-    getPricingGroupDiscountById,
-    updatePricingGroupDiscount,
-    deletePricingGroupDiscount,
-    importPricingGroupDiscounts,
-    getUserPricingGroupDiscounts,
-    exportPricingGroupDiscountsCSV,
+    createItemBasedDiscount,
+    getAllItemBasedDiscounts,
+    geItemBasedDiscountById,
+    updateItemBasedDiscountDiscount,
+    deleteItemBasedDiscountDiscount,
+    importItemBasedDiscountDiscounts,
+    getUserItemBasedDiscountDiscounts,
+    exportItemBasedDiscountCSV
 };
