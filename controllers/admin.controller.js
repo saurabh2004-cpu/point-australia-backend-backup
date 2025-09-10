@@ -215,7 +215,7 @@ const changeCurrentPassword = async (req, res) => {
 //6.get current admin
 const getCurrentAdmin = async (req, res) => {
 
-    if(!req.admin){
+    if (!req.admin) {
         res.json(new ApiResponse(400, null, "user not found"))
     }
 
@@ -642,6 +642,8 @@ const changeUsersPassword = async (req, res) => {
         throw new ApiError(500, error.message)
     }
 }
+
+
 
 export {
     signup,

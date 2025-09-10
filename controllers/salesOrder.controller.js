@@ -54,7 +54,7 @@ const createSalesOrder = async (req, res) => {
 
 // Get all sales orders with optional filtering
 const getSalesOrders = async (req, res) => {
-    // const deletedOrders = await SalesOrder.find({});
+    // const deletedOrders = await SalesOrder.deleteMany({});
 
     // return res.json(new ApiResponse(200, deletedOrders, "Sales orders deleted successfully"));
     try {

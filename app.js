@@ -34,6 +34,7 @@
     import productroutes from './routes/products.routes.js'
     import salesOrderroutes from './routes/salesOrder.routes.js'
     import pricingGroupsDiscountRoutes from './routes/pricingGroupsDiscounts.route.js'
+    import netTermsRoutes from './routes/netTerms.routes.js'
 
 
 
@@ -64,6 +65,8 @@
     app.use('/api/v1/sales-order', salesOrderroutes) //done
 
     app.use('/api/v1/pricing-groups-discount', pricingGroupsDiscountRoutes)
+
+    app.use('/api/v1/netTerms',netTermsRoutes)
 
 
     export { app }

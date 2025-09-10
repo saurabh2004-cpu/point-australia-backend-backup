@@ -1,6 +1,12 @@
 import Brand from "../models/brand.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
+import fs from "fs";
+import xlsx from "xlsx";
+import slugify from "slugify";
+import Category from "../models/category.schema.js";
+import SubCategory from "../models/subCategory.schema.js";
+
 
 //  Create a new brand
 export const createBrand = async (req, res) => {
@@ -28,7 +34,7 @@ export const getBrands = async (req, res) => {
     try {
         const brands = await Brand.find()
 
-        if(!brands || brands.length === 0) {
+        if (!brands || brands.length === 0) {
             return res.status(404).json({ message: "Brands not found" });
         }
 
@@ -66,7 +72,7 @@ export const updateBrand = async (req, res) => {
         );
 
         if (!brand) {
-           throw new ApiError(404, "Error while updating brand");
+            throw new ApiError(404, "Error while updating brand");
         }
 
         res.json(new ApiResponse(200, brand, "Brand updated successfully"));
@@ -90,10 +96,152 @@ export const deleteBrand = async (req, res) => {
     }
 };
 
+export const importCommerceCategories = async (req, res) => {
+    const file = req.file;
+
+    if (!file) {
+        throw new ApiError(400, "No file uploaded");
+    }
+
+    try {
+        const importStats = {
+            totalRows: 0,
+            processed: 0,
+            brandsCreated: 0,
+            categoriesCreated: 0,
+            subCategoriesCreated: 0,
+            skipped: 0,
+            errors: 0,
+            errorDetails: []
+        };
+
+        // Read the Excel file
+        const workbook = xlsx.readFile(file.path);
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+
+        // Convert to JSON
+        const data = xlsx.utils.sheet_to_json(worksheet, {
+            header: ['brandName', 'categoryName', 'subCategoryName']
+        });
+
+        // Skip the header row
+        const rows = data.slice(1);
+
+        // Process each row
+        for (const [index, row] of rows.entries()) {
+            try {
+                importStats.totalRows++;
+
+                const brandName = row.brandName;
+                const categoryName = row.categoryName;
+                const subCategoryName = row.subCategoryName;
+
+                // Skip empty rows or header rows
+                if (!brandName || !categoryName ||
+                    brandName === 'Commerce Category - Level 1' ||
+                    categoryName === 'Commerce Category - Level 2' ||
+                    subCategoryName === 'Commerce Category - Level 3') {
+                    importStats.skipped++;
+                    continue;
+                }
+
+                console.log(`Processing: ${brandName} > ${categoryName} > ${subCategoryName || 'N/A'}`);
+
+                // --- PROCESS BRAND ---
+                let brandDoc = null;
+                if (brandName) {
+                    const brandSlug = slugify(brandName, { lower: true, strict: true });
+                    brandDoc = await Brand.findOne({
+                        name: { $regex: new RegExp(`^${brandName}$`, "i") }
+                    });
+
+                    if (!brandDoc) {
+                        brandDoc = await Brand.create({
+                            name: brandName.trim(),
+                            slug: brandSlug
+                        });
+                        importStats.brandsCreated++;
+                        console.log(`✓ Created brand: ${brandName}`);
+                    }
+                }
+
+                // --- PROCESS CATEGORY ---
+                let categoryDoc = null;
+                if (categoryName && brandDoc) {
+                    const categorySlug = `${brandDoc.slug}/${slugify(categoryName, { lower: true, strict: true })}`;
+
+                    categoryDoc = await Category.findOne({
+                        name: { $regex: new RegExp(`^${categoryName}$`, "i") },
+                        brand: brandDoc._id
+                    });
+
+                    if (!categoryDoc) {
+                        categoryDoc = await Category.create({
+                            name: categoryName.trim(),
+                            brand: brandDoc._id,
+                            slug: categorySlug
+                        });
+                        importStats.categoriesCreated++;
+                        console.log(`✓ Created category: ${categoryName}`);
+                    }
+                }
+
+                // --- PROCESS SUBCATEGORY ---
+                if (subCategoryName && categoryDoc && brandDoc) {
+                    const subCategorySlug = `${categoryDoc.slug}/${slugify(subCategoryName, { lower: true, strict: true })}`;
+
+                    const existingSubCategory = await SubCategory.findOne({
+                        name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
+                        category: categoryDoc._id
+                    });
+
+                    if (!existingSubCategory) {
+                        await SubCategory.create({
+                            name: subCategoryName.trim(),
+                            category: categoryDoc._id,
+                            slug: subCategorySlug
+                        });
+                        importStats.subCategoriesCreated++;
+                        console.log(`✓ Created subcategory: ${subCategoryName}`);
+                    }
+                }
+
+                importStats.processed++;
+
+            } catch (error) {
+                console.error(`❌ Error in row ${index + 2}:`, error.message);
+                importStats.errors++;
+                importStats.errorDetails.push({
+                    row: index + 2,
+                    brand: row.brandName,
+                    category: row.categoryName,
+                    subCategory: row.subCategoryName,
+                    error: error.message
+                });
+            }
+        }
+
+        // Clean up uploaded file
+        fs.unlinkSync(file.path);
+
+        console.log("=== COMMERCE CATEGORIES IMPORT FINISHED ===", importStats);
+        res.status(200).json(new ApiResponse(200, { importStats }, "Commerce categories import completed"));
+
+    } catch (error) {
+        // Clean up uploaded file in case of error
+        if (file && fs.existsSync(file.path)) {
+            fs.unlinkSync(file.path);
+        }
+        throw new ApiError(error.statusCode || 500, error.message);
+    }
+};
+
 export default {
     createBrand,
     getBrands,
     getBrandById,
     updateBrand,
     deleteBrand,
+    importCommerceCategories
 };
