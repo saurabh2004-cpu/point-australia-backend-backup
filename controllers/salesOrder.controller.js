@@ -42,7 +42,8 @@ const createSalesOrder = async (req, res) => {
         }
 
         // Deduct stock level
-        product.stockLevel -= (packQuantity * unitsQuantity);
+        // product.stockLevel -= (packQuantity * unitsQuantity);
+        product.stockLevel -=  unitsQuantity;
         await product.save();
 
 
@@ -242,6 +243,14 @@ const importSalesOrders = async (req, res) => {
                 unitsQuantity: qty,
                 amount: amount,
             });
+
+            const updatedProduct = await Product.findOne({ sku: row.Item });
+            if(updatedProduct){
+                updatedProduct.stockLevel -= qty;
+                await updatedProduct.save();
+            }
+
+            console.log(`product with sku ${row.Item} updated successfully`, updatedProduct);
         }
 
         if (salesOrders.length > 0) {
