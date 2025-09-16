@@ -35,6 +35,7 @@
     import salesOrderroutes from './routes/salesOrder.routes.js'
     import pricingGroupsDiscountRoutes from './routes/pricingGroupsDiscounts.route.js'
     import netTermsRoutes from './routes/netTerms.routes.js'
+    import subCategoryTwoRoutes from './routes/subCategoriesTwo.routes.js'
 
 
 
@@ -47,6 +48,8 @@
     app.use('/api/v1/category', categoryRoutes)  //done
 
     app.use('/api/v1/subcategory', subCategoryRoutes)
+
+    app.use('/api/v1/subcategoryTwo', subCategoryTwoRoutes)
 
     app.use('/api/v1/badge', badgeRoutes) //done
 

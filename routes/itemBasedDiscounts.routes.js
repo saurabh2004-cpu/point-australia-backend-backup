@@ -6,7 +6,8 @@ import {
     deleteItemBasedDiscountDiscount,
     importItemBasedDiscountDiscounts,
     getUserItemBasedDiscountDiscounts,
-    exportItemBasedDiscountCSV
+    exportItemBasedDiscountCSV,
+    getItemBasedDiscountsByCustomerId
 } from "../controllers/itemBasedDiscounts.controller.js";
 
 import { Router } from "express";
@@ -19,6 +20,9 @@ router.route('/create-item-based-discount').post(createItemBasedDiscount);
 router.route('/get-all-item-based-discounts').get(getAllItemBasedDiscounts);
 
 router.route('/get-items-based-discount/:id').get(geItemBasedDiscountById);
+
+router.route('/get-items-based-discount-by-customer-id/:customerId').get(getItemBasedDiscountsByCustomerId);
+
 
 router.route('/update-items-based-discount/:id').put(updateItemBasedDiscountDiscount);
 

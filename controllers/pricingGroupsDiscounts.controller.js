@@ -34,7 +34,33 @@ const createPricingGroupsDiscount = async (req, res) => {
 
 const getAllPricingGroupsDiscounts = async (req, res) => {
     try {
-        const pricingGroupsDiscounts = await PricingGroupsDiscount.find().populate('pricingGroup')
+        const pricingGroupsDiscounts = await PricingGroupsDiscount.aggregate([
+            // Group by customerId
+            {
+                $group: {
+                    _id: "$customerId",
+                    // Get the first document for each customerId
+                    doc: { $first: "$$ROOT" }
+                }
+            },
+            
+            // Replace the root with the first document
+            { $replaceRoot: { newRoot: "$doc" } },
+            
+            // Lookup to populate pricingGroup
+            {
+                $lookup: {
+                    from: "pricinggroups", // collection name (lowercase)
+                    localField: "pricingGroup",
+                    foreignField: "_id",
+                    as: "pricingGroup"
+                }
+            },
+            // Unwind the pricingGroup array to get single object
+            { $unwind: "$pricingGroup" }
+        ]);
+
+
         if (!pricingGroupsDiscounts) {
             return res.json(new ApiResponse(404, null, "Pricing Groups Discounts not found"));
         }
@@ -44,6 +70,18 @@ const getAllPricingGroupsDiscounts = async (req, res) => {
     }
 };
 
+const getPricingGroupsDiscopuntsBYCustomerId = async (req, res) => {
+    try {
+        const pricingGroupsDiscounts = await PricingGroupsDiscount.find({ customerId: req.params.customerId }).populate('pricingGroup',);
+        if (!pricingGroupsDiscounts) {
+            return res.json(new ApiResponse(404, null, "Pricing Groups Discounts not found"));
+        }
+
+        return res.json(new ApiResponse(200, pricingGroupsDiscounts, "Pricing Groups Discounts retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+}
 
 const getPricingGroupsDiscountById = async (req, res) => {
     try {
@@ -378,6 +416,7 @@ const exportPricingGroupDiscounts = async (req, res) => {
 export {
     createPricingGroupsDiscount,
     getAllPricingGroupsDiscounts,
+    getPricingGroupsDiscopuntsBYCustomerId,
     getPricingGroupsDiscountById,
     updatePricingGroupsDiscount,
     deletePricingGroupsDiscount,

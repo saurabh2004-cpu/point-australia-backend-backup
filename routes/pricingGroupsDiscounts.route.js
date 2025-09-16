@@ -5,7 +5,8 @@ import {
     updatePricingGroupsDiscount,
     deletePricingGroupsDiscount,
     importPricingGroupDiscounts,
-    exportPricingGroupDiscounts
+    exportPricingGroupDiscounts,
+    getPricingGroupsDiscopuntsBYCustomerId
 } from "../controllers/pricingGroupsDiscounts.controller.js";
 
 import express from "express";
@@ -17,6 +18,8 @@ const router = express.Router();
 router.route('/create-pricing-group-discount').post(verifyAdmin, createPricingGroupsDiscount);
 
 router.route('/get-all-pricing-group-discounts').get(getAllPricingGroupsDiscounts);
+
+router.route('/get-pricing-group-discounts-by-customer-id/:customerId').get(getPricingGroupsDiscopuntsBYCustomerId);
 
 router.route('/get-pricing-group-discount/:id').get(getPricingGroupsDiscountById);
 

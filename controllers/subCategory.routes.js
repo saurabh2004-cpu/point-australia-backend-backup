@@ -35,7 +35,14 @@ const createSubCategory = async (req, res) => {
 
 const getSubCategories = async (req, res) => {
     try {
-        const subCategories = await SubCategory.find().populate("category");
+        const subCategories = await SubCategory.find()
+            .populate({
+                path: "category",
+                populate: {
+                    path: "brand",
+                     // 👈 populate brand inside category
+                },
+            });;
 
         if (!subCategories || subCategories.length === 0) {
             return res.json(new ApiResponse(404, null, "SubCategories not found"));
@@ -62,43 +69,43 @@ const getSubCtegoryById = async (req, res) => {
 }
 
 const updateSubCategory = async (req, res) => {
-  try {
-    const { name, category, slug } = req.body;
+    try {
+        const { name, category, slug } = req.body;
 
-    console.log("req.body", req.body);
+        console.log("req.body", req.body);
 
-    // ✅ Validation: check if any field is missing/empty
-    if ([name, category, slug].some((field) => !field || field.trim() === "")) {
-      return res
-        .status(400)
-        .json(new ApiResponse(400, null, "All fields are required"));
+        // ✅ Validation: check if any field is missing/empty
+        if ([name, category, slug].some((field) => !field || field.trim() === "")) {
+            return res
+                .status(400)
+                .json(new ApiResponse(400, null, "All fields are required"));
+        }
+
+        // ✅ Find subcategory by ID only
+        const subCategory = await SubCategory.findById(req.params.id);
+        if (!subCategory) {
+            throw new ApiError(404, "SubCategory not found");
+        }
+
+        // ✅ Ensure category exists
+        const existingCategory = await Category.findById(category);
+        if (!existingCategory) {
+            throw new ApiError(404, "Category not found");
+        }
+
+        // ✅ Update fields
+        subCategory.name = name;
+        subCategory.category = category;
+        subCategory.slug = slug;
+
+        await subCategory.save();
+
+        return res.json(
+            new ApiResponse(200, subCategory, "SubCategory updated successfully")
+        );
+    } catch (error) {
+        throw new ApiError(500, error.message || "Internal server error");
     }
-
-    // ✅ Find subcategory by ID only
-    const subCategory = await SubCategory.findById(req.params.id);
-    if (!subCategory) {
-      throw new ApiError(404, "SubCategory not found");
-    }
-
-    // ✅ Ensure category exists
-    const existingCategory = await Category.findById(category);
-    if (!existingCategory) {
-      throw new ApiError(404, "Category not found");
-    }
-
-    // ✅ Update fields
-    subCategory.name = name;
-    subCategory.category = category;
-    subCategory.slug = slug;
-
-    await subCategory.save();
-
-    return res.json(
-      new ApiResponse(200, subCategory, "SubCategory updated successfully")
-    );
-  } catch (error) {
-    throw new ApiError(500, error.message || "Internal server error");
-  }
 };
 
 

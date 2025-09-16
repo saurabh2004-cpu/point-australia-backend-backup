@@ -54,32 +54,73 @@ const createItemBasedDiscount = async (req, res) => {
 
 // Get all pricing group discounts
 const getAllItemBasedDiscounts = async (req, res) => {
-    // await PricingGroupDiscount.deleteMany({});
-
-    // res.json(new ApiResponse(200, null, "Pricing group discounts deleted successfully"));
-    // return;
-
     console.log("/get-item-based-discounts")
     try {
-        const itemBasedDiscounts = await ItemBasedDiscounts.find()
-            .populate("pricingGroup")
-            .populate('customerId');
+        const itemBasedDiscounts = await ItemBasedDiscounts.aggregate([
+            // Group by customerId
+            {
+                $group: {
+                    _id: "$customerId",
+                    // Get the first document for each customerId
+                    doc: { $first: "$$ROOT" }
+                }
+            },
+            // Replace the root with the first document
+            { $replaceRoot: { newRoot: "$doc" } },
+            // Lookup to populate pricingGroup
+            {
+                $lookup: {
+                    from: "pricinggroups",
+                    localField: "pricingGroup",
+                    foreignField: "_id",
+                    as: "pricingGroup"
+                }
+            },
+            // Unwind the pricingGroup array
+            {
+                $unwind: {
+                    path: "$pricingGroup",
+                    preserveNullAndEmptyArrays: true
+                }
+            },
+            // Sort by customerId
+            { $sort: { customerId: 1 } }
+        ]);
 
-
-        console.log("itemBasedDiscounts", itemBasedDiscounts)
-
-        if (!itemBasedDiscounts) {
-            throw new ApiError(404, "Pricing group discounts not found");
+        if (!itemBasedDiscounts || itemBasedDiscounts.length === 0) {
+            throw new ApiError(404, "Item based discounts not found");
         }
 
         res.status(200).json(
-            new ApiResponse(200, itemBasedDiscounts, "Pricing group discounts retrieved successfully")
+            new ApiResponse(200, itemBasedDiscounts, "Unique item based discounts retrieved successfully")
         );
 
     } catch (error) {
         throw new ApiError(500, error.message);
     }
 };
+
+//get by customer id
+const getItemBasedDiscountsByCustomerId = async (req, res) => {
+    try {
+        const { customerId } = req.params;
+
+        const discounts = await ItemBasedDiscounts.find({ customerId })
+            .populate("pricingGroup", "name")
+
+        if (!discounts) {
+            throw new ApiError(404, "Pricing group discounts not found");
+        }
+
+        res.status(200).json(
+            new ApiResponse(200, discounts, "Pricing group discounts retrieved successfully")
+        );
+
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 
 // Get discount by ID
 const geItemBasedDiscountById = async (req, res) => {
@@ -363,6 +404,7 @@ export {
     createItemBasedDiscount,
     getAllItemBasedDiscounts,
     geItemBasedDiscountById,
+    getItemBasedDiscountsByCustomerId,
     updateItemBasedDiscountDiscount,
     deleteItemBasedDiscountDiscount,
     importItemBasedDiscountDiscounts,

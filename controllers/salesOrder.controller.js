@@ -104,6 +104,7 @@ const getSalesOrders = async (req, res) => {
 const getSalesOrder = async (req, res) => {
     try {
         const salesOrder = await SalesOrder.findById(req.params.id);
+        console.log("salesOrder", salesOrder)
         if (!salesOrder) {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
         }
