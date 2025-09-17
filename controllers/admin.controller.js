@@ -10,9 +10,9 @@ import { generateAccessAndRefreshTokens } from "../utils/helper.js";
 
 const signup = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, username, password } = req.body;
 
-        if ([email, password].some((field) => field?.trim() === "")) {
+        if ([email, password, username].some((field) => field?.trim() === "")) {
             throw new ApiError(400, "all fields are required")
         }
 
@@ -26,7 +26,7 @@ const signup = async (req, res) => {
         const admin = await Admin.create({
             email,
             password,
-
+            username
         });
 
         const accessToken = admin.generateAccessToken();

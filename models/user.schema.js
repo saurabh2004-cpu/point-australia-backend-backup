@@ -117,7 +117,7 @@ const UserSchema = new mongoose.Schema(
             // required: true
         },
 
-        primaryBrand: {
+        maryBrand: {
             type: String,
             // required: true
         },
