@@ -78,6 +78,10 @@ const productSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: 'SubCategory',
         },
+        commerceCategoriesFour: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'SubCategoryTwo',
+        },
         storeDescription: {
             type: String,
             trim: true

@@ -643,6 +643,18 @@ const changeUsersPassword = async (req, res) => {
     }
 }
 
+const getUserByCustomerId = async (req, res) => {
+    try {
+        const user = await User.findOne({ customerId: req.params.customerId });
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        res.json(new ApiResponse(200, user, "User fetched successfully"));
+    } catch (err) {
+        throw new ApiError(500, err.message);
+    }
+};
+
 
 
 export {
@@ -660,5 +672,6 @@ export {
     updateUserDetails,
     exportUsersToCSV,
     changeUsersPassword,
-    createNewAdmin
+    createNewAdmin,
+    getUserByCustomerId
 }

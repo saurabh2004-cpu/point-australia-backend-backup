@@ -12,7 +12,7 @@ const createItemBasedDiscount = async (req, res) => {
 
     console.log("create item based discount");
     try {
-        const { customerId, percentage, productSku, pricingGroupId } = req.body;
+        const { customerId, percentage, productSku, } = req.body;
 
         // Validate required fields
         if (!productSku || !customerId || percentage === undefined) {
@@ -36,7 +36,7 @@ const createItemBasedDiscount = async (req, res) => {
             customerId,
             percentage,
             productSku,
-            pricingGroup: pricingGroupId
+            // pricingGroup: pricingGroupId
         });
 
         // Populate references
@@ -148,7 +148,7 @@ const geItemBasedDiscountById = async (req, res) => {
 const updateItemBasedDiscountDiscount = async (req, res) => {
     try {
         const { id } = req.params;
-        const { percentage, productSku, pricingGroupId } = req.body;
+        const { percentage, productSku, customerId } = req.body;
 
         if (percentage === undefined) {
             throw new ApiError(400, "Percentage is required");
@@ -160,10 +160,9 @@ const updateItemBasedDiscountDiscount = async (req, res) => {
 
         const discount = await ItemBasedDiscounts.findByIdAndUpdate(
             id,
-            { percentage, productSku, pricingGroup: pricingGroupId },
+            { customerId, productSku },
             { new: true, runValidators: true }
         )
-            .populate("pricingGroup", "name slug")
             .populate("customerId",);
 
         if (!discount) {

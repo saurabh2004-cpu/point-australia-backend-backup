@@ -11,6 +11,7 @@ import csv from "csv-parser";
 import fs from "fs";
 import mongoose from "mongoose";
 import XLSX from "xlsx";
+import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 
 // Create a new product
 const createProduct = async (req, res) => {
@@ -26,6 +27,7 @@ const createProduct = async (req, res) => {
             commerceCategoriesOne,
             commerceCategoriesTwo,
             commerceCategoriesThree,
+            commerceCategoriesFour,
             storeDescription,
             pageTitle,
             eachBarcodes,
@@ -76,6 +78,13 @@ const createProduct = async (req, res) => {
             }
         }
 
+        if (commerceCategoriesFour) {
+            const subCategoryTwoExists = await SubCategoryTwo.findById(commerceCategoriesFour);
+            if (!subCategoryTwoExists) {
+                throw new ApiError(400, "Sub Category not found");
+            }
+        }
+
         let packTypesObjects = [];
         if (typesOfPacks) {
             for (const pack of typesOfPacks) {
@@ -101,6 +110,7 @@ const createProduct = async (req, res) => {
             commerceCategoriesOne: commerceCategoriesOne,
             commerceCategoriesTwo: commerceCategoriesTwo,
             commerceCategoriesThree: commerceCategoriesThree,
+            commerceCategoriesFour: commerceCategoriesFour,
             storeDescription: storeDescription?.trim(),
             pageTitle: pageTitle?.trim(),
             eachBarcodes: eachBarcodes?.trim(),

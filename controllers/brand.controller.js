@@ -13,6 +13,15 @@ export const createBrand = async (req, res) => {
     try {
         const { name, slug } = req.body;
 
+        if (!name || !slug) {
+            return res.json(new ApiResponse(400, null, "All fields are required"));
+        }
+
+        const brandImg = req.file;
+
+        if (!brandImg) {
+            return res.json(new ApiResponse(400, null, "Brand image is required"));
+        }
 
         // check if brand already exists
         const existing = await Brand.findOne({ slug });
@@ -64,6 +73,15 @@ export const updateBrand = async (req, res) => {
     try {
         const { name, slug } = req.body;
 
+        if (!name || !slug) {
+            return res.json(new ApiResponse(400, null, "All fields are required"));
+        }
+
+        const brandImg = req.file;
+
+        if (!brandImg) {
+            return res.json(new ApiResponse(400, null, "Brand image is required"));
+        }
 
         const brand = await Brand.findByIdAndUpdate(
             req.params.id,

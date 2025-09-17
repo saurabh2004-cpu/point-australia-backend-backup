@@ -1,7 +1,7 @@
 // controllers/taxController.js
 import Tax from "../models/tax.schema.js";
-import ApiResponse from "../utils/ApiResponse.js";
-import ApiError from "../utils/ApiError.js";
+import ApiResponse from "../utils/apiResponse.js";
+import ApiError from "../utils/apiError.js";
 
 // Create a new tax
 const createTax = async (req, res) => {

@@ -1,6 +1,8 @@
 import {
     createSalesOrder,
     getSalesOrders,
+    getSalesOrderByCustomer,
+    getProductsBySalesOrderNumber,
     getSalesOrder,
     updateSalesOrder,
     deleteSalesOrder,
@@ -19,6 +21,10 @@ router.route('/create-sales-order').post(verifyAdmin, createSalesOrder);
 router.route('/get-sales-orders').get(getSalesOrders);
 
 router.route('/get-sales-order/:id').get(getSalesOrder);
+
+router.route('/get-sales-order-by-customer/:customer').get(getSalesOrderByCustomer);
+
+router.route('/get-products-by-sales-document-number/:documentNumber').get(getProductsBySalesOrderNumber);
 
 router.route('/update-sales-order/:id').put(verifyAdmin, updateSalesOrder);
 

@@ -39,7 +39,6 @@ const getAllPricingGroupsDiscounts = async (req, res) => {
             {
                 $group: {
                     _id: "$customerId",
-                    // Get the first document for each customerId
                     doc: { $first: "$$ROOT" }
                 }
             },

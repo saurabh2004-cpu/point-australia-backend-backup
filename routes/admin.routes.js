@@ -13,7 +13,8 @@ import {
     updateUserDetails,
     exportUsersToCSV,
     changeUsersPassword,
-    createNewAdmin
+    createNewAdmin,
+    getUserByCustomerId
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -32,6 +33,8 @@ router.route('/change-password').patch(verifyAdmin, changeCurrentPassword);
 
 router.route('/get-current-admin').get(verifyAdmin, getCurrentAdmin);
 
+
+
 router.route('/create-new-admin').post(verifyAdmin, createNewAdmin);
 
 router.route('/import-users').post(
@@ -45,6 +48,8 @@ router.route('/export-users').get(verifyAdmin, exportUsersToCSV);
 router.route('/delete-user/:id').delete(verifyAdmin, deleteUser);
 
 router.route('/get-user/:id').get(verifyAdmin, getUser);
+
+router.route('/get-user-by-customerId/:customerId').get(getUserByCustomerId);
 
 router.route('/update-user-details/:id').put(verifyAdmin, updateUserDetails);
 

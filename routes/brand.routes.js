@@ -12,7 +12,7 @@ import {upload} from "../middlewares/multer.middleware.js"
 
 const router = Router();
 
-router.route('/create-brand').post(verifyAdmin, createBrand);
+router.route('/create-brand').post(verifyAdmin,upload.single('brandImg'), createBrand);
 
 router.route('/get-brands-list').get(getBrands);
 

@@ -43,7 +43,7 @@ const createSalesOrder = async (req, res) => {
 
         // Deduct stock level
         // product.stockLevel -= (packQuantity * unitsQuantity);
-        product.stockLevel -=  unitsQuantity;
+        product.stockLevel -= unitsQuantity;
         await product.save();
 
 
@@ -55,9 +55,6 @@ const createSalesOrder = async (req, res) => {
 
 // Get all sales orders with optional filtering
 const getSalesOrders = async (req, res) => {
-    // const deletedOrders = await SalesOrder.deleteMany({});
-
-    // return res.json(new ApiResponse(200, deletedOrders, "Sales orders deleted successfully"));
     try {
         const {
             page = 1,
@@ -69,32 +66,53 @@ const getSalesOrders = async (req, res) => {
             itemSku
         } = req.query;
 
-        let query = {};
-
-        if (documentNumber) query.documentNumber = new RegExp(documentNumber, 'i');
-        if (customerName) query.customerName = new RegExp(customerName, 'i');
-        if (itemSku) query.itemSku = new RegExp(itemSku, 'i');
-
+        // Build match stage for filtering
+        let matchStage = {};
+        if (documentNumber) matchStage.documentNumber = new RegExp(documentNumber, 'i');
+        if (customerName) matchStage.customerName = new RegExp(customerName, 'i');
+        if (itemSku) matchStage.itemSku = new RegExp(itemSku, 'i');
         if (startDate || endDate) {
-            query.date = {};
-            if (startDate) query.date.$gte = new Date(startDate);
-            if (endDate) query.date.$lte = new Date(endDate);
+            matchStage.date = {};
+            if (startDate) matchStage.date.$gte = new Date(startDate);
+            if (endDate) matchStage.date.$lte = new Date(endDate);
         }
 
-        const options = {
+        // Aggregate pipeline
+        const salesOrders = await SalesOrder.aggregate([
+            { $match: matchStage },
+            // Group by documentNumber
+            {
+                $group: {
+                    _id: "$documentNumber",
+                    // Get the first document for each documentNumber
+                    doc: { $first: "$$ROOT" }
+                }
+            },
+            // Replace the root with the first document
+            { $replaceRoot: { newRoot: "$doc" } },
+            // Sort by date
+            { $sort: { date: -1 } },
+            // Skip for pagination
+            { $skip: (page - 1) * limit },
+            // Limit results
+            { $limit: parseInt(limit) }
+        ]);
+
+        // Get total count of unique documents
+        const totalPipeline = [
+            { $match: matchStage },
+            { $group: { _id: "$documentNumber" } },
+            { $count: "total" }
+        ];
+        const totalResult = await SalesOrder.aggregate(totalPipeline);
+        const total = totalResult.length > 0 ? totalResult[0].total : 0;
+
+        res.json(new ApiResponse(200, {
+            salesOrders,
+            total,
             page: parseInt(page),
-            // limit: parseInt(limit),
-            sort: { date: -1 }
-        };
-
-        const salesOrders = await SalesOrder.find(query)
-            .limit(options.limit * 1)
-            .skip((options.page - 1) * options.limit)
-            .sort(options.sort);
-
-        const total = await SalesOrder.countDocuments(query);
-
-        res.json(new ApiResponse(200, { salesOrders, total: salesOrders.length }, "Sales orders retrieved successfully", total));
+            limit: parseInt(limit)
+        }, "Unique sales orders retrieved successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
@@ -114,12 +132,68 @@ const getSalesOrder = async (req, res) => {
     }
 };
 
+// Get sales orders by customer
+const getSalesOrderByCustomer = async (req, res) => {
+    try {
+        const salesOrders = await SalesOrder.aggregate([
+            // Match the customer
+            {
+                $match: {
+                    customerName: req.params.customer
+                }
+            },
+            // Group by documentNumber
+            {
+                $group: {
+                    _id: "$documentNumber",
+                    // Get the first document for each documentNumber
+                    doc: { $first: "$$ROOT" }
+                }
+            },
+            // Replace the root with the first document
+            { $replaceRoot: { newRoot: "$doc" } },
+            // Sort by date descending
+            { $sort: { date: -1 } }
+        ]);
+
+        if (!salesOrders || salesOrders.length === 0) {
+            return res.json(new ApiResponse(404, null, "Sales orders not found"));
+        }
+
+        res.json(new ApiResponse(200, salesOrders, "Unique sales orders retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
+//get products by-sales order
+const getProductsBySalesOrderNumber = async (req, res) => {
+
+    try {
+        const salesOrder = await SalesOrder.find(
+            {
+                documentNumber: req.params.documentNumber,
+            })
+            .sort({ date: -1 });
+
+        if (!salesOrder || salesOrder.length === 0) {
+            return res.json(new ApiResponse(404, null, "Sales order not found"));
+        }
+
+        res.json(new ApiResponse(200, salesOrder, "Sales order retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+}
+
+
 // Update a sales order
 const updateSalesOrder = async (req, res) => {
     try {
 
-        const salesOrder = await SalesOrder.findByIdAndUpdate(
-            req.params.id,
+        const salesOrder = await SalesOrder.updateMany(
+            { documentNumber: req.params.id },
             req.body,
             { new: true, runValidators: true }
         );
@@ -246,7 +320,7 @@ const importSalesOrders = async (req, res) => {
             });
 
             const updatedProduct = await Product.findOne({ sku: row.Item });
-            if(updatedProduct){
+            if (updatedProduct) {
                 updatedProduct.stockLevel -= qty;
                 await updatedProduct.save();
             }
@@ -296,7 +370,7 @@ const exportSalesOrders = async (req, res) => {
         // Add data rows
         for (const order of salesOrders) {
             const row = [
-                order.date ,
+                order.date,
                 order.documentNumber || '',
                 order.customerName || '',
                 order.salesChannel || '',
@@ -326,7 +400,7 @@ const exportSalesOrders = async (req, res) => {
         // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', 'attachment; filename=sales-orders-export.csv');
-        
+
         // Send the CSV content
         res.send(csvContent);
 
@@ -407,6 +481,8 @@ export {
     createSalesOrder,
     getSalesOrders,
     getSalesOrder,
+    getSalesOrderByCustomer,
+    getProductsBySalesOrderNumber,
     updateSalesOrder,
     deleteSalesOrder,
     importSalesOrders,
