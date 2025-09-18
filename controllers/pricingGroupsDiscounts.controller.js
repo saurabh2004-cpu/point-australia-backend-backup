@@ -32,7 +32,7 @@ const createPricingGroupsDiscount = async (req, res) => {
     }
 };
 
-const getAllPricingGroupsDiscounts = async (req, res) => {
+const getAllUniquePricingGroupsDiscounts = async (req, res) => {
     try {
         const pricingGroupsDiscounts = await PricingGroupsDiscount.aggregate([
             // Group by customerId
@@ -42,10 +42,10 @@ const getAllPricingGroupsDiscounts = async (req, res) => {
                     doc: { $first: "$$ROOT" }
                 }
             },
-            
+
             // Replace the root with the first document
             { $replaceRoot: { newRoot: "$doc" } },
-            
+
             // Lookup to populate pricingGroup
             {
                 $lookup: {
@@ -59,6 +59,19 @@ const getAllPricingGroupsDiscounts = async (req, res) => {
             { $unwind: "$pricingGroup" }
         ]);
 
+
+        if (!pricingGroupsDiscounts) {
+            return res.json(new ApiResponse(404, null, "Pricing Groups Discounts not found"));
+        }
+        return res.json(new ApiResponse(200, pricingGroupsDiscounts, "Pricing Groups Discounts retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+const allPricingGroupsDiscounts = async (req, res) => {
+    try {
+        const pricingGroupsDiscounts = await PricingGroupsDiscount.find().populate('pricingGroup');
 
         if (!pricingGroupsDiscounts) {
             return res.json(new ApiResponse(404, null, "Pricing Groups Discounts not found"));
@@ -414,7 +427,8 @@ const exportPricingGroupDiscounts = async (req, res) => {
 
 export {
     createPricingGroupsDiscount,
-    getAllPricingGroupsDiscounts,
+    getAllUniquePricingGroupsDiscounts,
+    allPricingGroupsDiscounts,
     getPricingGroupsDiscopuntsBYCustomerId,
     getPricingGroupsDiscountById,
     updatePricingGroupsDiscount,

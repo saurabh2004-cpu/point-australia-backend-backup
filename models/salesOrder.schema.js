@@ -24,11 +24,11 @@ const SalesOrderSchema = new mongoose.Schema({
         default: null
     },
     shippingAddress: {
-        type: String,
+        type: Object,
         required: true
     },
     billingAddress: {
-        type: String,
+        type: Object,
         required: true
     },
     customerPO: {

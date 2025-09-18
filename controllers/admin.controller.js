@@ -386,8 +386,8 @@ const createSingleUser = async (req, res) => {
             customerName,
             contactName,
             contactEmail,
-            customerEmail,       // ✅ matches schema
-            CustomerPhoneNo,     // ✅ matches schema
+            customerEmail,
+            CustomerPhoneNo,
             contactPhone,
             primaryBrand,
             defaultShippingRate,
@@ -395,46 +395,50 @@ const createSingleUser = async (req, res) => {
             comments,
             category,
             netTerms,
-            shippingAddressOne,
-            shippingAddressTwo,
-            shippingAddressThree,
-            shippingCity,
-            shippingState,
-            shippingZip,
-            billingAddressOne,
-            billingAddressTwo,
-            billingAddressThree,
-            billingCity,
-            billingState,
-            billingZip,
+            // Shipping address fields
+            shippingAddresses,
+            // Billing address fields
+            billingAddresses,
             password,
             inactive,
         } = req.body;
 
-        // ✅ validate only required fields from schema
+        // Validate required fields from schema
         if (
             !customerId ||
             !customerName ||
             !contactName ||
-            !customerEmail ||
+            // !customerEmail ||
             !CustomerPhoneNo ||
-            !category ||
-            !shippingAddressOne ||
-            !shippingCity ||
-            !shippingState ||
-            !shippingZip ||
-            !billingAddressOne ||
-            !billingCity ||
-            !billingState ||
+            // !category ||
             !defaultShippingRate ||
-            !orderApproval ||
-            !comments ||
+            // !orderApproval ||
+            // !comments ||
             !password
         ) {
-            return res.status(400).json({ message: "Missing required fields" });
+            return res.status(400).json(new ApiResponse(400, null, "Missing required fields"));
         }
 
-        // ✅ unique checks
+        // Validate shipping addresses
+        if (!shippingAddresses || !shippingAddresses.length ||
+            !shippingAddresses[0].shippingAddressOne ||
+            !shippingAddresses[0].shippingCity ||
+            !shippingAddresses[0].shippingState ||
+            !shippingAddresses[0].shippingZip
+        ) {
+            return res.status(400).json(new ApiResponse(400, null, "Missing required shipping address fields"));
+        }
+
+        // Validate billing addresses
+        if (!billingAddresses || !billingAddresses.length ||
+            !billingAddresses[0].billingAddressOne ||
+            !billingAddresses[0].billingCity ||
+            !billingAddresses[0].billingState
+        ) {
+            return res.status(400).json(new ApiResponse(400, null, "Missing required billing address fields"));
+        }
+
+        // Check for unique fields
         const existingUser = await User.findOne({
             $or: [
                 { customerEmail },
@@ -447,7 +451,7 @@ const createSingleUser = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User already exists with same email/phone/customerId"));
         }
 
-        // ✅ create user
+        // Create user with proper schema structure
         const user = await User.create({
             customerId,
             customerName,
@@ -462,33 +466,29 @@ const createSingleUser = async (req, res) => {
             comments,
             category,
             netTerms,
-            shippingAddressOne,
-            shippingAddressTwo,
-            shippingAddressThree,
-            shippingCity,
-            shippingState,
-            shippingZip,
-            billingAddressOne,
-            billingAddressTwo,
-            billingAddressThree,
-            billingCity,
-            billingState,
-            billingZip,
+            shippingAddresses, // Array of shipping addresses
+            billingAddresses,  // Array of billing addresses
             password,
-            inactive: inactive || "No",
+            inactive: inactive || false,
+            role: "CUSTOMER"
         });
 
         if (!user) {
             return res.json(new ApiResponse(400, null, "Failed to create user"));
         }
 
-        // ✅ generate tokens
+        // Generate tokens
         const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
         user.refreshToken = refreshToken;
         await user.save({ validateBeforeSave: false });
 
-        return res.json(new ApiResponse(200, user, "User registered successfully"));
+        // Remove sensitive information before sending response
+        const userResponse = user.toObject();
+        delete userResponse.password;
+        delete userResponse.refreshToken;
+
+        return res.json(new ApiResponse(200, userResponse, "User registered successfully"));
     } catch (err) {
         throw new ApiError(500, err.message);
     }
@@ -658,6 +658,22 @@ const getUserByCustomerId = async (req, res) => {
     }
 };
 
+const getUserAddresses = async (req, res) => {
+    try {
+        const user = await User.findOne({ customerName: req.params.customerName });
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+
+        const billingAddresses = user?.billingAddresses || [];
+        const shippingAddresses = user?.shippingAddresses || [];
+
+        res.json(new ApiResponse(200, { billingAddresses, shippingAddresses }, "User fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message)
+    }
+}
+
 
 
 export {
@@ -676,5 +692,6 @@ export {
     exportUsersToCSV,
     changeUsersPassword,
     createNewAdmin,
-    getUserByCustomerId
+    getUserByCustomerId,
+    getUserAddresses
 }

@@ -14,7 +14,8 @@ import {
     exportUsersToCSV,
     changeUsersPassword,
     createNewAdmin,
-    getUserByCustomerId
+    getUserByCustomerId,
+    getUserAddresses
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -58,6 +59,8 @@ router.route('/create-single-user').post(verifyAdmin, createSingleUser);
 router.route('/get-all-users').get(verifyAdmin, getAllUsers);
 
 router.route('/chnage-user-password/:id').patch(verifyAdmin, changeUsersPassword);
+
+router.route('/customer-addresses/:customerName').get(verifyAdmin, getUserAddresses);
 
 
 

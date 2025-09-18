@@ -31,7 +31,7 @@ const UserSchema = new mongoose.Schema(
 
         customerEmail: {
             type: String,
-            required: true,
+            // required: true,
             unique: true,
             lowercase: true,
             trim: true,
@@ -49,7 +49,7 @@ const UserSchema = new mongoose.Schema(
 
         category: {
             type: String,
-            required: true
+            // required: true
         },
 
         netTerms: {
@@ -57,65 +57,64 @@ const UserSchema = new mongoose.Schema(
             // required: true
         },
 
-        shippingAddressOne: {
-            type: String,
-            required: true
-        },
+        shippingAddresses: [{
+            shippingAddressOne: {
+                type: String,
+                required: true
+            },
+            shippingAddressTwo: {
+                type: String,
+                default: ''
+            },
+            shippingAddressThree: {
+                type: String,
+                default: ''
+            },
+            shippingCity: {
+                type: String,
+                required: true
+            },
+            shippingState: {
+                type: String,
+                required: true
+            },
+            shippingZip: {
+                type: String,
+                required: true
+            }
+        }],
 
-        shippingAddressTwo: {
-            type: String,
-            // required: true
-        },
+        billingAddresses: [{
+            billingAddressOne: {
+                type: String,
+                required: true
+            },
 
-        shippingAddressThree: {
-            type: String,
-            // required: true
-        },
+            billingAddressTwo: {
+                type: String,
+                // required: true
+            },
 
-        shippingCity: {
-            type: String,
-            required: true
-        },
+            billingAddressThree: {
+                type: String,
+                // required: true
+            },
 
-        shippingState: {
-            type: String,
-            required: true
-        },
+            billingCity: {
+                type: String,
+                required: true
+            },
 
-        shippingZip: {
-            type: String,
-            required: true
-        },
+            billingState: {
+                type: String,
+                required: true
+            },
 
-        billingAddressOne: {
-            type: String,
-            required: true
-        },
-
-        billingAddressTwo: {
-            type: String,
-            // required: true
-        },
-
-        billingAddressThree: {
-            type: String,
-            // required: true
-        },
-
-        billingCity: {
-            type: String,
-            required: true
-        },
-
-        billingState: {
-            type: String,
-            required: true
-        },
-
-        billingZip: {
-            type: String,
-            // required: true
-        },
+            billingZip: {
+                type: String,
+                // required: true
+            },
+        }],
 
         maryBrand: {
             type: String,
@@ -129,6 +128,7 @@ const UserSchema = new mongoose.Schema(
 
         orderApproval: {
             type: String,
+            // enum:['Pending', 'Approved', 'Rejected'],
             required: true
         },
 
@@ -137,7 +137,7 @@ const UserSchema = new mongoose.Schema(
             required: true
         },
 
-        inactive:{
+        inactive: {
             type: Boolean,
             default: false
         },
@@ -161,7 +161,7 @@ const UserSchema = new mongoose.Schema(
             default: "CUSTOMER",
         },
 
-        
+
     },
     { timestamps: true }
 );
