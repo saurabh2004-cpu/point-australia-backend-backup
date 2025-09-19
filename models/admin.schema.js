@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 
 const AdminSchema = new mongoose.Schema(
     {
-        username:{
+        username: {
             type: String,
             required: true,
         },
@@ -20,13 +20,13 @@ const AdminSchema = new mongoose.Schema(
             type: String,
             required: true,
         },
-        refreshToken:{
-            type:String
+        refreshToken: {
+            type: String
         },
         role: {
             type: String,
-            enum: ["ADMIN", "USER"],
-            default: "ADMIN",
+            enum: ["MASTER ADMIN", "SUB ADMIN"],
+            default: "MASTER ADMIN",
         },
         status: {
             type: String,

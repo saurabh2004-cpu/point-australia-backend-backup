@@ -242,6 +242,47 @@ const updateSalesOrder = async (req, res) => {
     }
 };
 
+const updateSalesOrderItem = async (req, res) => {
+    try {
+        const { id } = req.params; // This will be the row _id
+        const updateData = req.body;
+
+        // Validate the ID format (assuming MongoDB ObjectId)
+        if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
+            return res.json(new ApiResponse(400, null, "Invalid sales order item ID"));
+        }
+
+        // Validate required fields
+        if (updateData.packQuantity && updateData.packQuantity <= 0) {
+            return res.json(new ApiResponse(400, null, "Pack quantity must be greater than 0"));
+        }
+
+        if (updateData.unitsQuantity && updateData.unitsQuantity <= 0) {
+            return res.json(new ApiResponse(400, null, "Units quantity must be greater than 0"));
+        }
+
+        // Update the specific sales order item by its _id
+        const salesOrder = await SalesOrder.findByIdAndUpdate(
+            id,
+            updateData,
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!salesOrder) {
+            return res.json(new ApiResponse(404, null, "Sales order item not found"));
+        }
+
+        res.json(new ApiResponse(200, salesOrder, "Sales order item updated successfully"));
+    } catch (error) {
+        console.error("Update sales order error:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
 // Delete a sales order
 const deleteSalesOrder = async (req, res) => {
     try {
@@ -334,11 +375,18 @@ const importSalesOrders = async (req, res) => {
             const amount = Number(row.Amount) || 0;
 
             // Clean up addresses - they might have newlines
-            const shippingAddress = (row["Shipping Address"] || "").replace(/\n/g, ", ");
-            const billingAddress = (row["Billing Address"] || "").replace(/\n/g, ", ");
+            // const shippingAddress = (row["Shipping Address"] || "").replace(/\n/g, ", ");
+            // const billingAddress = (row["Billing Address"] || "").replace(/\n/g, ", ");
 
+            const shippingAddress = {
+                shippingAddressLineOne: (row["Shipping Address"] || "").replace(/\n/g, ", ")
+            };
 
-            salesOrders.push({
+            const billingAddress = {
+                billingAddressLineOne: (row["Billing Address"] || "").replace(/\n/g, ", ")
+            };
+
+            const salesOrderData = {
                 date: new Date(row.Date),
                 documentNumber: row["Document Number"],
                 customerName: row.Name,
@@ -351,24 +399,57 @@ const importSalesOrders = async (req, res) => {
                 packQuantity: packQty,
                 unitsQuantity: qty,
                 amount: amount,
-            });
+            };
 
-            const updatedProduct = await Product.findOne({ sku: row.Item });
-            if (updatedProduct) {
-                updatedProduct.stockLevel -= qty;
-                await updatedProduct.save();
-            }
 
             console.log(`product with sku ${row.Item} updated successfully`, updatedProduct);
+
+            try {
+
+                const savedOrder = await SalesOrder.create(salesOrderData);
+
+                if (!savedOrder) {
+                    return res.status(400).json({ error: `Error creating sales order with document number ${row["Document Number"]}` });
+                }
+
+                const updatedProduct = await Product.findOne({ sku: row.Item });
+                if (updatedProduct) {
+                    updatedProduct.stockLevel -= qty;
+                    await updatedProduct.save();
+                }
+
+                // Create NetTerms for this order
+                const addDays = (date, days) => {
+                    const result = new Date(date);
+                    result.setDate(result.getDate() + parseInt(days));
+                    return result;
+                };
+
+                const netTermDate = savedOrder.date;
+                const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
+                const dueDate = addDays(netTermDate, netTermsDays);
+
+                await NetTerms.create({
+                    salesOrderId: savedOrder._id,
+                    customerId: customer._id,
+                    netTerms: customer.netTerms,
+                    dueDate: dueDate
+                });
+
+                console.log(`Product with SKU ${row.Item} updated successfully`);
+                importedCount++;
+            } catch (error) {
+                console.error(`Error creating sales order for ${row["Document Number"]}:`, error);
+            }
         }
 
-        if (salesOrders.length > 0) {
-            await SalesOrder.insertMany(salesOrders);
-            console.log(`✅ ${salesOrders.length} sales orders imported successfully!`);
-            return res.json(new ApiResponse(200, null, `${salesOrders.length} sales orders imported successfully`));
-        } else {
-            return res.json(new ApiResponse(400, null, "No valid records found in CSV"));
-        }
+        // if (salesOrders.length > 0) {
+        //     await SalesOrder.insertMany(salesOrders);
+        //     console.log(`✅ ${salesOrders.length} sales orders imported successfully!`);
+        //     return res.json(new ApiResponse(200, null, `${salesOrders.length} sales orders imported successfully`));
+        // } else {
+        //     return res.json(new ApiResponse(400, null, "No valid records found in CSV"));
+        // }
     } catch (err) {
         console.error("❌ Error importing sales orders:", err);
         return res.json(new ApiResponse(500, null, "Failed to import sales orders"));
@@ -409,8 +490,8 @@ const exportSalesOrders = async (req, res) => {
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress || '',
-                order.billingAddress || '',
+                order.shippingAddressLineOne || '',
+                order.billingAddressLineOne || '',
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
@@ -511,6 +592,8 @@ const getSalesStats = async (req, res) => {
 };
 
 
+
+
 export {
     createSalesOrder,
     getSalesOrders,
@@ -521,5 +604,6 @@ export {
     deleteSalesOrder,
     importSalesOrders,
     exportSalesOrders,
-    getSalesStats
+    getSalesStats,
+    updateSalesOrderItem
 };

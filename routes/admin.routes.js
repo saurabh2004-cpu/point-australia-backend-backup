@@ -15,11 +15,15 @@ import {
     changeUsersPassword,
     createNewAdmin,
     getUserByCustomerId,
-    getUserAddresses
+    getUserAddresses,
+    changePassword,
+    sendPasswordResetEmail
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
 import { upload } from "../middlewares/multer.middleware.js";
+import verfyMasterAdmin from "../middlewares/masterAdminMiddleware.js";
+import verifyJwt from "../middlewares/user.middleware.js";
 
 const router = Router();
 router.route('/signup').post(signup);
@@ -30,13 +34,14 @@ router.route('/logout').post(verifyAdmin, logout);
 
 router.route('/refresh-access-token').post(refreshAccessToken);
 
-router.route('/change-password').patch(verifyAdmin, changeCurrentPassword);
+// router.route('/change-password').patch(verifyAdmin, changeCurrentPassword);
 
 router.route('/get-current-admin').get(verifyAdmin, getCurrentAdmin);
 
 
 
-router.route('/create-new-admin').post(verifyAdmin, createNewAdmin);
+router.route('/create-new-admin').post(verfyMasterAdmin, createNewAdmin);
+
 
 router.route('/import-users').post(
     verifyAdmin,
@@ -61,6 +66,10 @@ router.route('/get-all-users').get(verifyAdmin, getAllUsers);
 router.route('/chnage-user-password/:id').patch(verifyAdmin, changeUsersPassword);
 
 router.route('/customer-addresses/:customerName').get(verifyAdmin, getUserAddresses);
+
+router.route('/change-password').put(verifyJwt, changePassword);
+
+router.route('/send-password-email').post(verifyAdmin, sendPasswordResetEmail);
 
 
 

@@ -8,7 +8,8 @@ import {
     deleteSalesOrder,
     importSalesOrders,
     getSalesStats,
-    exportSalesOrders
+    exportSalesOrders,
+    updateSalesOrderItem
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -35,5 +36,7 @@ router.route('/import-sales-orders').post(verifyAdmin,upload.single('salesOrders
 router.route('/export-sales-orders').get(verifyAdmin, exportSalesOrders);
 
 router.route('/get-sales-stats').get(getSalesStats);
+
+router.route('/update-sales-order-item/:id').put(verifyAdmin, updateSalesOrderItem);
 
 export default router

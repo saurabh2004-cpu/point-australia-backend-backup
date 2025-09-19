@@ -18,14 +18,14 @@ const verifyAdmin = async (req, res, next) => {
 
         // console.log("adminMiddleware", user);
 
-        if (!admin) {
+        if (!admin ) {
             throw new error(401, "Unauthorized request or user is not an admin")
         }
 
         req.admin = admin;
         next()
     } catch (error) {
-        console.error("Error in admin middleware:", error);
+        console.error("Error in admin middleware:");
         return res.status(401).json({ message: "Unauthorized request or user is not an admin" });
     }
 

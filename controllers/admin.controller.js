@@ -5,7 +5,8 @@ import ApiError from "../utils/apiError.js";
 import User from "../models/user.schema.js";
 import fs from "fs";
 import csv from "csv-parser";
-import { generateAccessAndRefreshTokens } from "../utils/helper.js";
+import { generateAccessAndRefreshTokens, sendEMail } from "../utils/helper.js";
+import { Resend } from "resend";
 
 
 const signup = async (req, res) => {
@@ -26,7 +27,8 @@ const signup = async (req, res) => {
         const admin = await Admin.create({
             email,
             password,
-            username
+            username,
+            role: "MASTER ADMIN"
         });
 
         const accessToken = admin.generateAccessToken();
@@ -230,9 +232,9 @@ const getCurrentAdmin = async (req, res) => {
 
 const createNewAdmin = async (req, res) => {
 
-    const { email, password } = req.body;
+    const { email, password, role, username } = req.body;
 
-    if ([email, password].some((field) => field?.trim() === "")) {
+    if ([email, password, role].some((field) => field?.trim() === "")) {
         throw new ApiError(400, "all fields are required")
     }
 
@@ -242,9 +244,10 @@ const createNewAdmin = async (req, res) => {
     }
 
     const admin = await Admin.create({
+        username,
         email,
         password,
-
+        role: role
     });
     const refreshToken = admin.generateRefreshToken();
 
@@ -255,6 +258,9 @@ const createNewAdmin = async (req, res) => {
         .status(200)
         .json(new ApiResponse(200, admin, "Admin created successfully"));
 }
+
+
+
 
 const importUsers = async (req, res) => {
     const file = req.file;
@@ -305,6 +311,27 @@ const importUsers = async (req, res) => {
 
                         console.log(`Processing user: ${userData.ID}`);
 
+                        // Create shipping address object
+                        const shippingAddress = {
+                            shippingAddressOne: userData['Shipping Address 1'] || '',
+                            shippingAddressTwo: userData['Shipping Address 2'] || '',
+                            shippingAddressThree: userData['Shipping Address 3'] || '',
+                            shippingCity: userData['Shipping City'] || '',
+                            shippingState: userData['Shipping State/Province'] || '',
+                            shippingZip: userData['Shipping Zip'] || ''
+                        };
+
+                        // Create billing address object
+                        const billingAddress = {
+                            billingAddressOne: userData['Billing Address 1'] || '',
+                            billingAddressTwo: userData['Billing Address 2'] || '',
+                            billingAddressThree: userData['Billing Address 3'] || '',
+                            billingCity: userData['Billing City'] || '',
+                            billingState: userData['Billing State/Province'] || '',
+                            billingZip: userData['Billing Zip'] || ''
+                        };
+
+
                         // Map CSV columns to schema fields correctly
                         const newUser = new User({
                             internalId: userData['Internal ID'] || '',
@@ -317,18 +344,8 @@ const importUsers = async (req, res) => {
                             contactPhone: userData['Contact Phone'] ? parseInt(userData['Contact Phone'].replace(/\D/g, '')) || null : null,
                             category: userData['Category'] || '',
                             netTerms: parseInt(userData['Terms'].replace(/\D/g, '') || null),
-                            shippingAddressOne: userData['Shipping Address 1'] || '',
-                            shippingAddressTwo: userData['Shipping Address 2'] || '',
-                            shippingAddressThree: userData['Shipping Address 3'] || '',
-                            shippingCity: userData['Shipping City'] || '',
-                            shippingState: userData['Shipping State/Province'] || '',
-                            shippingZip: userData['Shipping Zip'] || '',
-                            billingAddressOne: userData['Billing Address 1'] || '',
-                            billingAddressTwo: userData['Billing Address 2'] || '',
-                            billingAddressThree: userData['Billing Address 3'] || '',
-                            billingCity: userData['Billing City'] || '',
-                            billingState: userData['Billing State/Province'] || '',
-                            billingZip: userData['Billing Zip'] || '',
+                            shippingAddresses: [shippingAddress],
+                            billingAddresses: [billingAddress],
                             primaryBrand: userData['Primary Brand'] || '',
                             defaultShippingRate: parseFloat(userData['Default Shipping Rate'].replace(/[^\d.]/g, '') || null),
                             orderApproval: userData['Order Approval'] || 'N/A',
@@ -575,18 +592,20 @@ const exportUsersToCSV = async (req, res) => {
                 user.CustomerPhoneNo || '',
                 user.category || '',
                 user.netTerms || '',
-                user.shippingAddressOne || '',
-                user.shippingAddressTwo || '',
-                user.shippingAddressThree || '',
-                user.shippingCity || '',
-                user.shippingState || '',
-                user.shippingZip || '',
-                user.billingAddressOne || '',
-                user.billingAddressTwo || '',
-                user.billingAddressThree || '',
-                user.billingCity || '',
-                user.billingState || '',
-                user.billingZip || '',
+                // Shipping Address fields
+                shippingAddress.shippingAddressOne || '',
+                shippingAddress.shippingAddressTwo || '',
+                shippingAddress.shippingAddressThree || '',
+                shippingAddress.shippingCity || '',
+                shippingAddress.shippingState || '',
+                shippingAddress.shippingZip || '',
+                // Billing Address fields
+                billingAddress.billingAddressOne || '',
+                billingAddress.billingAddressTwo || '',
+                billingAddress.billingAddressThree || '',
+                billingAddress.billingCity || '',
+                billingAddress.billingState || '',
+                billingAddress.billingZip || '',
                 user.contactName || '',
                 user.contactEmail || '',
                 user.contactPhone || '',
@@ -621,25 +640,21 @@ const exportUsersToCSV = async (req, res) => {
     }
 };
 
-
 const changeUsersPassword = async (req, res) => {
 
     const userId = req.params.id
-    const { masterPassword, newPassword } = req.body
+    const { newPassword } = req.body
 
     try {
         const user = await User.findById(userId)
 
         if (!user) throw new ApiError(404, "User not found")
 
-        if (masterPassword === user.masterPassword) {
-            const hashedPassword = await bcrypt.hash(newPassword, 10)
-            user.password = hashedPassword
-            await user.save()
-            res.json(new ApiResponse(200, user, "Password changed successfully"))
-        } else {
-            throw new ApiError(400, "Invalid master password")
-        }
+        const hashedPassword = await bcrypt.hash(newPassword, 10)
+
+        user.password = hashedPassword
+        await user.save()
+        res.json(new ApiResponse(200, user, "Password changed successfully"))
 
     } catch (error) {
         throw new ApiError(500, error.message)
@@ -675,6 +690,64 @@ const getUserAddresses = async (req, res) => {
 }
 
 
+const sendPasswordResetEmail = async (req, res) => {
+    const { email } = req.body
+
+    console.log("email", email)
+    try {
+
+        const user = await User.findOne({ $or: [{ customerEmail: email }, { contactEmail: email }] });
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+
+        const accessToken = user.generateAccessToken();
+        const refreshToken = user.generateRefreshToken();
+
+        user.refreshToken = refreshToken;
+        await user.save({ validateBeforeSave: false });
+
+        const resetLink = `http://localhost:5173/reset-password?accessToken=${accessToken}`;
+
+        const response = await sendEMail(email, "Password Reset", resetLink)
+
+        if (!response) {
+            throw new ApiError(500, "someonething went wrong while sending email")
+        }
+
+        res.json(new ApiResponse(200, user, "Email sent successfully"));
+
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+};
+
+
+const changePassword = async (req, res) => {
+    const { newPassword } = req.body
+
+    if (!newPassword) {
+        throw new ApiError(400, "all fields are required")
+    }
+    try {
+        const user = await User.findById(req.user._id)
+
+        if (!user) {
+            throw new ApiError(404, "User not found")
+        }
+
+        user.password = newPassword
+        await user.save({ validateBeforeSave: false })
+
+        return res
+            .status(200)
+            .json(new ApiResponse(200, user, "password changed successfully"))
+
+    } catch (error) {
+        throw new ApiError(500, error.message)
+    }
+}
+
 
 export {
     signup,
@@ -693,5 +766,7 @@ export {
     changeUsersPassword,
     createNewAdmin,
     getUserByCustomerId,
-    getUserAddresses
+    getUserAddresses,
+    sendPasswordResetEmail,
+    changePassword
 }

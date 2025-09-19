@@ -140,7 +140,7 @@ export const getNetTermsByMonth = async (req, res) => {
     try {
         const { month, year } = req.params;
 
-        console.log("hwbdwbd", year, month)
+        console.log("hwbdwbd",year,month)
 
         if (!month || !year) {
             return res.status(400).json(
@@ -244,7 +244,7 @@ export const getNetTermsByMonth = async (req, res) => {
             }))
         };
 
-        console.log("response", response)
+        console.log("response",response)
 
         return res.json(
             new ApiResponse(200, response, `Net terms for ${month}/${year} retrieved successfully`)
