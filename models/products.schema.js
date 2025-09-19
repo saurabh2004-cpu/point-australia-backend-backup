@@ -41,7 +41,6 @@ const productSchema = new mongoose.Schema(
         stockLevel: {
             type: Number,
             default: 0,
-            min: 0
         },
         typesOfPacks: [{
             type: mongoose.Schema.Types.ObjectId,

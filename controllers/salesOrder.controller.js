@@ -5,7 +5,18 @@ import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import Product from '../models/products.schema.js';
 import { formatDate } from 'date-fns';
+import User from '../models/user.schema.js';
+import NetTerms from '../models/netTerms.schema.js';
 
+
+const addDays = (date, days) => {
+    const result = new Date(date);
+
+    // console.log("before result", result,days)
+    result.setDate(result.getDate() + parseInt(days));
+    // console.log("after result", result)
+    return result;
+};
 
 // Create a new sales order
 const createSalesOrder = async (req, res) => {
@@ -18,6 +29,11 @@ const createSalesOrder = async (req, res) => {
         const product = await Product.findOne({ sku: itemSku });
         if (!product) {
             return res.json(new ApiResponse(400, null, "Product not found"));
+        }
+
+        const customer = await User.findOne({ customerName: customerName });
+        if (!customer) {
+            return res.json(new ApiResponse(400, null, "Customer not found"));
         }
 
         const salesOrder = new SalesOrder({
@@ -40,8 +56,26 @@ const createSalesOrder = async (req, res) => {
         if (!savedOrder) {
             return res.json(new ApiResponse(400, null, "Error creating sales order"));
         }
+        // Helper function to add days to a date
 
-        // Deduct stock level
+
+        // In your createSalesOrder function, modify the NetTerms creation:
+        const netTermDate = savedOrder.date;
+        const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
+        const dueDate = addDays(netTermDate, netTermsDays);
+
+
+        const netterms = await NetTerms.create({
+            salesOrderId: savedOrder._id,
+            customerId: customer._id,
+            netTerms: customer.netTerms,
+            dueDate: dueDate
+        });
+
+        if (!netterms) {
+            return res.json(new ApiResponse(400, null, "Error creating net terms"));
+        }
+
         // product.stockLevel -= (packQuantity * unitsQuantity);
         product.stockLevel -= unitsQuantity;
         await product.save();

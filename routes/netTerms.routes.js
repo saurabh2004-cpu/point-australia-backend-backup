@@ -4,9 +4,9 @@ import verifyAdmin from "../middlewares/adminMiddleware.js";
 
 const router = Router();
 
-// router.route('/get-net-term-by-day').post(verifyAdmin, getNetTermsByDay);
+router.route('/get-net-terms-by-month/:month/:year').get(verifyAdmin, getNetTermsByMonth);
 
-router.route('/get-net-terms-by-month').get(verifyAdmin, getNetTermsByMonth);
+// router.route('/get-net-term-by-day').post(verifyAdmin, getNetTermsByDay);
 
 // router.route('/get-pending-net-terms').get(verifyAdmin, getPendingNetTerms);
 
