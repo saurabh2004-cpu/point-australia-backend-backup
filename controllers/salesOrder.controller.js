@@ -16,11 +16,15 @@ const addDays = (date, days) => {
     result.setDate(result.getDate() + parseInt(days));
     // console.log("after result", result)
     return result;
+
+     
 };
 
 // Create a new sales order
 const createSalesOrder = async (req, res) => {
     const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, amount } = req.body
+
+    // console.log("create sales order date",date)
     try {
         if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
             return res.json(new ApiResponse(400, null, "All Fields are required"));
@@ -72,6 +76,8 @@ const createSalesOrder = async (req, res) => {
             dueDate: dueDate
         });
 
+        console.log("created net terms", netterms)
+
         if (!netterms) {
             return res.json(new ApiResponse(400, null, "Error creating net terms"));
         }
@@ -89,6 +95,8 @@ const createSalesOrder = async (req, res) => {
 
 // Get all sales orders with optional filtering
 const getSalesOrders = async (req, res) => {
+    // await SalesOrder.deleteMany({});
+    // return
     try {
         const {
             page = 1,
@@ -402,7 +410,7 @@ const importSalesOrders = async (req, res) => {
             };
 
 
-            console.log(`product with sku ${row.Item} updated successfully`, updatedProduct);
+            // console.log(`product with sku ${row.Item} updated successfully`, updatedProduct);
 
             try {
 
@@ -425,23 +433,31 @@ const importSalesOrders = async (req, res) => {
                     return result;
                 };
 
-                const netTermDate = savedOrder.date;
-                const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
-                const dueDate = addDays(netTermDate, netTermsDays);
+                const customer = await User.findOne({ customerName: row.Name });
+                if (customer) {
+                    console.log("customet noyt found for tghe sales order with document number", row["Document Number"]);
 
-                await NetTerms.create({
-                    salesOrderId: savedOrder._id,
-                    customerId: customer._id,
-                    netTerms: customer.netTerms,
-                    dueDate: dueDate
-                });
+                    const netTermDate = savedOrder.date;
+                    const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
+                    const dueDate = addDays(netTermDate, netTermsDays);
+
+                    await NetTerms.create({
+                        salesOrderId: savedOrder._id,
+                        customerId: customer._id,
+                        netTerms: customer.netTerms,
+                        dueDate: dueDate
+                    });
+                }
+
 
                 console.log(`Product with SKU ${row.Item} updated successfully`);
-                importedCount++;
+                // importedCount++;
             } catch (error) {
                 console.error(`Error creating sales order for ${row["Document Number"]}:`, error);
             }
         }
+
+        return res.json(new ApiResponse(200, null, ` sales orders imported successfully`));
 
         // if (salesOrders.length > 0) {
         //     await SalesOrder.insertMany(salesOrders);

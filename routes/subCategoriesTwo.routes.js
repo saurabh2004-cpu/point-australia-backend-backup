@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createSubCategoryTwo, getSubCategoriesTwo, getSubCtegoryTwoById, updateSubCategoryTwo, deleteSubCategoryTwo } from "../controllers/subCategoryTwo.controller.js";
+import { createSubCategoryTwo, getSubCategoriesTwo, getSubCtegoryTwoById, updateSubCategoryTwo, deleteSubCategoryTwo, getSubCategoriesTwoByCategoryId } from "../controllers/subCategoryTwo.controller.js";
 
 const router = Router();
 
@@ -12,5 +12,7 @@ router.route('/get-sub-category-two/:id').get(getSubCtegoryTwoById);
 router.route('/update-sub-category-two/:id').put(updateSubCategoryTwo);
 
 router.route('/delete-sub-category-two/:id').delete(deleteSubCategoryTwo);
+
+router.route('/get-sub-categories-two-by-category-id/:id').get(getSubCategoriesTwoByCategoryId)
 
 export default router

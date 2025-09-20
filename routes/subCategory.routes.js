@@ -4,7 +4,8 @@ import {
     getSubCategories,
     getSubCtegoryById,
     updateSubCategory,
-    deleteSubCategory
+    deleteSubCategory,
+    getSubCategoriesByCategoryId
 } from "../controllers/subCategory.routes.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 
@@ -19,5 +20,7 @@ router.route('/get-sub-category/:id').get(getSubCtegoryById);
 router.route('/update-sub-category/:id').put(verifyAdmin, updateSubCategory);
 
 router.route('/delete-sub-category/:id').delete(verifyAdmin, deleteSubCategory);
+
+router.route('/get-sub-categories-by-category-id/:id').get(verifyAdmin, getSubCategoriesByCategoryId)
 
 export default router

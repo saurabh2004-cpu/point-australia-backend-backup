@@ -62,41 +62,55 @@ const getSubCtegoryTwoById = async (req, res) => {
     }
 }
 
+const getSubCategoriesTwoByCategoryId = async (req, res) => {
+    try {
+        const subCategoriesTwo = await SubCategoryTwo.find({ subCategory: req.params.id });
+
+        if (!subCategoriesTwo || subCategoriesTwo.length === 0) {
+            return res.json(new ApiResponse(404, null, "SubCategories not found"));
+        }
+
+        return res.json(new ApiResponse(200, subCategoriesTwo, "SubCategories fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
 const updateSubCategoryTwo = async (req, res) => {
-  try {
-    const { name, subCategory, slug } = req.body;
+    try {
+        const { name, subCategory, slug } = req.body;
 
-    if ([name, subCategory, slug].some((field) => !field || field.trim() === "")) {
-      return res
-        .status(400)
-        .json(new ApiResponse(400, null, "All fields are required"));
+        if ([name, subCategory, slug].some((field) => !field || field.trim() === "")) {
+            return res
+                .status(400)
+                .json(new ApiResponse(400, null, "All fields are required"));
+        }
+
+        // ✅ Find subcategory by ID only
+        const subCategoryTwo = await SubCategoryTwo.findById(req.params.id);
+        if (!subCategoryTwo) {
+            throw new ApiError(404, "SubCategory not found");
+        }
+
+        // ✅ Ensure category exists
+        const existingSubCategory = await SubCategory.findById(subCategory);
+        if (!existingSubCategory) {
+            throw new ApiError(404, "Category not found");
+        }
+
+        // ✅ Update fields
+        subCategoryTwo.name = name;
+        subCategoryTwo.subCategory = subCategory;
+        subCategoryTwo.slug = slug;
+
+        await subCategoryTwo.save();
+
+        return res.json(
+            new ApiResponse(200, subCategory, "SubCategory updated successfully")
+        );
+    } catch (error) {
+        throw new ApiError(500, error.message || "Internal server error");
     }
-
-    // ✅ Find subcategory by ID only
-    const subCategoryTwo = await SubCategoryTwo.findById(req.params.id);
-    if (!subCategoryTwo) {
-      throw new ApiError(404, "SubCategory not found");
-    }
- 
-    // ✅ Ensure category exists
-    const existingSubCategory = await SubCategory.findById(subCategory);
-    if (!existingSubCategory) {
-      throw new ApiError(404, "Category not found");
-    }
-
-    // ✅ Update fields
-    subCategoryTwo.name = name;
-    subCategoryTwo.subCategory = subCategory;
-    subCategoryTwo.slug = slug;
-
-    await subCategoryTwo.save();
-
-    return res.json(
-      new ApiResponse(200, subCategory, "SubCategory updated successfully")
-    );
-  } catch (error) {
-    throw new ApiError(500, error.message || "Internal server error");
-  }
 };
 
 
@@ -119,5 +133,6 @@ export {
     getSubCategoriesTwo,
     getSubCtegoryTwoById,
     updateSubCategoryTwo,
-    deleteSubCategoryTwo
+    deleteSubCategoryTwo,
+    getSubCategoriesTwoByCategoryId
 }

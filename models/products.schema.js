@@ -97,6 +97,10 @@ const productSchema = new mongoose.Schema(
             type: String,
             trim: true
         },
+        productImg: {
+            type: String,
+            trim: true
+        }
         // slug: {
         //     type: String,
         //     unique: true,

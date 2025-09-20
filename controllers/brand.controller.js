@@ -44,7 +44,7 @@ export const getBrands = async (req, res) => {
         const brands = await Brand.find()
 
         if (!brands || brands.length === 0) {
-            return res.status(404).json({ message: "Brands not found" });
+            return res.json(new ApiResponse(404, null, "Brands not found"));
         }
 
         res.json(new ApiResponse(200, brands, "Brands fetched successfully"));

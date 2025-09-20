@@ -40,7 +40,7 @@ const getSubCategories = async (req, res) => {
                 path: "category",
                 populate: {
                     path: "brand",
-                     // 👈 populate brand inside category
+                    // 👈 populate brand inside category
                 },
             });;
 
@@ -63,6 +63,20 @@ const getSubCtegoryById = async (req, res) => {
         }
 
         return res.json(new ApiResponse(200, subCategory, "SubCategory fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
+const getSubCategoriesByCategoryId = async (req, res) => {
+    try {
+        const subCategories = await SubCategory.find({ category: req.params.id });
+
+        if (!subCategories || subCategories.length === 0) {
+            return res.json(new ApiResponse(404, null, "SubCategories not found"));
+        }
+
+        return res.json(new ApiResponse(200, subCategories, "SubCategories fetched successfully"));
     } catch (error) {
         throw new ApiError(500, error.message);
     }
@@ -128,5 +142,6 @@ export {
     getSubCategories,
     getSubCtegoryById,
     updateSubCategory,
-    deleteSubCategory
+    deleteSubCategory,
+    getSubCategoriesByCategoryId
 }

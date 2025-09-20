@@ -10,7 +10,7 @@ const BrandSchema = new mongoose.Schema(
     },
     brandImg: {
       type: String,
-      required: true,
+      // required: true,
       trim: true,
     },
     slug: {
