@@ -11,6 +11,7 @@ const app = express()
 //middlewares
 app.use(cors({
     origin: 'http://localhost:5173',
+    origin: ['http://localhost:5173', 'http://localhost:3000','http://localhost:3001'],
     credentials: true,
     exposedHeaders: ['Set-Cookie']
 }))
@@ -37,8 +38,16 @@ import salesOrderroutes from './routes/salesOrder.routes.js'
 import pricingGroupsDiscountRoutes from './routes/pricingGroupsDiscounts.route.js'
 import netTermsRoutes from './routes/netTerms.routes.js'
 import subCategoryTwoRoutes from './routes/subCategoriesTwo.routes.js'
+import { S3Client } from '@aws-sdk/client-s3'
 
 
+export const s3 = new S3Client({
+    region: process.env.AWS_REGION,
+    credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+    },
+});
 
 app.use('/api/v1/admin', adminRoutes)
 

@@ -121,7 +121,6 @@ const getItemBasedDiscountsByCustomerId = async (req, res) => {
     }
 };
 
-
 // Get discount by ID
 const geItemBasedDiscountById = async (req, res) => {
     try {
@@ -184,6 +183,25 @@ const deleteItemBasedDiscountDiscount = async (req, res) => {
         const { id } = req.params;
 
         const discount = await ItemBasedDiscounts.findByIdAndDelete(id);
+
+        if (!discount) {
+            throw new ApiError(404, "Pricing group discount not found");
+        }
+
+        res.status(200).json(
+            new ApiResponse(200, null, "Pricing group discount deleted successfully")
+        );
+
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+const deleteItemBasedDiscountDiscountByCustomerId = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        const discount = await ItemBasedDiscounts.deleteMany({ customerId: id });
 
         if (!discount) {
             throw new ApiError(404, "Pricing group discount not found");
@@ -408,5 +426,6 @@ export {
     deleteItemBasedDiscountDiscount,
     importItemBasedDiscountDiscounts,
     getUserItemBasedDiscountDiscounts,
-    exportItemBasedDiscountCSV
+    exportItemBasedDiscountCSV,
+    deleteItemBasedDiscountDiscountByCustomerId
 };

@@ -1,5 +1,8 @@
 import { Resend } from 'resend'
 import User from '../models/user.schema.js'
+import { s3 } from '../app.js'
+import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 const generateAccessAndRefreshTokens = async (userId) => {
     try {
@@ -262,5 +265,53 @@ const sendEMail = async (email, subject, resetLink) => {
     }
 }
 
+const getProductImagesPaths = async (sku) => {
+    try {
+        const prefix = `product-images/${sku}_`;
 
-export { generateAccessAndRefreshTokens, extractQuantityFromPackType, parsePackTypes, sendEMail }
+        const command = new ListObjectsV2Command({
+            Bucket: process.env.S3_BUCKET_NAME,
+            Prefix: prefix,
+        });
+
+        const response = await s3.send(command);
+        const objects = response.Contents || [];
+
+        const keys = objects.map(obj => obj.Key.replace("product-images/", ""));
+
+        console.log("Keys:", keys);
+        return keys;
+    } catch (err) {
+        console.error("Error listing images:", err);
+        throw err;
+    }
+}
+
+const getSignedImageUrl = async (key) => {
+    const command = new GetObjectCommand({
+        Bucket: process.env.S3_BUCKET_NAME,
+        Key: `product-images/${key}`,
+    });
+
+    return await getSignedUrl(s3, command, { expiresIn: 3800 }); // 1 hour
+}
+
+const getExtensionFromMime = (mimetype) => {
+    switch (mimetype) {
+        case 'image/jpeg': return 'jpg';
+        case 'image/png': return 'png';
+        case 'image/webp': return 'webp';
+        case 'image/gif': return 'gif';
+        default: return 'jpg'; // fallback
+    }
+};
+
+export {
+    generateAccessAndRefreshTokens,
+    extractQuantityFromPackType,
+    parsePackTypes,
+    sendEMail,
+    getProductImagesPaths,
+    getSignedImageUrl,
+    getExtensionFromMime
+}

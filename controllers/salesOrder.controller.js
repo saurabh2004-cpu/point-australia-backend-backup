@@ -11,13 +11,17 @@ import NetTerms from '../models/netTerms.schema.js';
 
 const addDays = (date, days) => {
     const result = new Date(date);
-
     // console.log("before result", result,days)
     result.setDate(result.getDate() + parseInt(days));
     // console.log("after result", result)
     return result;
+};
 
-     
+const AddDays = (date, days) => {
+    const d = new Date(date); // convert string or Date to Date
+    if (isNaN(d)) throw new Error("Invalid date provided to AddDays");
+    d.setDate(d.getDate() + days);
+    return d;
 };
 
 // Create a new sales order
@@ -60,13 +64,17 @@ const createSalesOrder = async (req, res) => {
         if (!savedOrder) {
             return res.json(new ApiResponse(400, null, "Error creating sales order"));
         }
-        // Helper function to add days to a date
+
+        console.log("saved order", savedOrder)
 
 
         // In your createSalesOrder function, modify the NetTerms creation:
         const netTermDate = savedOrder.date;
-        const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
-        const dueDate = addDays(netTermDate, netTermsDays);
+        // const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
+        const netTermsDays = parseInt(customer.netTerms?.replace(/\D/g, '')) || 0;
+        const dueDate = AddDays(netTermDate, netTermsDays);
+
+        console.log("due date", dueDate)
 
 
         const netterms = await NetTerms.create({
@@ -229,10 +237,13 @@ const getProductsBySalesOrderNumber = async (req, res) => {
     }
 }
 
-
 // Update a sales order
 const updateSalesOrder = async (req, res) => {
+
+    // const {}
     try {
+
+        // const totalProducts = 
 
         const salesOrder = await SalesOrder.updateMany(
             { documentNumber: req.params.id },
@@ -294,14 +305,27 @@ const updateSalesOrderItem = async (req, res) => {
 // Delete a sales order
 const deleteSalesOrder = async (req, res) => {
     try {
-        const salesOrder = await SalesOrder.findByIdAndDelete(req.params.id);
+        const { id } = req.params;
 
-        if (!salesOrder) {
+        // Check if the sales order exists first
+        const existingSalesOrder = await SalesOrder.findById(id);
+        if (!existingSalesOrder) {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
         }
 
-        res.json(new ApiResponse(200, null, "Sales order deleted successfully"));
+        // Delete the sales order
+        const result = await SalesOrder.deleteOne({ _id: id });
+
+        // Check if the deletion was actually successful
+        if (result.deletedCount === 0) {
+            return res.json(new ApiResponse(400, null, "Failed to delete sales order"));
+        }
+
+        console.log("Sales order deleted successfully:", { id, deletedCount: result.deletedCount });
+
+        res.json(new ApiResponse(200, { deletedId: id }, "Sales order deleted successfully"));
     } catch (error) {
+        console.error("Error deleting sales order:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };

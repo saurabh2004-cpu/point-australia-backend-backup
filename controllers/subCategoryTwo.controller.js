@@ -63,6 +63,7 @@ const getSubCtegoryTwoById = async (req, res) => {
 }
 
 const getSubCategoriesTwoByCategoryId = async (req, res) => {
+    console.log("req.params.id", req.params.id)
     try {
         const subCategoriesTwo = await SubCategoryTwo.find({ subCategory: req.params.id });
 

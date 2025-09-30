@@ -27,7 +27,7 @@ const productSchema = new mongoose.Schema(
         },
         type: {
             type: String,
-            enum: ["Inventory Item", "Kit/Package", "Service", "Non-Inventory Item"],
+            // enum: ["Inventory Item", "Kit/Package", "Service", "Non-Inventory Item"],
             default: "Inventory Item"
         },
         primaryUnitsType: {
@@ -100,13 +100,30 @@ const productSchema = new mongoose.Schema(
         productImg: {
             type: String,
             trim: true
+        },
+        path: {
+            type: String,
+            // unique: true,
+            lowercase: true,
+            trim: true,
+            sparse: true
+        },
+        images: [{
+            type: String,
+            trim: true
+        }],
+        badge: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'ItemBadge'
+        },
+        taxable: {
+          type : Boolean,
+          default : false  
+        },
+        taxPercentages:{
+            type: Number,
+            default: 0
         }
-        // slug: {
-        //     type: String,
-        //     unique: true,
-        //     lowercase: true,
-        //     trim: true
-        // }
     },
     {
         timestamps: true,

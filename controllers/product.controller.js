@@ -10,14 +10,20 @@ import ApiError from "../utils/apiError.js";
 import csv from "csv-parser";
 import fs from "fs";
 import mongoose from "mongoose";
-import XLSX from "xlsx";
 import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
+import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import ItemBadge from "../models/badge.schema.js";
+import { s3 } from '../app.js';
+import { getProductImagesPaths, getSignedImageUrl } from "../utils/helper.js";
+import { getExtensionFromMime } from "../utils/helper.js";
+import Tax from "../models/tax.schema.js";
+
+
 
 // Create a new product
 const createProduct = async (req, res) => {
     try {
         const {
-            // internalId,
             sku,
             ProductName,
             eachPrice,
@@ -31,15 +37,21 @@ const createProduct = async (req, res) => {
             storeDescription,
             pageTitle,
             eachBarcodes,
-            packBarcodes
+            packBarcodes,
+            taxable,
         } = req.body;
 
-
         console.log("Creating product:", req.body);
+        console.log("Files received:", req.files);
 
         // Validate required fields
         if (!sku || !ProductName || eachPrice === undefined || !pricingGroup) {
             throw new ApiError(400, "SKU, Product Name, Each Price, and Pricing Group are required");
+        }
+
+        // Validate that thumbnail is provided
+        if (!req.files || !req.files.thumbnail || req.files.thumbnail.length === 0) {
+            throw new ApiError(400, "Thumbnail image is required");
         }
 
         // Check if product with same SKU already exists
@@ -81,23 +93,71 @@ const createProduct = async (req, res) => {
         if (commerceCategoriesFour) {
             const subCategoryTwoExists = await SubCategoryTwo.findById(commerceCategoriesFour);
             if (!subCategoryTwoExists) {
-                throw new ApiError(400, "Sub Category not found");
+                throw new ApiError(400, "Sub Category Two not found");
             }
         }
 
+        // Handle typesOfPacks array
         let packTypesObjects = [];
         if (typesOfPacks) {
-            for (const pack of typesOfPacks) {
+            const packsArray = Array.isArray(typesOfPacks) ? typesOfPacks : [typesOfPacks];
+            for (const pack of packsArray) {
                 const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
+                if (!objectId) {
+                    throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+                }
                 const packsTypeExists = await PacksType.findById(objectId);
                 if (!packsTypeExists) {
-                    throw new ApiError(400, "Packs Type not found");
+                    throw new ApiError(400, `Packs Type not found: ${pack}`);
                 }
                 packTypesObjects.push(packsTypeExists._id);
             }
         }
 
-        console.log("Pack Types Objects:", packTypesObjects);
+        const imageUrls = [];
+        const thumbnailFile = req.files.thumbnail[0];
+        const imageFiles = req.files.images || [];
+
+        // Upload thumbnail to S3 (index 0)
+        const ext = getExtensionFromMime(thumbnailFile.mimetype);
+
+        const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
+        const thumbnailCommand = new PutObjectCommand({
+            Bucket: process.env.S3_BUCKET_NAME,
+            Key: thumbnailKey,
+            Body: thumbnailFile.buffer,
+            ContentType: thumbnailFile.mimetype,
+            // ACL: 'public-read',
+        });
+
+        await s3.send(thumbnailCommand);
+        thumbnailFile.buffer = null;
+        const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
+
+        if (thumbnailUrl) {
+            imageUrls.push(thumbnailUrl);
+        }
+
+        for (let i = 0; i < imageFiles.length; i++) {
+            const file = imageFiles[i];
+            const ext = getExtensionFromMime(file.mimetype);
+
+            const key = `product-images/${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
+
+            const command = new PutObjectCommand({
+                Bucket: process.env.S3_BUCKET_NAME,
+                Key: key,
+                Body: file.buffer,
+                ContentType: file.mimetype,
+                // ACL: 'public-read',
+            });
+
+            await s3.send(command);
+            file.buffer = null;
+            const fileUrl = `${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
+            console.log("Image uploaded to S3:", fileUrl);
+            imageUrls.push(fileUrl);
+        }
 
         // Create new product
         const product = await Product.create({
@@ -107,15 +167,31 @@ const createProduct = async (req, res) => {
             stockLevel: parseInt(stockLevel) || 0,
             typesOfPacks: packTypesObjects,
             pricingGroup: pricingGroup,
-            commerceCategoriesOne: commerceCategoriesOne,
-            commerceCategoriesTwo: commerceCategoriesTwo,
-            commerceCategoriesThree: commerceCategoriesThree,
-            commerceCategoriesFour: commerceCategoriesFour,
-            storeDescription: storeDescription?.trim(),
-            pageTitle: pageTitle?.trim(),
-            eachBarcodes: eachBarcodes?.trim(),
-            packBarcodes: packBarcodes?.trim()
+            commerceCategoriesOne: commerceCategoriesOne || null,
+            commerceCategoriesTwo: commerceCategoriesTwo || null,
+            commerceCategoriesThree: commerceCategoriesThree || null,
+            commerceCategoriesFour: commerceCategoriesFour || null,
+            storeDescription: storeDescription?.trim() || '',
+            pageTitle: pageTitle?.trim() || '',
+            eachBarcodes: eachBarcodes?.trim() || '',
+            packBarcodes: packBarcodes?.trim() || '',
+            images: imageUrls,
         });
+
+
+        console.log("taxable console logs", taxable);
+        if (taxable) {
+            const taxExists = await Tax.find({});
+            if (!taxExists) {
+                throw new ApiError(400, "Tax not found");
+            }
+            product.taxable = taxable || true,
+            console.log("taxExists", taxExists);
+            console.log("taxExists percentage", taxExists[0].percentage);
+            product.taxPercentages = taxExists[0].percentage
+            await product.save();
+        }
+
 
         // Populate references for response
         await product.populate([
@@ -123,6 +199,7 @@ const createProduct = async (req, res) => {
             { path: 'commerceCategoriesOne' },
             { path: 'commerceCategoriesTwo' },
             { path: 'commerceCategoriesThree' },
+            { path: 'commerceCategoriesFour' },
             { path: 'typesOfPacks' }
         ]);
 
@@ -131,159 +208,65 @@ const createProduct = async (req, res) => {
         );
 
     } catch (error) {
+        console.error("Error creating product:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
 
 // Get all products with pagination and filtering
 const getAllProducts = async (req, res) => {
-
-    const p = await Product.find({}).populate([
-        { path: 'pricingGroup' },
-        { path: 'commerceCategoriesOne' },
-        { path: 'commerceCategoriesTwo' },
-        { path: 'commerceCategoriesThree' },
-        { path: 'typesOfPacks' }
-    ]);
-    return res.status(200).json(new ApiResponse(200, p, "Products fetched successfully"));
     try {
-        const {
-            page = 1,
-            limit = 10,
-            search,
-            sku,
-            pricingGroup,
-            brand,
-            category,
-            subCategory,
-            inactive,
-            sortBy = 'ProductName',
-            sortOrder = 'asc'
-        } = req.query;
-
-        const filter = {};
-
-        // Search filter
-        if (search) {
-            filter.$or = [
-                { ProductName: { $regex: search, $options: 'i' } },
-                { storeDescription: { $regex: search, $options: 'i' } },
-                { sku: { $regex: search, $options: 'i' } }
-            ];
-        }
-
-        // SKU filter
-        if (sku) {
-            filter.sku = { $regex: sku, $options: 'i' };
-        }
-
-        // Pricing group filter
-        if (pricingGroup) {
-            filter.pricingGroup = new mongoose.Types.ObjectId(pricingGroup);
-        }
-
-        // Brand filter
-        if (brand) {
-            filter.commerceCategoriesOne = new mongoose.Types.ObjectId(brand);
-        }
-
-        // Category filter
-        if (category) {
-            filter.commerceCategoriesTwo = new mongoose.Types.ObjectId(category);
-        }
-
-        // Sub Category filter
-        if (subCategory) {
-            filter.commerceCategoriesThree = new mongoose.Types.ObjectId(subCategory);
-        }
-
-        // Inactive filter
-        if (inactive !== undefined) {
-            filter.inactive = inactive === 'true';
-        }
-
-        // Build aggregation pipeline
-        const aggregate = Product.aggregate([
-            { $match: filter },
-
-            // PricingGroup
-            {
-                $lookup: {
-                    from: "pricinggroups",
-                    localField: "pricingGroup",
-                    foreignField: "_id",
-                    as: "pricingGroup"
-                }
-            },
-            { $unwind: { path: "$pricingGroup", preserveNullAndEmptyArrays: true } },
-
-            // Brand
-            {
-                $lookup: {
-                    from: "brands",
-                    localField: "commerceCategoriesOne",
-                    foreignField: "_id",
-                    as: "commerceCategoriesOne"
-                }
-            },
-            { $unwind: { path: "$commerceCategoriesOne", preserveNullAndEmptyArrays: true } },
-
-            // Category
-            {
-                $lookup: {
-                    from: "categories",
-                    localField: "commerceCategoriesTwo",
-                    foreignField: "_id",
-                    as: "commerceCategoriesTwo"
-                }
-            },
-            { $unwind: { path: "$commerceCategoriesTwo", preserveNullAndEmptyArrays: true } },
-
-            // SubCategory
-            {
-                $lookup: {
-                    from: "subcategories",
-                    localField: "commerceCategoriesThree",
-                    foreignField: "_id",
-                    as: "commerceCategoriesThree"
-                }
-            },
-            { $unwind: { path: "$commerceCategoriesThree", preserveNullAndEmptyArrays: true } },
-
-            // TypesOfPacks
-            {
-                $lookup: {
-                    from: "packstypes",
-                    localField: "typesOfPacks",
-                    foreignField: "_id",
-                    as: "typesOfPacks"
-                }
-            },
-            { $unwind: { path: "$typesOfPacks", preserveNullAndEmptyArrays: true } },
-
-            // Sorting
-            { $sort: { [sortBy]: sortOrder === 'desc' ? -1 : 1 } }
+        const products = await Product.find({}).populate([
+            { path: "pricingGroup" },
+            { path: "commerceCategoriesOne" },
+            { path: "commerceCategoriesTwo" },
+            { path: "commerceCategoriesThree" },
+            { path: "typesOfPacks" },
         ]);
 
-        // Pagination options
-        const options = {
-            page: parseInt(page),
-            limit: parseInt(limit)
-        };
+        if (!products || products.length === 0) {
+            return res
+                .status(404)
+                .json(new ApiResponse(404, null, "Products not found"));
+        }
 
-        const products = await Product.aggregatePaginate(aggregate);
+        // attach S3 URLs
+        const productsWithImageUrls = await Promise.all(
+            products.map(async (p) => {
+                const obj = p.toObject();
 
-        res.status(200).json(
-            new ApiResponse(200, products, "Products retrieved successfully")
+                const sku1Images = p.images.filter(img => img.includes("_1"));
+
+                if (sku1Images.length > 0) {
+                    // obj.images = [await getSignedImageUrl(sku1Images[0])];
+                    obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
+                } else {
+                    obj.images = [];
+                }
+
+                return obj;
+            })
         );
 
+
+        return res
+            .status(200)
+            .json(
+                new ApiResponse(
+                    200,
+                    productsWithImageUrls,
+                    "Products fetched successfully"
+                )
+            );
     } catch (error) {
-        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+        throw new ApiError(
+            error.statusCode || 500,
+            error.message || "Internal server error"
+        );
     }
 };
 
-
-// Get product by ID
+//get product by id
 const getProductById = async (req, res) => {
     try {
         const { id } = req.params;
@@ -293,20 +276,36 @@ const getProductById = async (req, res) => {
             .populate('commerceCategoriesOne', 'name slug')
             .populate('commerceCategoriesTwo', 'name slug')
             .populate('commerceCategoriesThree', 'name slug')
-            .populate('typesOfPacks', 'name');
+            .populate('typesOfPacks', 'name')
+            .populate('commerceCategoriesFour')
+            .populate('badge');
 
         if (!product) {
             throw new ApiError(404, "Product not found");
         }
 
+        // Convert product to plain object and add full S3 URLs
+        const productObj = product.toObject();
+
+        if (productObj.images && productObj.images.length > 0) {
+            productObj.images = productObj.images.map(
+                (img) =>
+                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
+            );
+        } else {
+            productObj.images = [];
+        }
+
         res.status(200).json(
-            new ApiResponse(200, product, "Product retrieved successfully")
+            new ApiResponse(200, productObj, "Product retrieved successfully")
         );
 
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
+
+
 
 // Get product by SKU
 const getProductBySku = async (req, res) => {
@@ -339,6 +338,9 @@ const updateProduct = async (req, res) => {
         const { id } = req.params;
         const updateData = req.body;
 
+        console.log("Updating product:", req.body);
+        console.log("Files received:", req.files);
+
         // Find product
         const product = await Product.findById(id);
         if (!product) {
@@ -357,7 +359,7 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        // Validate referenced documents exist if being updated
+        // Validate referenced documents
         if (updateData.pricingGroup) {
             const pricingGroupExists = await PricingGroups.findById(updateData.pricingGroup);
             if (!pricingGroupExists) {
@@ -386,11 +388,127 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        if (updateData.typesOfPacks) {
-            const packsTypeExists = await PacksType.findById(updateData.typesOfPacks);
-            if (!packsTypeExists) {
-                throw new ApiError(400, "Packs Type not found");
+        if (updateData.commerceCategoriesFour) {
+            const subCategoryTwoExists = await SubCategoryTwo.findById(updateData.commerceCategoriesFour);
+            if (!subCategoryTwoExists) {
+                throw new ApiError(400, "Sub Category Two not found");
             }
+        }
+
+        if (updateData.badge) {
+            const badgeExists = await ItemBadge.findById(updateData.badge);
+            if (!badgeExists) {
+                throw new ApiError(400, "Badge not found");
+            }
+        }
+
+        // Handle typesOfPacks array
+        if (updateData.typesOfPacks) {
+            const packsArray = Array.isArray(updateData.typesOfPacks) ? updateData.typesOfPacks : [updateData.typesOfPacks];
+            const packTypesObjects = [];
+
+            for (const pack of packsArray) {
+                const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
+                if (!objectId) {
+                    throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+                }
+                const packsTypeExists = await PacksType.findById(objectId);
+                if (!packsTypeExists) {
+                    throw new ApiError(400, `Packs Type not found: ${pack}`);
+                }
+                packTypesObjects.push(packsTypeExists._id);
+            }
+            updateData.typesOfPacks = packTypesObjects;
+        }
+
+        // Handle image uploads
+        if (req.files) {
+            const sku = updateData.sku || product.sku;
+            const imageUrls = [...product.images]; // Start with existing images
+
+            // Handle thumbnail update
+            if (req.files.thumbnail && req.files.thumbnail.length > 0) {
+                const thumbnailFile = req.files.thumbnail[0];
+                const ext = getExtensionFromMime(thumbnailFile.mimetype);
+
+                const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
+                const thumbnailCommand = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: thumbnailKey,
+                    Body: thumbnailFile.buffer,
+                    ContentType: thumbnailFile.mimetype,
+                });
+
+                await s3.send(thumbnailCommand);
+
+                thumbnailFile.buffer = null;
+
+                const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
+
+                // Replace the first image (thumbnail)
+                imageUrls[0] = thumbnailUrl;
+            }
+
+            // Handle replacement images
+            // req.files will contain fields like 'replaceImage_1', 'replaceImage_2', etc.
+            const replacementKeys = Object.keys(req.files).filter(key => key.startsWith('replaceImage_'));
+
+            for (const key of replacementKeys) {
+                // Extract the index from the key (e.g., 'replaceImage_1' -> 1)
+                const imageIndex = parseInt(key.split('_')[1]);
+                const file = req.files[key][0];
+
+                if (file && imageIndex >= 0 && imageIndex < imageUrls.length) {
+                    const ext = getExtensionFromMime(file.mimetype);
+
+                    // Use the same index for the filename to replace the existing image
+                    const replaceKey = `product-images/${sku.toUpperCase().trim()}_${imageIndex + 1}.${ext}`;
+
+                    const command = new PutObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: replaceKey,
+                        Body: file.buffer,
+                        ContentType: file.mimetype,
+                    });
+
+                    await s3.send(command);
+
+                    file.buffer = null;
+                    const fileUrl = `${sku.toUpperCase().trim()}_${imageIndex + 1}.${ext}`;
+
+                    // Replace the image at the specific index
+                    imageUrls[imageIndex] = fileUrl;
+                }
+            }
+
+            // Handle additional new images
+            if (req.files.images && req.files.images.length > 0) {
+                const imageFiles = req.files.images;
+
+                // Start indexing from the next available number
+                let startIndex = imageUrls.length + 1;
+
+                for (let i = 0; i < imageFiles.length; i++) {
+                    const file = imageFiles[i];
+                    const ext = getExtensionFromMime(file.mimetype);
+
+                    const key = `product-images/${sku.toUpperCase().trim()}_${startIndex + i}.${ext}`;
+
+                    const command = new PutObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: key,
+                        Body: file.buffer,
+                        ContentType: file.mimetype,
+                    });
+
+                    await s3.send(command);
+
+                    const fileUrl = `${sku.toUpperCase().trim()}_${startIndex + i}.${ext}`;
+                    imageUrls.push(fileUrl);
+                }
+            }
+
+            updateData.images = imageUrls;
         }
 
         // Clean and format update data
@@ -398,17 +516,6 @@ const updateProduct = async (req, res) => {
         if (updateData.ProductName) updateData.ProductName = updateData.ProductName.trim();
         if (updateData.eachPrice) updateData.eachPrice = parseFloat(updateData.eachPrice);
         if (updateData.stockLevel) updateData.stockLevel = parseInt(updateData.stockLevel);
-
-        // Handle array fields
-        if (updateData.excludedUnitsOnStore && Array.isArray(updateData.excludedUnitsOnStore)) {
-            updateData.excludedUnitsOnStore = updateData.excludedUnitsOnStore.map(u => u.trim());
-        }
-        if (updateData.eachBarcodes && Array.isArray(updateData.eachBarcodes)) {
-            updateData.eachBarcodes = updateData.eachBarcodes.map(b => b.trim());
-        }
-        if (updateData.packBarcodes && Array.isArray(updateData.packBarcodes)) {
-            updateData.packBarcodes = updateData.packBarcodes.map(b => b.trim());
-        }
 
         const updatedProduct = await Product.findByIdAndUpdate(
             id,
@@ -419,7 +526,9 @@ const updateProduct = async (req, res) => {
             { path: 'commerceCategoriesOne', select: 'name slug' },
             { path: 'commerceCategoriesTwo', select: 'name slug' },
             { path: 'commerceCategoriesThree', select: 'name slug' },
-            { path: 'typesOfPacks', select: 'name' }
+            { path: 'commerceCategoriesFour', select: 'name slug' },
+            { path: 'typesOfPacks', select: 'name' },
+            { path: 'badge', select: 'name text' }
         ]);
 
         res.status(200).json(
@@ -427,6 +536,7 @@ const updateProduct = async (req, res) => {
         );
 
     } catch (error) {
+        console.error("Error updating product:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
@@ -535,6 +645,7 @@ const parsePackTypes = async (typesOfPacksString) => {
 // Import products from CSV (Simplified version for reference structure)
 const importProducts = async (req, res) => {
     const file = req.file;
+
 
     if (!file) {
         throw new ApiError(400, "No file uploaded");
@@ -743,6 +854,11 @@ const importProducts = async (req, res) => {
                 // --- UPSERT PRODUCT ---
                 const existingProduct = await Product.findOne({ sku: cleanSku });
 
+                //get the images paths from theaws s3
+                const imagePaths = await getProductImagesPaths(cleanSku);
+
+                console.log("imagePaths", imagePaths);
+
                 if (existingProduct) {
                     // Update existing product
                     existingProduct.internalId = internalId;
@@ -764,6 +880,7 @@ const importProducts = async (req, res) => {
                     existingProduct.pageTitle = pageTitle;
                     existingProduct.eachBarcodes = eachBarcodes;
                     existingProduct.packBarcodes = packBarcodes;
+                    existingProduct.images = imagePaths;
 
                     await existingProduct.save();
                     importStats.updated++;
@@ -790,7 +907,8 @@ const importProducts = async (req, res) => {
                         storeDescription: storeDescription,
                         pageTitle: pageTitle,
                         eachBarcodes: eachBarcodes,
-                        packBarcodes: packBarcodes
+                        packBarcodes: packBarcodes,
+                        images: imagePaths
                     });
 
                     importStats.created++;
@@ -1148,6 +1266,7 @@ const importProducts = async (req, res) => {
 
 
 // Export products to CSV
+
 const exportProductsCSV = async (req, res) => {
     try {
         // Fetch all products with populated references
@@ -1162,7 +1281,7 @@ const exportProductsCSV = async (req, res) => {
         // Create CSV header rows (exactly matching the import format)
         const headerRow1 = ',SKU,Product Name,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,Product Description,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
-        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes';
+        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable';
 
         // Prepare CSV content
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -1189,7 +1308,8 @@ const exportProductsCSV = async (req, res) => {
                 product.storeDescription || '',
                 product.pageTitle || '',
                 product.eachBarcodes || '',
-                product.packBarcodes || ''
+                product.packBarcodes || '',
+                product.taxable ? 'Taxable' : 'Non Taxable'
             ];
 
             // Convert all fields to strings and escape fields that contain commas by wrapping in quotes
@@ -1217,6 +1337,193 @@ const exportProductsCSV = async (req, res) => {
     }
 };
 
+const importProductsImages = async (req, res) => {
+    const files = req.files;
+
+    if (!files || files.length === 0) {
+        throw new ApiError(400, "No files uploaded");
+    }
+
+    try {
+        // Create a map to group images by SKU
+        const skuImageMap = new Map();
+        const uploadResults = [];
+
+        const s3 = new S3Client({
+            region: process.env.AWS_REGION,
+            credentials: {
+                accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+                secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+            },
+        });
+
+        // Helper function to check if file exists in S3
+        const checkFileExists = async (key) => {
+            try {
+                const headCommand = new HeadObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: key,
+                });
+                await s3.send(headCommand);
+                return true;
+            } catch (error) {
+                if (error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
+                    return false;
+                }
+                throw error;
+            }
+        };
+
+        // First, process all files and upload to S3
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+
+            // Extract SKU and image number from filename
+            const fileName = file.originalname;
+            const nameWithoutExt = fileName.replace(/\.[^/.]+$/, "");
+            const skuMatch = nameWithoutExt.match(/^(.+)_(\d+)$/);
+
+            if (!skuMatch) {
+                console.warn(`Skipping file ${fileName}: Invalid filename format. Expected format: sku_number`);
+                continue; // Skip invalid files instead of throwing error
+            }
+
+            const sku = skuMatch[1].toUpperCase();
+            const imageNumber = skuMatch[2];
+
+            // Create S3 key
+            const key = `product-images/${sku}_${imageNumber}`;
+
+            try {
+                // Check if file already exists in S3
+                const fileExists = await checkFileExists(key);
+
+                if (fileExists) {
+                    console.log(`File ${key} already exists. Updating with new image...`);
+                } else {
+                    console.log(`Uploading new file ${key}...`);
+                }
+
+                // Upload to S3
+                const command = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: key,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                });
+
+                await s3.send(command);
+
+                // Create the file URL
+                const fileUrl = `${process.env.CLAUDE_FRONT_URL}/${key}`;
+                console.log(`File ${fileExists ? 'updated' : 'uploaded'} to S3:`, fileUrl);
+
+                // Add to SKU map
+                if (!skuImageMap.has(sku)) {
+                    skuImageMap.set(sku, []);
+                }
+                skuImageMap.get(sku).push({
+                    url: fileUrl,
+                    imageNumber: parseInt(imageNumber),
+                    fileName: fileName
+                });
+
+                uploadResults.push({
+                    sku,
+                    fileName,
+                    url: fileUrl,
+                    status: fileExists ? 'updated' : 'uploaded'
+                });
+
+            } catch (uploadError) {
+                console.error(`Error uploading file ${fileName}:`, uploadError);
+                uploadResults.push({
+                    sku,
+                    fileName,
+                    status: 'failed',
+                    error: uploadError.message
+                });
+            }
+        }
+
+        // Now update all products in database
+        const productUpdateResults = [];
+        const skusNotFound = [];
+        const skusUpdated = [];
+
+        for (const [sku, imageData] of skuImageMap) {
+            try {
+                const product = await Product.findOne({ sku: sku });
+
+                if (!product) {
+                    console.warn(`Product with SKU ${sku} not found`);
+                    skusNotFound.push(sku);
+                    continue;
+                }
+
+                // Sort images by image number to maintain order
+                const sortedImages = imageData.sort((a, b) => a.imageNumber - b.imageNumber);
+                const imageUrls = sortedImages.map(img => img.url);
+
+                // Update product with new images
+                product.images = imageUrls;
+                await product.save();
+
+                skusUpdated.push(sku);
+                productUpdateResults.push({
+                    sku,
+                    imagesCount: imageUrls.length,
+                    imageUrls,
+                    status: 'success'
+                });
+
+                console.log(`Updated product ${sku} with ${imageUrls.length} images`);
+
+            } catch (dbError) {
+                console.error(`Error updating product ${sku}:`, dbError);
+                productUpdateResults.push({
+                    sku,
+                    status: 'failed',
+                    error: dbError.message
+                });
+            }
+        }
+
+        // Prepare response summary
+        const summary = {
+            totalFilesProcessed: files.length,
+            totalFilesUploaded: uploadResults.filter(r => r.status === 'uploaded').length,
+            totalFilesUpdated: uploadResults.filter(r => r.status === 'updated').length,
+            totalFilesFailed: uploadResults.filter(r => r.status === 'failed').length,
+            uniqueSkusProcessed: skuImageMap.size,
+            skusUpdated: skusUpdated.length,
+            skusNotFound: skusNotFound.length,
+            skusNotFoundList: skusNotFound,
+            productUpdateResults,
+            uploadResults
+        };
+
+        // Determine response status
+        let responseMessage = "Product images processed";
+        let statusCode = 200;
+
+        if (skusUpdated.length === 0 && skusNotFound.length > 0) {
+            responseMessage = "No products were updated - all SKUs not found";
+            statusCode = 404;
+        } else if (skusUpdated.length > 0 && skusNotFound.length > 0) {
+            responseMessage = `Partially successful - ${skusUpdated.length} products updated, ${skusNotFound.length} SKUs not found`;
+        } else if (skusUpdated.length > 0) {
+            responseMessage = `Successfully updated ${skusUpdated.length} products with images`;
+        }
+
+        res.status(statusCode).json(new ApiResponse(statusCode, summary, responseMessage));
+
+    } catch (error) {
+        console.error("Error in importProductsImages:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 export {
     createProduct,
     getAllProducts,
@@ -1226,5 +1533,6 @@ export {
     deleteProduct,
     importProducts,
     exportProductsCSV,
-    getProductsPackTypes
+    getProductsPackTypes,
+    importProductsImages
 };

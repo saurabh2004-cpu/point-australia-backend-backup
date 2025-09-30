@@ -133,6 +133,18 @@ const deletePricingGroupsDiscount = async (req, res) => {
     }
 };
 
+const deleteCustomersAllPricingGroupsDiscount = async (req, res) => {
+    try {
+        const pricingGroupsDiscounts = await PricingGroupsDiscount.deleteMany({ customerId: req.params.id });
+        if (!pricingGroupsDiscounts) {
+            return res.json(new ApiResponse(404, null, "PricingGroupsDiscount not found"));
+        }
+        return res.json(new ApiResponse(200, pricingGroupsDiscounts, "PricingGroupsDiscount deleted successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 const importPricingGroupDiscounts = async (req, res) => {
     const file = req.file;
 
@@ -434,5 +446,6 @@ export {
     updatePricingGroupsDiscount,
     deletePricingGroupsDiscount,
     importPricingGroupDiscounts,
-    exportPricingGroupDiscounts
+    exportPricingGroupDiscounts,
+    deleteCustomersAllPricingGroupsDiscount
 };

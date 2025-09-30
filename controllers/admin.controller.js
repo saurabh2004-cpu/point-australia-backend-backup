@@ -259,9 +259,6 @@ const createNewAdmin = async (req, res) => {
         .json(new ApiResponse(200, admin, "Admin created successfully"));
 }
 
-
-
-
 const importUsers = async (req, res) => {
     const file = req.file;
 
@@ -547,6 +544,99 @@ const updateUserDetails = async (req, res) => {
     }
 };
 
+// const exportUsersToCSV = async (req, res) => {
+//     try {
+//         // Fetch all users from the database
+//         const users = await User.find({}).sort({ internalId: 1 });
+
+//         if (!users || users.length === 0) {
+//             return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
+//         }
+
+//         // Create CSV headers exactly matching the original format
+//         const csvHeaders = [
+//             'Text Field', 'Unique Customer ID', 'Customer Name', '', '', 'Dropdown Menu', 'Net Terms',
+//             '', '', '', '', '', '', '', '', '', '', '', '',
+//             'Contact name', 'Contact Email', 'Contact Phone', 'Primary Brand', 'Default Shipping Rate',
+//             'Text Field', 'Text Field', 'Tick Box'
+//         ];
+
+//         // Second row with actual column mappings
+//         const columnHeaders = [
+//             'Internal ID', 'ID', 'Name', 'Email', 'Phone', 'Category', 'Terms',
+//             'Shipping Address 1', 'Shipping Address 2', 'Shipping Address 3',
+//             'Shipping City', 'Shipping State/Province', 'Shipping Zip',
+//             'Billing Address 1', 'Billing Address 2', 'Billing Address 3',
+//             'Billing City', 'Billing State/Province', 'Billing Zip',
+//             'Name', 'Email', 'Phone', 'Default Invoice Brand', 'Default Shipping Method',
+//             'Order Approval', 'Comments', 'Inactive'
+//         ];
+
+//         // Prepare CSV content
+//         let csvContent = '"Reason for multiple entries for same customer is due to contact(name,email, phone)"\n\n';
+
+//         // Add headers
+//         csvContent += csvHeaders.join(',') + '\n';
+//         csvContent += columnHeaders.join(',') + '\n';
+
+//         // Add user data
+//         users.forEach(user => {
+//             const row = [
+//                 user.internalId || '',
+//                 user.customerId || '',
+//                 user.customerName || '',
+//                 user.customerEmail || '',
+//                 user.CustomerPhoneNo || '',
+//                 user.category || '',
+//                 user.netTerms || '',
+//                 // Shipping Address fields
+//                 user.shippingAddresses.shippingAddressOne || '',
+//                 user.shippingAddresses.shippingAddressTwo || '',
+//                 user.shippingAddresses.shippingAddressThree || '',
+//                 user.shippingAddresses.shippingCity || '',
+//                 user.shippingAddresses.shippingState || '',
+//                 user.shippingAddresses.shippingZip || '',
+//                 // Billing Address fields
+//                 user.billingAddresses.billingAddressOne || '',
+//                 user.billingAddresses.billingAddressTwo || '',
+//                 user.billingAddresses.billingAddressThree || '',
+//                 user.billingAddresses.billingCity || '',
+//                 user.billingAddresses.billingState || '',
+//                 user.billingAddresses.billingZip || '',
+//                 user.contactName || '',
+//                 user.contactEmail || '',
+//                 user.contactPhone || '',
+//                 user.primaryBrand || '',
+//                 user.defaultShippingRate || '',
+//                 user.orderApproval || '',
+//                 user.comments || '',
+//                 user.inactive ? 'Yes' : 'No'
+//             ];
+
+//             // Escape fields that might contain commas or quotes
+//             const escapedRow = row.map(field => {
+//                 if (typeof field === 'string' && (field.includes(',') || field.includes('"'))) {
+//                     return `"${field.replace(/"/g, '""')}"`;
+//                 }
+//                 return field;
+//             });
+
+//             csvContent += escapedRow.join(',') + '\n';
+//         });
+
+//         // Set response headers for file download
+//         res.setHeader('Content-Type', 'text/csv');
+//         res.setHeader('Content-Disposition', 'attachment; filename=customer_export.csv');
+
+//         // Send the CSV content
+//         res.send(csvContent);
+
+//     } catch (error) {
+//         console.error("Error exporting users to CSV:", error.message);
+//         throw new ApiError(500, "Error exporting users to CSV");
+//     }
+// };
+
 const exportUsersToCSV = async (req, res) => {
     try {
         // Fetch all users from the database
@@ -556,80 +646,79 @@ const exportUsersToCSV = async (req, res) => {
             return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
         }
 
-        // Create CSV headers exactly matching the original format
-        const csvHeaders = [
-            'Text Field', 'Unique Customer ID', 'Customer Name', '', '', 'Dropdown Menu', 'Net Terms',
-            '', '', '', '', '', '', '', '', '', '', '', '',
-            'Contact name', 'Contact Email', 'Contact Phone', 'Primary Brand', 'Default Shipping Rate',
-            'Text Field', 'Text Field', 'Tick Box'
-        ];
+        // Prepare CSV content with exact same structure as import file
+        let csvContent = '"Reason for multiple entries for same customer is due to contact(name,email, phone)"\n';
+        csvContent += '\n'; // Empty line
+        csvContent += 'Text Field,Unique Customer ID,Customer Name,,,Dropdown Menu,Net Terms,,,,,,,,,,,,,Contact name,Contact Email,Contact Phone,Primary Brand,Default Shipping Rate,Text Field,Text Field,Tick Box\n';
+        csvContent += '\n'; // Empty line
+        csvContent += 'Internal ID,ID,Name,Email,Phone,Category,Terms,Shipping Address 1,Shipping Address 2,Shipping Address 3,Shipping City,Shipping State/Province,Shipping Zip,Billing Address 1,Billing Address 2,Billing Address 3,Billing City,Billing State/Province,Billing Zip,Name,Email,Phone,Default Invoice Brand,Default Shipping Method,Order Approval ,Comments,Inactive,User Approval\n';
 
-        // Second row with actual column mappings
-        const columnHeaders = [
-            'Internal ID', 'ID', 'Name', 'Email', 'Phone', 'Category', 'Terms',
-            'Shipping Address 1', 'Shipping Address 2', 'Shipping Address 3',
-            'Shipping City', 'Shipping State/Province', 'Shipping Zip',
-            'Billing Address 1', 'Billing Address 2', 'Billing Address 3',
-            'Billing City', 'Billing State/Province', 'Billing Zip',
-            'Name', 'Email', 'Phone', 'Default Invoice Brand', 'Default Shipping Method',
-            'Order Approval', 'Comments', 'Inactive'
-        ];
-
-        // Prepare CSV content
-        let csvContent = '"Reason for multiple entries for same customer is due to contact(name,email, phone)"\n\n';
-
-        // Add headers
-        csvContent += csvHeaders.join(',') + '\n';
-        csvContent += columnHeaders.join(',') + '\n';
-
-        // Add user data
+        // Add user data - create multiple rows for each address combination
         users.forEach(user => {
-            const row = [
-                user.internalId || '',
-                user.customerId || '',
-                user.customerName || '',
-                user.customerEmail || '',
-                user.CustomerPhoneNo || '',
-                user.category || '',
-                user.netTerms || '',
-                // Shipping Address fields
-                shippingAddress.shippingAddressOne || '',
-                shippingAddress.shippingAddressTwo || '',
-                shippingAddress.shippingAddressThree || '',
-                shippingAddress.shippingCity || '',
-                shippingAddress.shippingState || '',
-                shippingAddress.shippingZip || '',
-                // Billing Address fields
-                billingAddress.billingAddressOne || '',
-                billingAddress.billingAddressTwo || '',
-                billingAddress.billingAddressThree || '',
-                billingAddress.billingCity || '',
-                billingAddress.billingState || '',
-                billingAddress.billingZip || '',
-                user.contactName || '',
-                user.contactEmail || '',
-                user.contactPhone || '',
-                user.primaryBrand || '',
-                user.defaultShippingRate || '',
-                user.orderApproval || '',
-                user.comments || '',
-                user.inactive ? 'Yes' : 'No'
-            ];
+            // Get the maximum number of addresses to determine how many rows to create
+            const maxAddresses = Math.max(
+                user.shippingAddresses.length,
+                user.billingAddresses.length,
+                1 // At least one row per user
+            );
 
-            // Escape fields that might contain commas or quotes
-            const escapedRow = row.map(field => {
-                if (typeof field === 'string' && (field.includes(',') || field.includes('"'))) {
-                    return `"${field.replace(/"/g, '""')}"`;
-                }
-                return field;
-            });
+            for (let i = 0; i < maxAddresses; i++) {
+                const shippingAddr = user.shippingAddresses[i] || user.shippingAddresses[0] || {};
+                const billingAddr = user.billingAddresses[i] || user.billingAddresses[0] || {};
 
-            csvContent += escapedRow.join(',') + '\n';
+                const row = [
+                    user.internalId || '',
+                    user.customerId || '',
+                    user.customerName || '',
+                    user.customerEmail || '',
+                    user.CustomerPhoneNo || '',
+                    user.category || '',
+                    user.netTerms || '',
+                    // Shipping Address fields - use first address or empty if none
+                    shippingAddr.shippingAddressOne || '',
+                    shippingAddr.shippingAddressTwo || '',
+                    shippingAddr.shippingAddressThree || '',
+                    shippingAddr.shippingCity || '',
+                    shippingAddr.shippingState || '',
+                    shippingAddr.shippingZip || '',
+                    // Billing Address fields - use first address or empty if none
+                    billingAddr.billingAddressOne || '',
+                    billingAddr.billingAddressTwo || '',
+                    billingAddr.billingAddressThree || '',
+                    billingAddr.billingCity || '',
+                    billingAddr.billingState || '',
+                    billingAddr.billingZip || '',
+                    user.contactName || '',
+                    user.contactEmail || '',
+                    user.contactPhone || '',
+                    user.primaryBrand || '', // Fixed: using maryBrand instead of primaryBrand
+                    user.defaultShippingRate || '',
+                    user.orderApproval || '',
+                    user.comments || '',
+                    user.inactive ? 'Yes' : 'No',
+                    user.userApproval ? 'Approved' : 'Not Approved'
+                ];
+
+                // Escape fields that might contain commas, quotes, or newlines
+                const escapedRow = row.map(field => {
+                    if (typeof field === 'string') {
+                        // Handle multi-line fields (like comments)
+                        const cleanedField = field.replace(/\n/g, ' ').replace(/\r/g, '');
+                        if (cleanedField.includes(',') || cleanedField.includes('"') || cleanedField.includes('\n')) {
+                            return `"${cleanedField.replace(/"/g, '""')}"`;
+                        }
+                        return cleanedField;
+                    }
+                    return field;
+                });
+
+                csvContent += escapedRow.join(',') + '\n';
+            }
         });
 
         // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', 'attachment; filename=customer_export.csv');
+        res.setHeader('Content-Disposition', `attachment; filename=customer_export_${Date.now()}.csv`);
 
         // Send the CSV content
         res.send(csvContent);

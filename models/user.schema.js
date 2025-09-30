@@ -11,7 +11,7 @@ const UserSchema = new mongoose.Schema(
         },
         customerId: {
             type: String,
-            required: true,
+            // required: true,
             unique: true
         },
         customerName: {
@@ -116,7 +116,7 @@ const UserSchema = new mongoose.Schema(
             },
         }],
 
-        maryBrand: {
+        primaryBrand: {
             type: String,
             // required: true
         },
@@ -128,8 +128,12 @@ const UserSchema = new mongoose.Schema(
 
         orderApproval: {
             type: String,
-            // enum:['Pending', 'Approved', 'Rejected'],
             required: true
+        },
+
+        userApproval: {
+            type: Boolean,
+            default: false
         },
 
         comments: {
@@ -160,8 +164,21 @@ const UserSchema = new mongoose.Schema(
             type: String,
             default: "CUSTOMER",
         },
-
-
+        abn: {
+            type: String
+        },
+        suburb: {
+            type: String
+        },
+        country: {
+            type: String
+        },
+        state: {
+            type: String
+        },
+        postcode: {
+            type: String
+        }
     },
     { timestamps: true }
 );

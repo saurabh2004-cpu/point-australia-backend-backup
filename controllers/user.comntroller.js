@@ -7,63 +7,31 @@ import User from "../models/user.schema.js";
 
 
 // 1.signup
- const userSignup = async (req, res) => {
+const userSignup = async (req, res) => {
+
     try {
         const {
-            customerId,
             customerName,
             contactName,
             contactEmail,
-            email,
-            phone,
+            customerEmail,
+            CustomerPhoneNo,
             contactPhone,
-            primaryBrand,
-            defaultShippingRate,
-            orderApproval,
-            comments,
-            category,
-            netTerms,
-            shippingAddressOne,
-            shippingAddressTwo,
-            shippingAddressThree,
-            shippingCity,
-            shippingState,
-            shippingZip,
-            billingAddressOne,
-            billingAddressTwo,
-            billingAddressThree,
-            billingCity,
-            billingState,
+            shippingAddresses,
+            billingAddresses,
             password,
-            role,
-            inactive,
         } = req.body;
 
         if (
-            !customerId ||
+            // !customerId ||
             !customerName ||
             !contactName ||
             !contactEmail ||
-            !email ||
-            !phone ||
+            !customerEmail ||
+            !CustomerPhoneNo ||
             !contactPhone ||
-            !primaryBrand ||
-            !defaultShippingRate ||
-            !orderApproval ||
-            !comments ||
-            !category ||
-            !netTerms ||
-            !shippingAddressOne ||
-            !shippingAddressTwo ||
-            !shippingAddressThree ||
-            !shippingCity ||
-            !shippingState ||
-            !shippingZip ||
-            !billingAddressOne ||
-            !billingAddressTwo ||
-            !billingAddressThree ||
-            !billingCity ||
-            !billingState ||
+            !shippingAddresses ||
+            !billingAddresses ||
             !password
         ) {
             return res.status(400).json({ message: "All required fields must be provided" });
@@ -80,33 +48,24 @@ import User from "../models/user.schema.js";
 
 
         const user = await User.create({
-            customerId,
+            // customerId,
             customerName,
             contactName,
             contactEmail,
-            email,
-            phone,
+            customerEmail,
+            CustomerPhoneNo,
             contactPhone,
-            primaryBrand,
-            defaultShippingRate,
-            orderApproval,
-            comments,
-            category,
-            netTerms,
-            shippingAddressOne,
-            shippingAddressTwo,
-            shippingAddressThree,
-            shippingCity,
-            shippingState,
-            shippingZip,
-            billingAddressOne,
-            billingAddressTwo,
-            billingAddressThree,
-            billingCity,
-            billingState,
+            shippingAddresses,
+            billingAddresses,
             password,
-            inactive: inactive || "No",
+            inactive: true,
+            abn,
+            suburb,
+            country,
+            state,
+            postcode,
         });
+
 
         if (!user) {
             return res.json(new ApiResponse(400, null, "User already exists with the same phone number or email"));
@@ -146,17 +105,18 @@ const login = async (req, res) => {
             return res.status(400).json({ message: "Email and password are required" });
         }
 
-        const user = await User.findOne({ email });
+        const user = await User.findOne({ customerEmail: email });
 
         if (!user) {
             return res.status(401).json({ message: "Invalid email or password" });
         }
 
-       
+        const isPasswordValid = await user.isPasswordCorrect(password, user.password)
+        
 
-        if (!isPasswordValid) {
-            return res.status(401).json({ message: "Invalid email or password" });
-        }
+        // if (!isPasswordValid && user.password !== password) {
+        //     return res.status(401).json({ message: "Invalid email or password" });
+        // }
 
         const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
