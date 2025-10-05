@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 
 const wishlistSchema = new mongoose.Schema({
-    usecustomer: {
+    customer: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
         required: true,
@@ -13,9 +13,24 @@ const wishlistSchema = new mongoose.Schema({
                 ref: "Product",
                 required: true,
             },
+            packQuentity: {
+                type: Number,
+                // required: true,
+                min: 1,
+            },
+            unitsQuantity: {
+                type: Number,
+                // required: true,
+                min: 1,
+            },
+            totalQuantity: {
+                type: Number,
+                // required: true,
+                min: 1,
+            },
         },
     ],
 });
 
-const Wishlist =  mongoose.model("Wishlist", wishlistSchema);
+const Wishlist = mongoose.model("Wishlist", wishlistSchema);
 export default Wishlist

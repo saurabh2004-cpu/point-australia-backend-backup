@@ -16,7 +16,7 @@ const SalesOrderSchema = new mongoose.Schema({
     },
     salesChannel: {
         type: String,
-        enum: ['Online', 'Email', 'Metcash ChargeThrough'],
+        // enum: ['Online', 'Email', 'Metcash ChargeThrough'],
         required: true
     },
     trackingNumber: {
@@ -56,6 +56,9 @@ const SalesOrderSchema = new mongoose.Schema({
     finalAmount: {
         type: Number,
         default: 0
+    },
+    comments: {
+        type: String,
     }
 }, { timestamps: true });
 

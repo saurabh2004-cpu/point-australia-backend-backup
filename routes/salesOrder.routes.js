@@ -17,7 +17,7 @@ import { upload } from "../middlewares/multer.middleware.js";
 
 const router = express.Router();
 
-router.route('/create-sales-order').post(verifyAdmin, createSalesOrder);
+router.route('/create-sales-order').post( createSalesOrder);
 
 router.route('/get-sales-orders').get(getSalesOrders);
 

@@ -6,7 +6,7 @@ import Category from "../models/category.schema.js";
 import SubCategory from "../models/subCategory.schema.js";
 import PacksType from "../models/packsTypes.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
-import ApiError from "../utils/apiError.js";
+import ApiError from "../utils/ApiError.js";
 import csv from "csv-parser";
 import fs from "fs";
 import mongoose from "mongoose";
@@ -45,14 +45,10 @@ const createProduct = async (req, res) => {
         console.log("Files received:", req.files);
 
         // Validate required fields
-        if (!sku || !ProductName || eachPrice === undefined || !pricingGroup) {
+        if (!sku || !ProductName || eachPrice === undefined) {
             throw new ApiError(400, "SKU, Product Name, Each Price, and Pricing Group are required");
         }
 
-        // Validate that thumbnail is provided
-        if (!req.files || !req.files.thumbnail || req.files.thumbnail.length === 0) {
-            throw new ApiError(400, "Thumbnail image is required");
-        }
 
         // Check if product with same SKU already exists
         const existingProduct = await Product.findOne({
@@ -64,9 +60,13 @@ const createProduct = async (req, res) => {
         }
 
         // Validate referenced documents exist
-        const pricingGroupExists = await PricingGroups.findById(pricingGroup);
-        if (!pricingGroupExists) {
-            throw new ApiError(400, "Pricing Group not found");
+        let pricingGroupId = null;
+        if (pricingGroup !== "") {
+            const pricingGroupExists = await PricingGroups.findById(pricingGroup);
+            if (!pricingGroupExists) {
+                throw new ApiError(400, "Pricing Group not found");
+            }
+            pricingGroupId = pricingGroupExists._id;
         }
 
         if (commerceCategoriesOne) {
@@ -115,50 +115,56 @@ const createProduct = async (req, res) => {
         }
 
         const imageUrls = [];
-        const thumbnailFile = req.files.thumbnail[0];
-        const imageFiles = req.files.images || [];
 
-        // Upload thumbnail to S3 (index 0)
-        const ext = getExtensionFromMime(thumbnailFile.mimetype);
+        if (req.files.thumbnail) {
 
-        const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
-        const thumbnailCommand = new PutObjectCommand({
-            Bucket: process.env.S3_BUCKET_NAME,
-            Key: thumbnailKey,
-            Body: thumbnailFile.buffer,
-            ContentType: thumbnailFile.mimetype,
-            // ACL: 'public-read',
-        });
+            const thumbnailFile = req?.files?.thumbnail[0];
 
-        await s3.send(thumbnailCommand);
-        thumbnailFile.buffer = null;
-        const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
+            // Upload thumbnail to S3 (index 0)
+            const ext = getExtensionFromMime(thumbnailFile.mimetype);
 
-        if (thumbnailUrl) {
-            imageUrls.push(thumbnailUrl);
-        }
-
-        for (let i = 0; i < imageFiles.length; i++) {
-            const file = imageFiles[i];
-            const ext = getExtensionFromMime(file.mimetype);
-
-            const key = `product-images/${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
-
-            const command = new PutObjectCommand({
+            const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
+            const thumbnailCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
-                Key: key,
-                Body: file.buffer,
-                ContentType: file.mimetype,
+                Key: thumbnailKey,
+                Body: thumbnailFile.buffer,
+                ContentType: thumbnailFile.mimetype,
                 // ACL: 'public-read',
             });
 
-            await s3.send(command);
-            file.buffer = null;
-            const fileUrl = `${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
-            console.log("Image uploaded to S3:", fileUrl);
-            imageUrls.push(fileUrl);
+            await s3.send(thumbnailCommand);
+            thumbnailFile.buffer = null;
+            const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
+            if (thumbnailUrl) {
+                imageUrls.push(thumbnailUrl);
+            }
         }
 
+        if (req.files.images) {
+            const imageFiles = req?.files?.images || [];
+
+            for (let i = 0; i < imageFiles.length; i++) {
+                const file = imageFiles[i];
+                const ext = getExtensionFromMime(file.mimetype);
+
+                const key = `product-images/${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
+
+                const command = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: key,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                    // ACL: 'public-read',
+                });
+
+                await s3.send(command);
+                file.buffer = null;
+                const fileUrl = `${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
+                console.log("Image uploaded to S3:", fileUrl);
+                imageUrls.push(fileUrl);
+            }
+
+        }
         // Create new product
         const product = await Product.create({
             sku: sku.toUpperCase().trim(),
@@ -166,7 +172,7 @@ const createProduct = async (req, res) => {
             eachPrice: parseFloat(eachPrice),
             stockLevel: parseInt(stockLevel) || 0,
             typesOfPacks: packTypesObjects,
-            pricingGroup: pricingGroup,
+            pricingGroup: pricingGroup || null,
             commerceCategoriesOne: commerceCategoriesOne || null,
             commerceCategoriesTwo: commerceCategoriesTwo || null,
             commerceCategoriesThree: commerceCategoriesThree || null,
@@ -178,6 +184,10 @@ const createProduct = async (req, res) => {
             images: imageUrls,
         });
 
+        // if (pricingGroupId !== null) {
+        //     product.pricingGroup = pricingGroupExists;
+        //     await product.save();
+        // }
 
         console.log("taxable console logs", taxable);
         if (taxable) {
@@ -186,7 +196,7 @@ const createProduct = async (req, res) => {
                 throw new ApiError(400, "Tax not found");
             }
             product.taxable = taxable || true,
-            console.log("taxExists", taxExists);
+                console.log("taxExists", taxExists);
             console.log("taxExists percentage", taxExists[0].percentage);
             product.taxPercentages = taxExists[0].percentage
             await product.save();
@@ -216,21 +226,42 @@ const createProduct = async (req, res) => {
 // Get all products with pagination and filtering
 const getAllProducts = async (req, res) => {
     try {
-        const products = await Product.find({}).populate([
-            { path: "pricingGroup" },
-            { path: "commerceCategoriesOne" },
-            { path: "commerceCategoriesTwo" },
-            { path: "commerceCategoriesThree" },
-            { path: "typesOfPacks" },
-        ]);
+        // Get query parameters with defaults
+        const page = parseInt(req.query.page) || 1
+        const limit = parseInt(req.query.limit) || 12
+        const sortBy = req.query.sortBy || 'createdAt'
+        const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1
+
+        // Calculate skip value for pagination
+        const skip = (page - 1) * limit
+
+        // Build sort object
+        const sortOptions = {}
+        sortOptions[sortBy] = sortOrder
+
+        // Get total count for pagination
+        const totalProducts = await Product.countDocuments({})
+
+        // Get products with pagination and sorting
+        const products = await Product.find({})
+            .populate([
+                { path: "pricingGroup" },
+                { path: "commerceCategoriesOne" },
+                { path: "commerceCategoriesTwo" },
+                { path: "commerceCategoriesThree" },
+                { path: "typesOfPacks" },
+            ])
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limit)
 
         if (!products || products.length === 0) {
             return res
                 .status(404)
-                .json(new ApiResponse(404, null, "Products not found"));
+                .json(new ApiResponse(404, null, "Products not found"))
         }
 
-        // attach S3 URLs
+        // Attach S3 URLs
         const productsWithImageUrls = await Promise.all(
             products.map(async (p) => {
                 const obj = p.toObject();
@@ -238,7 +269,6 @@ const getAllProducts = async (req, res) => {
                 const sku1Images = p.images.filter(img => img.includes("_1"));
 
                 if (sku1Images.length > 0) {
-                    // obj.images = [await getSignedImageUrl(sku1Images[0])];
                     obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
                 } else {
                     obj.images = [];
@@ -248,6 +278,83 @@ const getAllProducts = async (req, res) => {
             })
         );
 
+        // Calculate pagination info
+        const totalPages = Math.ceil(totalProducts / limit)
+        const hasNextPage = page < totalPages
+        const hasPrevPage = page > 1
+
+        const responseData = {
+            products: productsWithImageUrls,
+            pagination: {
+                currentPage: page,
+                totalPages: totalPages,
+                totalProducts: totalProducts,
+                hasNextPage: hasNextPage,
+                hasPrevPage: hasPrevPage,
+                limit: limit
+            }
+        }
+
+        return res
+            .status(200)
+            .json(
+                new ApiResponse(
+                    200,
+                    responseData,
+                    "Products fetched successfully"
+                )
+            );
+    } catch (error) {
+        throw new ApiError(
+            error.statusCode || 500,
+            error.message || "Internal server error"
+        );
+    }
+};
+
+const getAllProductsDashboard = async (req, res) => {
+    try {
+        // Get sorting parameters (optional)
+        const sortBy = req.query.sortBy || 'createdAt'
+        const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1
+
+        // Build sort object
+        const sortOptions = {}
+        sortOptions[sortBy] = sortOrder
+
+        // Get all products with sorting
+        const products = await Product.find({})
+            .populate([
+                { path: "pricingGroup" },
+                { path: "commerceCategoriesOne" },
+                { path: "commerceCategoriesTwo" },
+                { path: "commerceCategoriesThree" },
+                { path: "typesOfPacks" },
+            ])
+            .sort(sortOptions)
+
+        if (!products || products.length === 0) {
+            return res
+                .status(404)
+                .json(new ApiResponse(404, null, "Products not found"))
+        }
+
+        // Attach S3 URLs for thumbnail images
+        const productsWithImageUrls = await Promise.all(
+            products.map(async (p) => {
+                const obj = p.toObject();
+
+                const sku1Images = p.images.filter(img => img.includes("_1"));
+
+                if (sku1Images.length > 0) {
+                    obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
+                } else {
+                    obj.images = [];
+                }
+
+                return obj;
+            })
+        );
 
         return res
             .status(200)
@@ -1524,6 +1631,188 @@ const importProductsImages = async (req, res) => {
     }
 };
 
+
+const getProductsByFilters = async (req, res) => {
+    try {
+        const {
+            categoryId,
+            subCategoryId,
+            subCategoryTwoId,
+            brandId,
+            page = 1,
+            limit = 12,
+            sortBy = "bestSeller",
+            sortOrder = "desc"
+        } = req.query;
+
+        console.log("Filter parameters:", {
+            categoryId,
+            subCategoryId,
+            subCategoryTwoId,
+            brandId
+        });
+
+        // Build filter object
+        const filter = {
+            displayInWebsite: true,
+            inactive: { $ne: true }
+        };
+
+        // Add category filters
+        if (brandId) {
+            filter.commerceCategoriesOne = brandId;
+        }
+
+        if (categoryId) {
+            filter.commerceCategoriesTwo = categoryId;
+        }
+
+        if (subCategoryId) {
+            filter.commerceCategoriesThree = subCategoryId;
+        }
+
+        if (subCategoryTwoId) {
+            filter.commerceCategoriesFour = subCategoryTwoId;
+        }
+
+        console.log("Final filter:", JSON.stringify(filter, null, 2));
+
+        // Validate pagination
+        const pageNum = parseInt(page);
+        const limitNum = parseInt(limit);
+        const skip = (pageNum - 1) * limitNum;
+
+        if (pageNum < 1 || limitNum < 1) {
+            throw new ApiError(400, "Invalid pagination parameters");
+        }
+
+        // Build sort object
+        const sortOptions = {};
+        switch (sortBy) {
+            case "eachPrice":
+                sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "createdAt":
+                sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "bestSeller":
+            default:
+                sortOptions.createdAt = -1;
+                break;
+        }
+
+        // Execute query with population
+        const products = await Product.find(filter)
+            .populate([
+                { path: 'pricingGroup', select: 'name' },
+                { path: 'commerceCategoriesOne', select: 'name slug' },
+                { path: 'commerceCategoriesTwo', select: 'name slug' },
+                { path: 'commerceCategoriesThree', select: 'name slug' },
+                { path: 'commerceCategoriesFour', select: 'name slug' },
+                { path: 'typesOfPacks', select: 'name quantity' },
+                { path: 'badge', select: 'name color' }
+            ])
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean();
+
+        console.log("Products fetched from DB:", products);
+
+        // Get total count for pagination
+        const totalProducts = await Product.countDocuments(filter);
+        const totalPages = Math.ceil(totalProducts / limitNum);
+
+        console.log(`Found ${products.length} products out of ${totalProducts} total`);
+
+        // Debug: Log the first product's categories to verify
+        if (products.length > 0) {
+            console.log("First product categories:", {
+                catOne: products[0].commerceCategoriesOne,
+                catTwo: products[0].commerceCategoriesTwo,
+                catThree: products[0].commerceCategoriesThree
+            });
+        }
+
+        // Process images and generate S3 URLs
+        const productsWithImageUrls = products.map(product => {
+            // Create a copy of the product object
+            const productObj = { ...product };
+
+            // Process images array to generate S3 URLs
+            if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                // Find the first image that ends with _1 (primary image)
+                const sku1Images = product.images.filter(img => img.includes("_1"));
+
+                if (sku1Images.length > 0) {
+                    // Use the first _1 image as the primary image URL
+                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                } else {
+                    // If no _1 image found, use the first available image
+                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                }
+
+                // Also keep the original images array if needed for other purposes
+                productObj.allImages = product.images.map(img =>
+                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
+                );
+            } else {
+                // If no images, set to empty array or null
+                productObj.images = [];
+                productObj.allImages = [];
+            }
+
+            return productObj;
+        });
+
+        // Format response
+        const response = {
+            products: productsWithImageUrls.map(product => ({
+                _id: product._id,
+                sku: product.sku,
+                ProductName: product.ProductName,
+                eachPrice: product.eachPrice,
+                stockLevel: product.stockLevel,
+                type: product.type,
+                primaryUnitsType: product.primaryUnitsType,
+                sellingUOMUnit: product.sellingUOMUnit,
+                typesOfPacks: product.typesOfPacks,
+                pricingGroup: product.pricingGroup,
+                commerceCategoriesOne: product.commerceCategoriesOne,
+                commerceCategoriesTwo: product.commerceCategoriesTwo,
+                commerceCategoriesThree: product.commerceCategoriesThree,
+                commerceCategoriesFour: product.commerceCategoriesFour,
+                storeDescription: product.storeDescription,
+                pageTitle: product.pageTitle,
+                eachBarcodes: product.eachBarcodes,
+                packBarcodes: product.packBarcodes,
+                images: product.images, // This now contains the S3 URL string
+                allImages: product.allImages, // All images as S3 URLs array
+                badge: product.badge,
+                taxable: product.taxable,
+                taxPercentages: product.taxPercentages,
+                createdAt: product.createdAt,
+                updatedAt: product.updatedAt
+            })),
+            pagination: {
+                currentPage: pageNum,
+                totalPages: totalPages,
+                totalProducts: totalProducts,
+                hasNext: pageNum < totalPages,
+                hasPrev: pageNum > 1
+            }
+        };
+
+        res.status(200).json(
+            new ApiResponse(200, response, "Products fetched successfully")
+        );
+
+    } catch (error) {
+        console.error("Error fetching products by filters:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 export {
     createProduct,
     getAllProducts,
@@ -1534,5 +1823,7 @@ export {
     importProducts,
     exportProductsCSV,
     getProductsPackTypes,
-    importProductsImages
+    importProductsImages,
+    getAllProductsDashboard,
+    getProductsByFilters
 };

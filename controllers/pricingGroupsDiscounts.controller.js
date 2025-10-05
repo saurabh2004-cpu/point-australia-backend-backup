@@ -83,6 +83,8 @@ const allPricingGroupsDiscounts = async (req, res) => {
 };
 
 const getPricingGroupsDiscopuntsBYCustomerId = async (req, res) => {
+
+    console.log("customerId", req.params.customerId)
     try {
         const pricingGroupsDiscounts = await PricingGroupsDiscount.find({ customerId: req.params.customerId }).populate('pricingGroup',);
         if (!pricingGroupsDiscounts) {

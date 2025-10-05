@@ -26,7 +26,7 @@ const AddDays = (date, days) => {
 
 // Create a new sales order
 const createSalesOrder = async (req, res) => {
-    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, amount } = req.body
+    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, amount, comments } = req.body
 
     // console.log("create sales order date",date)
     try {
@@ -56,7 +56,8 @@ const createSalesOrder = async (req, res) => {
             itemSku,
             packQuantity,
             unitsQuantity,
-            amount
+            amount,
+            comments: comments || ''
         });
 
         const savedOrder = await salesOrder.save();
@@ -141,7 +142,7 @@ const getSalesOrders = async (req, res) => {
             // Replace the root with the first document
             { $replaceRoot: { newRoot: "$doc" } },
             // Sort by date
-            { $sort: { date: -1 } },
+            { $sort: { date: 1 } },
             // Skip for pagination
             { $skip: (page - 1) * limit },
             // Limit results
@@ -219,23 +220,57 @@ const getSalesOrderByCustomer = async (req, res) => {
 
 //get products by-sales order
 const getProductsBySalesOrderNumber = async (req, res) => {
-
     try {
-        const salesOrder = await SalesOrder.find(
+        const salesOrders = await SalesOrder.aggregate([
             {
-                documentNumber: req.params.documentNumber,
-            })
-            .sort({ date: -1 });
+                $match: { documentNumber: req.params.documentNumber },
+            },
+            {
+                $sort: { date: -1 },
+            },
+            {
+                $lookup: {
+                    from: "products", // collection name in MongoDB (always lowercase plural!)
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "product",
+                },
+            },
+            { $unwind: { path: "$product", preserveNullAndEmptyArrays: true } },
+            {
+                $addFields: {
+                    taxApplied: "$product.taxable",
+                    taxPercentages: {
+                        $cond: {
+                            if: "$product.taxable",
+                            then: "$product.taxPercentages",
+                            else: 0,
+                        },
+                    },
+                },
+            },
+            {
+                $project: {
+                    product: 0, // hide full product object, keep only tax info
+                },
+            },
+        ]);
 
-        if (!salesOrder || salesOrder.length === 0) {
+        if (!salesOrders || salesOrders.length === 0) {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
         }
 
-        res.json(new ApiResponse(200, salesOrder, "Sales order retrieved successfully"));
+        res.json(
+            new ApiResponse(200, salesOrders, "Sales order retrieved successfully")
+        );
     } catch (error) {
-        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+        throw new ApiError(
+            error.statusCode || 500,
+            error.message || "Internal server error"
+        );
     }
-}
+};
+
 
 // Update a sales order
 const updateSalesOrder = async (req, res) => {

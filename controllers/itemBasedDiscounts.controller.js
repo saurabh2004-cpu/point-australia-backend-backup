@@ -149,6 +149,8 @@ const updateItemBasedDiscountDiscount = async (req, res) => {
         const { id } = req.params;
         const { percentage, productSku, customerId } = req.body;
 
+        console.log("update pricing group discount", req.body)
+
         if (percentage === undefined) {
             throw new ApiError(400, "Percentage is required");
         }
@@ -159,7 +161,7 @@ const updateItemBasedDiscountDiscount = async (req, res) => {
 
         const discount = await ItemBasedDiscounts.findByIdAndUpdate(
             id,
-            { customerId, productSku },
+            { customerId, productSku,percentage },
             { new: true, runValidators: true }
         )
             .populate("customerId",);

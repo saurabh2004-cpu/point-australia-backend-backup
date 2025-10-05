@@ -837,6 +837,20 @@ const changePassword = async (req, res) => {
     }
 }
 
+const getUnappriovedCustomers = async (req, res) => {
+    try {
+        const users = await User.find({ userApproval: false })
+
+        if (!users) {
+            throw new ApiError(404, "Users not found")
+        }
+
+        res.json(new ApiResponse(200, users, "Users fetched successfully"))
+    } catch (error) {
+        throw new ApiError(500, error.message)
+    }
+}
+
 
 export {
     signup,
@@ -857,5 +871,6 @@ export {
     getUserByCustomerId,
     getUserAddresses,
     sendPasswordResetEmail,
-    changePassword
+    changePassword,
+    getUnappriovedCustomers
 }

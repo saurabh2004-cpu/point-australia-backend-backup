@@ -17,7 +17,8 @@ import {
     getUserByCustomerId,
     getUserAddresses,
     changePassword,
-    sendPasswordResetEmail
+    sendPasswordResetEmail,
+    getUnappriovedCustomers
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -70,6 +71,8 @@ router.route('/customer-addresses/:customerName').get(verifyAdmin, getUserAddres
 router.route('/change-password').put(verifyJwt, changePassword);
 
 router.route('/send-password-email').post(verifyAdmin, sendPasswordResetEmail);
+
+router.route('/get-unapproved-customers').get(verifyAdmin, getUnappriovedCustomers);
 
 
 

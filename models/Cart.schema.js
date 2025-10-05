@@ -13,7 +13,17 @@ const cartSchema = new mongoose.Schema({
                 ref: "Product",
                 required: true,
             },
-            quantity: {
+            packQuentity: {
+                type: Number,
+                required: true,
+                min: 1,
+            },
+            unitsQuantity: {
+                type: Number,
+                required: true,
+                min: 1,
+            },
+            totalQuantity: {
                 type: Number,
                 required: true,
                 min: 1,

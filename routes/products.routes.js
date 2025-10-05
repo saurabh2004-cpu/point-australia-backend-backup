@@ -8,7 +8,9 @@ import {
     importProducts,
     exportProductsCSV,
     getProductsPackTypes,
-    importProductsImages
+    importProductsImages,
+    getAllProductsDashboard,
+    getProductsByFilters
 } from "../controllers/product.controller.js";
 import { Router } from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -26,6 +28,8 @@ router.route('/create-product').post(
 );
 
 router.route('/get-all-products').get(getAllProducts);
+
+router.route('/get-all-products-dashboard').get(getAllProductsDashboard);
 
 router.route('/get-product/:id').get(getProductById);
 
@@ -69,5 +73,7 @@ router.route('/import-product-images').post(
 );
 
 router.route('/export-products').get(verifyAdmin, exportProductsCSV);
+
+router.route('/get-products-by-filters').get(getProductsByFilters)
 
 export default router

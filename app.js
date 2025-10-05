@@ -11,7 +11,7 @@ const app = express()
 //middlewares
 app.use(cors({
     origin: 'http://localhost:5173',
-    origin: ['http://localhost:5173', 'http://localhost:3000','http://localhost:3001'],
+    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001'],
     credentials: true,
     exposedHeaders: ['Set-Cookie']
 }))
@@ -38,6 +38,8 @@ import salesOrderroutes from './routes/salesOrder.routes.js'
 import pricingGroupsDiscountRoutes from './routes/pricingGroupsDiscounts.route.js'
 import netTermsRoutes from './routes/netTerms.routes.js'
 import subCategoryTwoRoutes from './routes/subCategoriesTwo.routes.js'
+import cartRoutes from './routes/cart.routes.js'
+import wishListRoutes from './routes/wishlist.routes.js'
 import { S3Client } from '@aws-sdk/client-s3'
 
 
@@ -80,6 +82,10 @@ app.use('/api/v1/sales-order', salesOrderroutes) //done
 app.use('/api/v1/pricing-groups-discount', pricingGroupsDiscountRoutes)
 
 app.use('/api/v1/netTerms', netTermsRoutes)
+
+app.use('/api/v1/cart', cartRoutes)
+
+app.use('/api/v1/wishlist', wishListRoutes)
 
 
 export { app }

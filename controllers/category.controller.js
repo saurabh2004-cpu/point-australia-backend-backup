@@ -63,7 +63,7 @@ const getCategoryById = async (req, res) => {
 }
 
 const getCategoryByBrandId = async (req, res) => {
-    console.log("btrandssss",req.params.id)
+    console.log("brandId in get categries by brand",req.params.id)
     try {
         const category = await Category.find({ brand: req.params.id });
 
