@@ -7,6 +7,7 @@ import Product from '../models/products.schema.js';
 import { formatDate } from 'date-fns';
 import User from '../models/user.schema.js';
 import NetTerms from '../models/netTerms.schema.js';
+import { create } from 'domain';
 
 
 const addDays = (date, days) => {
@@ -26,7 +27,7 @@ const AddDays = (date, days) => {
 
 // Create a new sales order
 const createSalesOrder = async (req, res) => {
-    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, amount, comments } = req.body
+    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, packType, amount, comments } = req.body
 
     // console.log("create sales order date",date)
     try {
@@ -57,7 +58,8 @@ const createSalesOrder = async (req, res) => {
             packQuantity,
             unitsQuantity,
             amount,
-            comments: comments || ''
+            comments: comments || '',
+            packType
         });
 
         const savedOrder = await salesOrder.save();
@@ -92,7 +94,7 @@ const createSalesOrder = async (req, res) => {
         }
 
         // product.stockLevel -= (packQuantity * unitsQuantity);
-        product.stockLevel -= unitsQuantity;
+        product.stockLevel -= unitsQuantity * packQuantity;
         await product.save();
 
 
@@ -109,7 +111,7 @@ const getSalesOrders = async (req, res) => {
     try {
         const {
             page = 1,
-            limit = 10,
+            // limit = 10,
             documentNumber,
             customerName,
             startDate,
@@ -142,11 +144,11 @@ const getSalesOrders = async (req, res) => {
             // Replace the root with the first document
             { $replaceRoot: { newRoot: "$doc" } },
             // Sort by date
-            { $sort: { date: 1 } },
+            { $sort: { createdAt: -1 } },
             // Skip for pagination
-            { $skip: (page - 1) * limit },
-            // Limit results
-            { $limit: parseInt(limit) }
+            // { $skip: (page - 1) * limit },
+            // // Limit results
+            // { $limit: parseInt(limit) }
         ]);
 
         // Get total count of unique documents
@@ -162,7 +164,6 @@ const getSalesOrders = async (req, res) => {
             salesOrders,
             total,
             page: parseInt(page),
-            limit: parseInt(limit)
         }, "Unique sales orders retrieved successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
@@ -466,6 +467,7 @@ const importSalesOrders = async (req, res) => {
                 packQuantity: packQty,
                 unitsQuantity: qty,
                 amount: amount,
+                packType: row.Units || null,
             };
 
 
@@ -666,6 +668,142 @@ const getSalesStats = async (req, res) => {
     }
 };
 
+const getLatestDocumentNumber = async (req, res) => {
+    try {
+        const latestSalesOrder = await SalesOrder.findOne()
+            .sort({ createdAt: -1 })
+            .select('documentNumber createdAt')
+            .lean();
+
+        if (!latestSalesOrder) {
+            return res.json(new ApiResponse(200, null, "No sales orders found"));
+        }
+
+        res.json(new ApiResponse(200, {
+            documentNumber: latestSalesOrder.documentNumber,
+            createdAt: latestSalesOrder.createdAt
+        }, "Latest document number retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(500, 'Failed to retrieve latest document number');
+    }
+};
+
+const getRecentPurchasesByCustomer = async (req, res) => {
+    try {
+        const customerName = req.user?.customerName;
+        if (!customerName) {
+            return res.json(new ApiResponse(400, null, "Customer name is required"));
+        }
+
+        // 🔹 Get pagination, filter, and sort parameters from query
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 5;
+        const skip = (page - 1) * limit;
+        const { from, to, sortBy, sortOrder } = req.query;
+
+        // 🔹 Build query object
+        let query = { customerName };
+
+        // 🔹 Add date filter if provided
+        if (from && to) {
+            query.date = {
+                $gte: from, // greater than or equal to from date
+                $lte: to    // less than or equal to to date
+            };
+        } else if (from) {
+            query.date = { $gte: from };
+        } else if (to) {
+            query.date = { $lte: to };
+        }
+
+        // 🔹 Build sort object
+        let sort = { createdAt: -1 }; // Default sort by latest created
+        if (sortBy === 'productName') {
+            sort = { 'product.ProductName': sortOrder === 'asc' ? 1 : -1 };
+        } else if (sortBy === 'price') {
+            sort = { amount: sortOrder === 'asc' ? 1 : -1 };
+        } else if (sortBy === 'date') {
+            sort = { date: sortOrder === 'asc' ? 1 : -1 };
+        }
+
+        // 🔹 Count total documents for pagination info
+        const totalOrders = await SalesOrder.countDocuments(query);
+
+        // 🔹 Find orders with pagination, filters, and sorting
+        const recentPurchases = await SalesOrder.find(query)
+            .sort(sort)
+            .skip(skip)
+            .limit(limit)
+            .select("documentNumber date itemSku packQuantity unitsQuantity amount finalAmount createdAt")
+            .lean();
+
+        if (!recentPurchases || recentPurchases.length === 0) {
+            return res.json(new ApiResponse(200, {
+                orders: [],
+                pagination: {
+                    currentPage: page,
+                    totalPages: 0,
+                    totalOrders: 0,
+                    hasNext: false,
+                    hasPrev: false,
+                    limit
+                },
+                filters: { from, to, sortBy, sortOrder }
+            }, "No recent purchases found for this customer"));
+        }
+
+        // 🔹 Process each purchase to attach product details and image URLs
+        const purchasesWithProducts = await Promise.all(
+            recentPurchases.map(async (purchase) => {
+                const product = await Product.findOne({ sku: purchase.itemSku }).lean();
+
+                if (product) {
+                    // Attach product details
+                    purchase.product = product;
+
+                    // 🔹 Handle S3 image URLs (same logic as getAllProducts)
+                    const sku1Images = (product.images || []).filter((img) => img.includes("_1"));
+
+                    if (sku1Images.length > 0) {
+                        purchase.product.imageUrl = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                    } else {
+                        purchase.product.imageUrl = null;
+                    }
+                } else {
+                    purchase.product = null;
+                }
+
+                return purchase;
+            })
+        );
+
+        // 🔹 Calculate pagination info
+        const totalPages = Math.ceil(totalOrders / limit);
+        const hasNext = page < totalPages;
+        const hasPrev = page > 1;
+
+        // 🔹 Send response with pagination and filter info
+        return res.json(
+            new ApiResponse(200, {
+                orders: purchasesWithProducts,
+                pagination: {
+                    currentPage: page,
+                    totalPages,
+                    totalOrders,
+                    hasNext,
+                    hasPrev,
+                    limit
+                },
+                filters: { from, to, sortBy, sortOrder }
+            }, "Recent purchases retrieved successfully")
+        );
+    } catch (error) {
+        console.error("Error retrieving recent purchases:", error);
+        throw new ApiError(500, "Failed to retrieve recent purchases");
+    }
+};
+
+
 
 
 
@@ -680,5 +818,7 @@ export {
     importSalesOrders,
     exportSalesOrders,
     getSalesStats,
-    updateSalesOrderItem
+    updateSalesOrderItem,
+    getLatestDocumentNumber,
+    getRecentPurchasesByCustomer
 };

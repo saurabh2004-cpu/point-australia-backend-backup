@@ -123,12 +123,12 @@ const UserSchema = new mongoose.Schema(
 
         defaultShippingRate: {
             type: String,
-            required: true
+            // required: true
         },
 
         orderApproval: {
             type: String,
-            required: true
+            // required: true
         },
 
         userApproval: {
@@ -138,7 +138,7 @@ const UserSchema = new mongoose.Schema(
 
         comments: {
             type: String,
-            required: true
+            // required: true
         },
 
         inactive: {
@@ -177,6 +177,9 @@ const UserSchema = new mongoose.Schema(
             type: String
         },
         postcode: {
+            type: String
+        },
+        storeName: {
             type: String
         }
     },

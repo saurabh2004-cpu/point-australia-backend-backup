@@ -18,7 +18,13 @@ import {
     getUserAddresses,
     changePassword,
     sendPasswordResetEmail,
-    getUnappriovedCustomers
+    getUnappriovedCustomers,
+    addNewShippingAddress,
+    addNewBillingAddress,
+    removeShippingAddress,
+    removeBillingAddress,
+    updateShippingAddress,
+    updateBillingAddress
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -73,6 +79,18 @@ router.route('/change-password').put(verifyJwt, changePassword);
 router.route('/send-password-email').post(verifyAdmin, sendPasswordResetEmail);
 
 router.route('/get-unapproved-customers').get(verifyAdmin, getUnappriovedCustomers);
+
+router.route('/add-shipping-address/:id').post(verifyJwt, addNewShippingAddress);
+
+router.route('/add-billing-address/:id').post(verifyJwt, addNewBillingAddress);
+
+router.route('/remove-shipping-address/:id/:addressId').delete(verifyJwt, removeShippingAddress);
+
+router.route('/remove-billing-address/:id/:addressId').delete(verifyJwt, removeBillingAddress);
+
+router.route('/update-shipping-address/:id/:addressId').put(verifyJwt, updateShippingAddress);
+
+router.route('/update-billing-address/:id/:addressId').put(verifyJwt, updateBillingAddress);
 
 
 

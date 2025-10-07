@@ -8,6 +8,7 @@ import {
 } from "../controllers/category.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
+import verifyJwt from "../middlewares/user.middleware.js";
 
 const router = express.Router();
 
@@ -21,7 +22,7 @@ router.route('/update-category/:id').put(verifyAdmin, updateCategory);
 
 router.route('/delete-category/:id').delete(verifyAdmin, deleteCategory);
 
-router.route('/get-categories-by-brand-id/:id').get(verifyAdmin, getCategoryByBrandId)
+router.route('/get-categories-by-brand-id/:id').get(verifyJwt, getCategoryByBrandId)
 
 
 export default router

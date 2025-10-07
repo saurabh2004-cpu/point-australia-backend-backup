@@ -3,12 +3,12 @@ import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import { generateAccessAndRefreshTokens } from "../utils/helper.js";
 import User from "../models/user.schema.js";
+import NetTerms from "../models/netTerms.schema.js";
 
 
 
 // 1.signup
 const userSignup = async (req, res) => {
-
     try {
         const {
             customerName,
@@ -20,16 +20,21 @@ const userSignup = async (req, res) => {
             shippingAddresses,
             billingAddresses,
             password,
+            storeName,
+            abn,
+            suburb,
+            country,
+            state,
+            postcode,
+            category // Add this for business type
         } = req.body;
 
         if (
-            // !customerId ||
             !customerName ||
             !contactName ||
             !contactEmail ||
             !customerEmail ||
             !CustomerPhoneNo ||
-            !contactPhone ||
             !shippingAddresses ||
             !billingAddresses ||
             !password
@@ -37,18 +42,41 @@ const userSignup = async (req, res) => {
             return res.status(400).json({ message: "All required fields must be provided" });
         }
 
-        // Check for unique fields
+        // Check for unique fields - FIXED: use correct variable names
         const existingUser = await User.findOne({
-            $or: [{ email }, { phone }, { customerId }],
+            $or: [
+                { customerEmail },
+                { CustomerPhoneNo }
+            ],
         });
 
         if (existingUser) {
             return res.json(new ApiResponse(400, null, "User already exists with the same phone number or email"));
         }
 
+        const latestUser = await User.findOne()
+            .sort({ createdAt: -1 })
+            .select('customerId createdAt')
+            .lean();
+
+        if (!latestUser) {
+            return res.json(new ApiResponse(400, null, "No users found"));
+        }
+
+        console.log("Latest User:", latestUser);
+
+        let customerId = latestUser.customerId; 
+        console.log("customerId", customerId);
+
+        const prefix = customerId.match(/[A-Za-z]+/)[0]; 
+        const numberPart = customerId.match(/\d+/)[0];   
+        const newNumber = (parseInt(numberPart, 10) + 1).toString().padStart(numberPart.length, '0');
+        const newCustomerId = prefix + newNumber;
+
+        console.log("new customerId", newCustomerId); 
+
 
         const user = await User.create({
-            // customerId,
             customerName,
             contactName,
             contactEmail,
@@ -58,18 +86,27 @@ const userSignup = async (req, res) => {
             shippingAddresses,
             billingAddresses,
             password,
-            inactive: true,
             abn,
             suburb,
             country,
             state,
             postcode,
+            storeName,
+            category, // business type
+            userApproval: false,
+            orderApproval: "pending",
+            customerId: newCustomerId,
+            defaultShippingRate: 0,
+            NetTerms: '0 days',
+            comments: "",
+            inactive: true,
         });
 
-
         if (!user) {
-            return res.json(new ApiResponse(400, null, "User already exists with the same phone number or email"));
+            return res.json(new ApiResponse(400, null, "User creation failed"));
         }
+
+        console.log("new user", user);
 
         const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
@@ -89,7 +126,7 @@ const userSignup = async (req, res) => {
         return res
             .cookie("accessToken", accessToken, cookieOptions)
             .cookie("refreshToken", refreshToken, cookieOptions)
-            .json(new ApiResponse(201, user, "User registered successfully"))
+            .json(new ApiResponse(200, user, "User registered successfully"))
 
     } catch (err) {
         throw new ApiError(500, err.message);
@@ -112,7 +149,7 @@ const login = async (req, res) => {
         }
 
         const isPasswordValid = await user.isPasswordCorrect(password, user.password)
-        
+
 
         // if (!isPasswordValid && user.password !== password) {
         //     return res.status(401).json({ message: "Invalid email or password" });
@@ -249,10 +286,29 @@ const changeCurrentPassword = async (req, res) => {
 
 }
 
+const updateContactPhoneAndStoreName = async (req, res) => {
+    try {
+        const { contactPhone, storeName } = req.body;
+        const user = await User.findById(req.user._id);
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        user.contactPhone = contactPhone;
+        user.storeName = storeName;
+        await user.save();
+        res.json(new ApiResponse(200, user, "Contact phone and store name updated successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+};
+
+
+
 export {
     userSignup,
     login,
     getCurrentUser,
+    updateContactPhoneAndStoreName,
     logout,
     refreshAccessToken,
     changeCurrentPassword

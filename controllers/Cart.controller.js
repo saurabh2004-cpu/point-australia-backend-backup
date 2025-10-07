@@ -1,10 +1,10 @@
 import Cart from "../models/Cart.schema.js";
 import ApiError from "../utils/apiError.js";
 import ApiResponse from "../utils/apiResponse.js";
-import Brand from "../models/brand.schema.js";
+import Product from "../models/products.schema.js";
 
 const addToCart = async (req, res) => {
-    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity } = req.body;
+    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType } = req.body;
 
     try {
         const cart = await Cart.findOne({ customer: customerId });
@@ -17,7 +17,8 @@ const addToCart = async (req, res) => {
                         quantity,
                         packQuentity,
                         unitsQuantity,
-                        totalQuantity
+                        totalQuantity,
+                        packType
                     }
                 ]
             });
@@ -31,6 +32,7 @@ const addToCart = async (req, res) => {
                 cartItem.packQuentity = packQuentity;
                 cartItem.unitsQuantity = unitsQuantity;
                 cartItem.totalQuantity = totalQuantity;
+                cartItem.packType = packType;
                 await cart.save();
                 return res.json(new ApiResponse(200, cart, "Product quantity updated in cart successfully"));
             } else {
@@ -50,11 +52,11 @@ const removeFromCart = async (req, res) => {
     console.log("Cart ID:", customerId);
     console.log("Product ID to remove:", productId);
     try {
-        const cart = await Cart.findOne({customer: customerId});
+        const cart = await Cart.findOne({ customer: customerId });
         if (!cart) {
             throw new ApiError(404, "Cart not found");
         }
-        const updatedCart = await Cart.findOneAndUpdate({customer: customerId}, { $pull: { cartItems: { product: productId } } }, { new: true });
+        const updatedCart = await Cart.findOneAndUpdate({ customer: customerId }, { $pull: { cartItems: { product: productId } } }, { new: true });
         if (!updatedCart) {
             throw new ApiError(404, "Product not found in cart");
         }
@@ -86,7 +88,7 @@ const updateQuantityInCart = async (req, res) => {
 const clearCart = async (req, res) => {
     const { customerId } = req.params;
 
-    console.log("Customer ID:", customerId); 
+    console.log("Customer ID:", customerId);
     try {
         const cart = await Cart.findOneAndDelete({ customer: customerId });
         if (!cart) {
@@ -140,8 +142,74 @@ const getCartByCustomerId = async (req, res) => {
     }
 };
 
+const removeOutOfStockItems = async (req, res) => {
+    try {
+        const { customerId } = req.params;
 
-export { addToCart, removeFromCart, updateQuantityInCart, clearCart, getCartByCustomerId };
+        if (!customerId) {
+            return res.status(400).json({
+                statusCode: 400,
+                message: "Customer ID is required"
+            });
+        }
+
+        const cart = await Cart.findOne({ customer: customerId });
+
+        if (!cart) {
+            return res.status(404).json({
+                statusCode: 404,
+                message: "Cart not found"
+            });
+        }
+
+        const itemsBeforeRemoval = cart.cartItems.length;
+        const outOfStockProducts = [];
+        const itemsToKeep = [];
+
+        // Check each cart item's product stock level in real-time
+        for (const item of cart.cartItems) {
+            const product = await Product.findById(item.product).select('stockLevel ProductName sku');
+
+            if (product && product.stockLevel > 0) {
+                itemsToKeep.push(item);
+            } else {
+                outOfStockProducts.push({
+                    productId: item.product,
+                    productName: product?.ProductName || 'Unknown',
+                    sku: product?.sku || 'N/A'
+                });
+            }
+        }
+
+        cart.cartItems = itemsToKeep;
+        const removedCount = itemsBeforeRemoval - itemsToKeep.length;
+
+        await cart.save();
+
+        return res.status(200).json({
+            statusCode: 200,
+            message: `Successfully removed ${removedCount} out-of-stock item(s) from cart`,
+            data: {
+                _id: cart._id,
+                customer: cart.customer,
+                cartItems: cart.cartItems,
+                removedCount,
+                removedProducts: outOfStockProducts
+            }
+        });
+
+    } catch (error) {
+        console.error('Error removing out-of-stock items (realtime):', error);
+        return res.status(500).json({
+            statusCode: 500,
+            message: "An error occurred while removing out-of-stock items",
+            error: error.message
+        });
+    }
+};
+
+
+export { addToCart, removeFromCart, updateQuantityInCart, clearCart, getCartByCustomerId, removeOutOfStockItems };
 
 
 

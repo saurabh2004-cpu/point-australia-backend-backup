@@ -9,15 +9,18 @@ import {
     importSalesOrders,
     getSalesStats,
     exportSalesOrders,
-    updateSalesOrderItem
+    updateSalesOrderItem,
+    getLatestDocumentNumber,
+    getRecentPurchasesByCustomer
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { upload } from "../middlewares/multer.middleware.js";
+import verifyJwt from "../middlewares/user.middleware.js";
 
 const router = express.Router();
 
-router.route('/create-sales-order').post( createSalesOrder);
+router.route('/create-sales-order').post(createSalesOrder);
 
 router.route('/get-sales-orders').get(getSalesOrders);
 
@@ -31,13 +34,17 @@ router.route('/update-sales-order/:id').put(verifyAdmin, updateSalesOrder);
 
 router.route('/delete-sales-order/:id').delete(verifyAdmin, deleteSalesOrder);
 
-router.route('/import-sales-orders').post(verifyAdmin,upload.single('salesOrders'), importSalesOrders);
+router.route('/import-sales-orders').post(verifyAdmin, upload.single('salesOrders'), importSalesOrders);
 
 router.route('/export-sales-orders').get(verifyAdmin, exportSalesOrders);
 
 router.route('/get-sales-stats').get(getSalesStats);
 
 router.route('/update-sales-order-item/:id').put(verifyAdmin, updateSalesOrderItem);
+
+router.route('/get-latest-document-number').get(getLatestDocumentNumber);
+
+router.route('/get-recent-purchases-by-customer').get(verifyJwt, getRecentPurchasesByCustomer);
 
 
 

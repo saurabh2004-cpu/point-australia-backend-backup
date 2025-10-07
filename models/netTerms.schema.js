@@ -12,7 +12,7 @@ const netTermsSchema = new mongoose.Schema({
     },
     netTerms: {
         type: String,
-        required: true
+        // required: true
     },
     dueDate: {
         type: Date,

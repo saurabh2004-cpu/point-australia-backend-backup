@@ -18,6 +18,10 @@ const cartSchema = new mongoose.Schema({
                 required: true,
                 min: 1,
             },
+            packType: {
+                type: String,
+                required: true,
+            },
             unitsQuantity: {
                 type: Number,
                 required: true,

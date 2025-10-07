@@ -5,10 +5,12 @@ const SalesOrderSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+
     documentNumber: {
         type: String,
         required: true,
-        index: true
+        index: true,
+        unique: true
     },
     customerName: {
         type: String,
@@ -43,6 +45,10 @@ const SalesOrderSchema = new mongoose.Schema({
         type: String,
         required: true,
         min: 0
+    },
+    packType: {
+        type: String,
+        required: true
     },
     unitsQuantity: {
         type: String,

@@ -6,7 +6,7 @@ import Category from "../models/category.schema.js";
 import SubCategory from "../models/subCategory.schema.js";
 import PacksType from "../models/packsTypes.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 import csv from "csv-parser";
 import fs from "fs";
 import mongoose from "mongoose";
