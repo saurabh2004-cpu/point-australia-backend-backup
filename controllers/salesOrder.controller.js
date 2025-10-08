@@ -29,11 +29,13 @@ const AddDays = (date, days) => {
 const createSalesOrder = async (req, res) => {
     const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, packType, amount, comments } = req.body
 
-    // console.log("create sales order date",date)
+    console.log("create sales order date")
+    console.log("req.body", req.body)
     try {
         if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
             return res.json(new ApiResponse(400, null, "All Fields are required"));
         }
+
 
         const product = await Product.findOne({ sku: itemSku });
         if (!product) {
@@ -47,7 +49,7 @@ const createSalesOrder = async (req, res) => {
 
         const salesOrder = new SalesOrder({
             date: date ? date : new Date().toISOString().split('T')[0],
-            documentNumber,
+            documentNumber : documentNumber,
             customerName,
             salesChannel,
             trackingNumber: trackingNumber ?? '',

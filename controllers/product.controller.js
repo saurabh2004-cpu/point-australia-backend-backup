@@ -313,6 +313,8 @@ const getAllProducts = async (req, res) => {
 };
 
 const getAllProductsDashboard = async (req, res) => {
+
+    console.log("getAllProductsDashboard")
     try {
         // Get sorting parameters (optional)
         const sortBy = req.query.sortBy || 'createdAt'
@@ -335,7 +337,6 @@ const getAllProductsDashboard = async (req, res) => {
 
         if (!products || products.length === 0) {
             return res
-                .status(404)
                 .json(new ApiResponse(404, null, "Products not found"))
         }
 
@@ -1710,7 +1711,7 @@ const getProductsByFilters = async (req, res) => {
                 { path: 'commerceCategoriesThree', select: 'name slug' },
                 { path: 'commerceCategoriesFour', select: 'name slug' },
                 { path: 'typesOfPacks', select: 'name quantity' },
-                { path: 'badge', select: 'name color' }
+                { path: 'badge', }
             ])
             .sort(sortOptions)
             .skip(skip)

@@ -7,7 +7,9 @@ import {
     refreshAccessToken,
     changeCurrentPassword,
     getCurrentUser,
-    updateContactPhoneAndStoreName
+    updateContactPhoneAndStoreName,
+    sendPasswordResetEmail,
+    changePassword
 } from "../controllers/user.comntroller.js";
 
 
@@ -26,5 +28,9 @@ router.route('/change-password').post(verifyUser, changeCurrentPassword);
 router.route('/get-current-user').get(verifyUser, getCurrentUser);
 
 router.route('/update-contact-phone-and-store-name').put(verifyUser, updateContactPhoneAndStoreName);
+
+router.route('/send-password-reset-email').post(sendPasswordResetEmail);
+
+router.route('/change-password').put(verifyUser, changePassword);
 
 export default router

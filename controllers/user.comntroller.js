@@ -1,7 +1,7 @@
 import bcrypt from "bcrypt";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
-import { generateAccessAndRefreshTokens } from "../utils/helper.js";
+import { generateAccessAndRefreshTokens, sendEMail } from "../utils/helper.js";
 import User from "../models/user.schema.js";
 import NetTerms from "../models/netTerms.schema.js";
 
@@ -65,15 +65,15 @@ const userSignup = async (req, res) => {
 
         console.log("Latest User:", latestUser);
 
-        let customerId = latestUser.customerId; 
+        let customerId = latestUser.customerId;
         console.log("customerId", customerId);
 
-        const prefix = customerId.match(/[A-Za-z]+/)[0]; 
-        const numberPart = customerId.match(/\d+/)[0];   
+        const prefix = customerId.match(/[A-Za-z]+/)[0];
+        const numberPart = customerId.match(/\d+/)[0];
         const newNumber = (parseInt(numberPart, 10) + 1).toString().padStart(numberPart.length, '0');
         const newCustomerId = prefix + newNumber;
 
-        console.log("new customerId", newCustomerId); 
+        console.log("new customerId", newCustomerId);
 
 
         const user = await User.create({
@@ -135,6 +135,7 @@ const userSignup = async (req, res) => {
 
 // 2.login
 const login = async (req, res) => {
+    console.log("req.body login", req.body);
     try {
         const { email, password } = req.body;
 
@@ -145,15 +146,15 @@ const login = async (req, res) => {
         const user = await User.findOne({ customerEmail: email });
 
         if (!user) {
-            return res.status(401).json({ message: "Invalid email or password" });
+            return res.status(400).json({ message: "Invalid email or password" });
         }
 
         const isPasswordValid = await user.isPasswordCorrect(password, user.password)
 
 
-        // if (!isPasswordValid && user.password !== password) {
-        //     return res.status(401).json({ message: "Invalid email or password" });
-        // }
+        if (!isPasswordValid && user.password !== password) {
+            return res.json(new ApiResponse(400, null, "Invalid email or password"));
+        }
 
         const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
@@ -274,7 +275,7 @@ const changeCurrentPassword = async (req, res) => {
     const isPasswordCorrect = await user.isPasswordCorrect(oldPassword)
 
     if (!isPasswordCorrect) {
-        throw new ApiError(400, "Invalid old password")
+        return res.json(new ApiResponse(400, null, "Invalid old password"))
     }
 
     user.password = newPassword
@@ -302,6 +303,64 @@ const updateContactPhoneAndStoreName = async (req, res) => {
     }
 };
 
+const sendPasswordResetEmail = async (req, res) => {
+    const { email } = req.body
+
+    console.log("email", email)
+    try {
+
+        const user = await User.findOne({ $or: [{ customerEmail: email }, { contactEmail: email }] });
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+
+        const accessToken = user.generateAccessToken();
+        const refreshToken = user.generateRefreshToken();
+
+        user.refreshToken = refreshToken;
+        await user.save({ validateBeforeSave: false });
+
+        const resetLink = `http://localhost:3001/reset-password?accessToken=${accessToken}`;
+
+        const response = await sendEMail(email, "Password Reset", resetLink)
+
+        if (!response) {
+            throw new ApiError(500, "someonething went wrong while sending email")
+        }
+
+        res.json(new ApiResponse(200, user, "Email sent successfully"));
+
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+};
+
+
+const changePassword = async (req, res) => {
+    const { newPassword } = req.body
+
+    if (!newPassword) {
+        throw new ApiError(400, "all fields are required")
+    }
+    try {
+        const user = await User.findById(req.user._id)
+
+        if (!user) {
+            throw new ApiError(404, "User not found")
+        }
+
+        user.password = newPassword
+        await user.save({ validateBeforeSave: false })
+
+        return res
+            .status(200)
+            .json(new ApiResponse(200, user, "password changed successfully"))
+
+    } catch (error) {
+        throw new ApiError(500, error.message)
+    }
+}
+
 
 
 export {
@@ -311,7 +370,9 @@ export {
     updateContactPhoneAndStoreName,
     logout,
     refreshAccessToken,
-    changeCurrentPassword
+    changeCurrentPassword,
+    sendPasswordResetEmail,
+    changePassword
 }
 
 

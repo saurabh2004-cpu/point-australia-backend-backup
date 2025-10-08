@@ -6,6 +6,8 @@ import Product from "../models/products.schema.js";
 const addToCart = async (req, res) => {
     const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType } = req.body;
 
+    console.log("req.body", req.body);
+
     try {
         const cart = await Cart.findOne({ customer: customerId });
         if (!cart) {
@@ -36,7 +38,7 @@ const addToCart = async (req, res) => {
                 await cart.save();
                 return res.json(new ApiResponse(200, cart, "Product quantity updated in cart successfully"));
             } else {
-                cart.cartItems.push({ product: productId, quantity, packQuentity, unitsQuantity, totalQuantity });
+                cart.cartItems.push({ product: productId, quantity, packQuentity, unitsQuantity, totalQuantity, packType });
                 await cart.save();
                 return res.json(new ApiResponse(200, cart, "Product added to cart successfully"));
             }

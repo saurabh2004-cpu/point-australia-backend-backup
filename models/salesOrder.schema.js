@@ -9,8 +9,8 @@ const SalesOrderSchema = new mongoose.Schema({
     documentNumber: {
         type: String,
         required: true,
-        index: true,
-        unique: true
+        // index: true,
+        // unique: true
     },
     customerName: {
         type: String,
