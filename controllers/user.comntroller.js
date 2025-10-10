@@ -119,8 +119,8 @@ const userSignup = async (req, res) => {
 
         const cookieOptions = {
             httpOnly: true,
-            // secure: true,
-            sameSite: "none",
+            sameSite: "lax", // works on HTTP
+            path: "/",
         };
 
         return res
@@ -164,8 +164,8 @@ const login = async (req, res) => {
 
         const cookieOptions = {
             httpOnly: true,
-            // secure: true,
-            sameSite: "none",
+            sameSite: "lax", // works on HTTP
+            path: "/",
         };
 
         return res
