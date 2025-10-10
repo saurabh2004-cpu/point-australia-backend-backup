@@ -384,7 +384,7 @@ const getProductById = async (req, res) => {
             .populate('commerceCategoriesOne', 'name slug')
             .populate('commerceCategoriesTwo', 'name slug')
             .populate('commerceCategoriesThree', 'name slug')
-            .populate('typesOfPacks', 'name')
+            .populate('typesOfPacks')
             .populate('commerceCategoriesFour')
             .populate('badge');
 

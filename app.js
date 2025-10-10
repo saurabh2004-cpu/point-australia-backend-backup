@@ -11,7 +11,7 @@ const app = express()
 //middlewares
 app.use(cors({
     origin: 'http://localhost:5173',
-    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001'],
+    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001','http://app.thesocio.in', 'https://thesocio.in'],
     credentials: true,
     exposedHeaders: ['Set-Cookie']
 }))

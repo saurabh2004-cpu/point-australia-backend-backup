@@ -325,6 +325,8 @@ export const importCommerceCategories = async (req, res) => {
                         });
                         importStats.brandsCreated++;
                         console.log(`✓ Created brand: ${brandName}`);
+                    } else {
+                        console.log(`✓ Found existing brand: ${brandName}`);
                     }
                 }
 
@@ -338,7 +340,8 @@ export const importCommerceCategories = async (req, res) => {
                         categoryDoc = processedCategories.get(categoryKey);
                         console.log(`✓ Using cached category: ${categoryName}`);
                     } else {
-                        const categorySlug = `${brandDoc.slug}-${slugify(categoryName, { lower: true, strict: true })}`;
+                        // CORRECTED: Category slug should be brand-name/category-name
+                        const categorySlug = `${brandDoc.slug}/${slugify(categoryName, { lower: true, strict: true })}`;
 
                         // Find existing category with proper brand reference
                         categoryDoc = await Category.findOne({
@@ -365,7 +368,8 @@ export const importCommerceCategories = async (req, res) => {
 
                 // --- PROCESS SUBCATEGORY ---
                 if (subCategoryName && categoryDoc && brandDoc) {
-                    const subCategorySlug = `${categoryDoc.slug}-${slugify(subCategoryName, { lower: true, strict: true })}`;
+                    // CORRECTED: Subcategory slug should be brand-name/category-name/sub-category-name
+                    const subCategorySlug = `${categoryDoc.slug}/${slugify(subCategoryName, { lower: true, strict: true })}`;
 
                     const existingSubCategory = await SubCategory.findOne({
                         name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
@@ -403,15 +407,55 @@ export const importCommerceCategories = async (req, res) => {
         // Clean up uploaded file
         fs.unlinkSync(file.path);
 
-        console.log("=== COMMERCE CATEGORIES IMPORT FINISHED ===", importStats);
-        res.status(200).json(new ApiResponse(200, { importStats }, "Commerce categories import completed"));
+        console.log("=== COMMERCE CATEGORIES IMPORT FINISHED ===");
+        console.log("Import Statistics:", importStats);
+
+        res.status(200).json(
+            new ApiResponse(
+                200,
+                { importStats },
+                "Commerce categories import completed successfully"
+            )
+        );
 
     } catch (error) {
         // Clean up uploaded file in case of error
         if (file && fs.existsSync(file.path)) {
             fs.unlinkSync(file.path);
         }
-        throw new ApiError(error.statusCode || 500, error.message);
+        throw new ApiError(error.statusCode || 500, error.message || "Import failed");
+    }
+};
+
+// Optional: Get import template
+export const getCommerceCategoriesTemplate = async (req, res) => {
+    try {
+        const templateData = [
+            {
+                'brandName': 'Point Accessories',
+                'categoryName': 'Hair Claw',
+                'subCategoryName': 'Mini Hair Claws'
+            },
+            {
+                'brandName': 'Point Accessories',
+                'categoryName': 'Hair Claw',
+                'subCategoryName': 'Small Hair Claws'
+            }
+        ];
+
+        const workbook = xlsx.utils.book_new();
+        const worksheet = xlsx.utils.json_to_sheet(templateData);
+
+        xlsx.utils.book_append_sheet(workbook, worksheet, 'Template');
+
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename=commerce-categories-template.xlsx');
+
+        const buffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+        res.send(buffer);
+
+    } catch (error) {
+        throw new ApiError(500, error.message || "Failed to generate template");
     }
 };
 

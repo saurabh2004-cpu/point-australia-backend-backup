@@ -49,7 +49,7 @@ const createSalesOrder = async (req, res) => {
 
         const salesOrder = new SalesOrder({
             date: date ? date : new Date().toISOString().split('T')[0],
-            documentNumber : documentNumber,
+            documentNumber: documentNumber,
             customerName,
             salesChannel,
             trackingNumber: trackingNumber ?? '',
@@ -697,73 +697,105 @@ const getRecentPurchasesByCustomer = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Customer name is required"));
         }
 
-        // 🔹 Get pagination, filter, and sort parameters from query
+        // 🔹 Pagination and filters
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 5;
         const skip = (page - 1) * limit;
         const { from, to, sortBy, sortOrder } = req.query;
 
-        // 🔹 Build query object
-        let query = { customerName };
+        // 🔹 Match conditions
+        let matchStage = { customerName };
 
-        // 🔹 Add date filter if provided
         if (from && to) {
-            query.date = {
-                $gte: from, // greater than or equal to from date
-                $lte: to    // less than or equal to to date
-            };
+            matchStage.date = { $gte: from, $lte: to };
         } else if (from) {
-            query.date = { $gte: from };
+            matchStage.date = { $gte: from };
         } else if (to) {
-            query.date = { $lte: to };
+            matchStage.date = { $lte: to };
         }
 
-        // 🔹 Build sort object
-        let sort = { createdAt: -1 }; // Default sort by latest created
-        if (sortBy === 'productName') {
-            sort = { 'product.ProductName': sortOrder === 'asc' ? 1 : -1 };
-        } else if (sortBy === 'price') {
-            sort = { amount: sortOrder === 'asc' ? 1 : -1 };
-        } else if (sortBy === 'date') {
-            sort = { date: sortOrder === 'asc' ? 1 : -1 };
+        // 🔹 Sorting
+        let sortStage = { createdAt: -1 };
+        if (sortBy === "productName") {
+            sortStage = { "product.ProductName": sortOrder === "asc" ? 1 : -1 };
+        } else if (sortBy === "price") {
+            sortStage = { amount: sortOrder === "asc" ? 1 : -1 };
+        } else if (sortBy === "date") {
+            sortStage = { date: sortOrder === "asc" ? 1 : -1 };
         }
 
-        // 🔹 Count total documents for pagination info
-        const totalOrders = await SalesOrder.countDocuments(query);
-
-        // 🔹 Find orders with pagination, filters, and sorting
-        const recentPurchases = await SalesOrder.find(query)
-            .sort(sort)
-            .skip(skip)
-            .limit(limit)
-            .select("documentNumber date itemSku packQuantity unitsQuantity amount finalAmount createdAt")
-            .lean();
-
-        if (!recentPurchases || recentPurchases.length === 0) {
-            return res.json(new ApiResponse(200, {
-                orders: [],
-                pagination: {
-                    currentPage: page,
-                    totalPages: 0,
-                    totalOrders: 0,
-                    hasNext: false,
-                    hasPrev: false,
-                    limit
+        // 🔹 Aggregate pipeline for unique purchases
+        const pipeline = [
+            { $match: matchStage },
+            {
+                $group: {
+                    _id: "$documentNumber",
+                    doc: { $first: "$$ROOT" }, // pick one entry per documentNumber
                 },
-                filters: { from, to, sortBy, sortOrder }
-            }, "No recent purchases found for this customer"));
+            },
+            { $replaceRoot: { newRoot: "$doc" } },
+            { $sort: sortStage },
+            { $skip: skip },
+            { $limit: limit },
+            {
+                $project: {
+                    documentNumber: 1,
+                    date: 1,
+                    itemSku: 1,
+                    packQuantity: 1,
+                    unitsQuantity: 1,
+                    amount: 1,
+                    finalAmount: 1,
+                    createdAt: 1,
+                    customerName: 1,
+                    salesChannel: 1,
+                    trackingNumber: 1,
+                    shippingAddress: 1,
+                    billingAddress: 1,
+                    customerPO: 1
+                },
+            },
+        ];
+
+        const recentPurchases = await SalesOrder.aggregate(pipeline);
+
+        // 🔹 Count unique total
+        const totalPipeline = [
+            { $match: matchStage },
+            { $group: { _id: "$documentNumber" } },
+            { $count: "total" },
+        ];
+        const totalResult = await SalesOrder.aggregate(totalPipeline);
+        const totalOrders = totalResult.length > 0 ? totalResult[0].total : 0;
+
+        if (!recentPurchases.length) {
+            return res.json(
+                new ApiResponse(
+                    200,
+                    {
+                        orders: [],
+                        pagination: {
+                            currentPage: page,
+                            totalPages: 0,
+                            totalOrders: 0,
+                            hasNext: false,
+                            hasPrev: false,
+                            limit,
+                        },
+                        filters: { from, to, sortBy, sortOrder },
+                    },
+                    "No recent purchases found for this customer"
+                )
+            );
         }
 
-        // 🔹 Process each purchase to attach product details and image URLs
+        // 🔹 Attach product info
         const purchasesWithProducts = await Promise.all(
             recentPurchases.map(async (purchase) => {
                 const product = await Product.findOne({ sku: purchase.itemSku }).lean();
 
                 if (product) {
-                    // Attach product details
                     purchase.product = product;
-
-                    // 🔹 Handle S3 image URLs (same logic as getAllProducts)
                     const sku1Images = (product.images || []).filter((img) => img.includes("_1"));
 
                     if (sku1Images.length > 0) {
@@ -779,31 +811,36 @@ const getRecentPurchasesByCustomer = async (req, res) => {
             })
         );
 
-        // 🔹 Calculate pagination info
+        // 🔹 Pagination info
         const totalPages = Math.ceil(totalOrders / limit);
         const hasNext = page < totalPages;
         const hasPrev = page > 1;
 
-        // 🔹 Send response with pagination and filter info
+        // 🔹 Send response
         return res.json(
-            new ApiResponse(200, {
-                orders: purchasesWithProducts,
-                pagination: {
-                    currentPage: page,
-                    totalPages,
-                    totalOrders,
-                    hasNext,
-                    hasPrev,
-                    limit
+            new ApiResponse(
+                200,
+                {
+                    orders: purchasesWithProducts,
+                    pagination: {
+                        currentPage: page,
+                        totalPages,
+                        totalOrders,
+                        hasNext,
+                        hasPrev,
+                        limit,
+                    },
+                    filters: { from, to, sortBy, sortOrder },
                 },
-                filters: { from, to, sortBy, sortOrder }
-            }, "Recent purchases retrieved successfully")
+                "Unique recent purchases retrieved successfully"
+            )
         );
     } catch (error) {
         console.error("Error retrieving recent purchases:", error);
         throw new ApiError(500, "Failed to retrieve recent purchases");
     }
 };
+
 
 
 
