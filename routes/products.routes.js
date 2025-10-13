@@ -10,7 +10,9 @@ import {
     getProductsPackTypes,
     importProductsImages,
     getAllProductsDashboard,
-    getProductsByFilters
+    getProductsByFilters,
+    getSearchSuggestions,
+    searchProducts
 } from "../controllers/product.controller.js";
 import { Router } from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -75,5 +77,9 @@ router.route('/import-product-images').post(
 router.route('/export-products').get(verifyAdmin, exportProductsCSV);
 
 router.route('/get-products-by-filters').get(getProductsByFilters)
+
+router.route('/get-search-suggestions').get(getSearchSuggestions)
+
+router.route('/search-products').get(searchProducts)
 
 export default router

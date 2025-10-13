@@ -281,7 +281,7 @@ const updateSalesOrder = async (req, res) => {
     // const {}
     try {
 
-        // const totalProducts = 
+        cconsole.log("req.body", req.body)
 
         const salesOrder = await SalesOrder.updateMany(
             { documentNumber: req.params.id },
@@ -303,6 +303,8 @@ const updateSalesOrderItem = async (req, res) => {
     try {
         const { id } = req.params; // This will be the row _id
         const updateData = req.body;
+
+        console.log("req.body update data", updateData)
 
         // Validate the ID format (assuming MongoDB ObjectId)
         if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
@@ -327,6 +329,14 @@ const updateSalesOrderItem = async (req, res) => {
                 runValidators: true
             }
         );
+
+        const stoks = req.body.packQuantity * req.body.unitsQuantity
+        const product = await Product.findOne({ sku: req.body.itemSku });
+
+        if (product) {
+            product.stockLevel -= stoks;
+            await product.save();
+        }
 
         if (!salesOrder) {
             return res.json(new ApiResponse(404, null, "Sales order item not found"));
@@ -752,7 +762,8 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     trackingNumber: 1,
                     shippingAddress: 1,
                     billingAddress: 1,
-                    customerPO: 1
+                    customerPO: 1,
+
                 },
             },
         ];
@@ -842,6 +853,21 @@ const getRecentPurchasesByCustomer = async (req, res) => {
 };
 
 
+const getSalesOrderByDocumentNumber = async (req, res) => {
+    try {
+        const salesOrder = await SalesOrder.findOne({ documentNumber: req.params.documentNumber }).lean();
+
+        if (!salesOrder) {
+            return res.json(new ApiResponse(404, null, "Sales order not found"));
+        }
+
+        res.json(new ApiResponse(200, salesOrder, "Sales order retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(500, 'Failed to retrieve sales order by document number');
+    }
+};
+
+
 
 
 
@@ -859,5 +885,6 @@ export {
     getSalesStats,
     updateSalesOrderItem,
     getLatestDocumentNumber,
-    getRecentPurchasesByCustomer
+    getRecentPurchasesByCustomer,
+    getSalesOrderByDocumentNumber
 };

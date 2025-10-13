@@ -116,14 +116,23 @@ const productSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: 'ItemBadge'
         },
-        taxable: {
-          type : Boolean,
-          default : false  
-        },
-        taxPercentages:{
+        bulkDiscount: {
             type: Number,
             default: 0
-        }
+        },
+        taxable: {
+            type: Boolean,
+            default: false
+        },
+        taxPercentages: {
+            type: Number,
+            default: 0
+        },
+        sequence: {
+            type: Number,
+            default: null
+        },
+        
     },
     {
         timestamps: true,

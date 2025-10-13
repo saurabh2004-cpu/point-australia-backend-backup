@@ -22,6 +22,6 @@ router.route('/update-sub-category/:id').put(verifyAdmin, updateSubCategory);
 
 router.route('/delete-sub-category/:id').delete(verifyAdmin, deleteSubCategory);
 
-router.route('/get-sub-categories-by-category-id/:id').get(verifyJwt, getSubCategoriesByCategoryId)
+router.route('/get-sub-categories-by-category-id/:id').get( getSubCategoriesByCategoryId)
 
 export default router

@@ -9,8 +9,10 @@ const addToCart = async (req, res) => {
     console.log("req.body", req.body);
 
     try {
-        const cart = await Cart.findOne({ customer: customerId });
+        let cart = await Cart.findOne({ customer: customerId });
+
         if (!cart) {
+            // Create new cart
             const newCart = new Cart({
                 customer: customerId,
                 cartItems: [
@@ -26,20 +28,45 @@ const addToCart = async (req, res) => {
             });
 
             await newCart.save();
+
+            // Populate product details before returning
+            await newCart.populate('cartItems.product');
+
             return res.json(new ApiResponse(200, newCart, "Product added to cart successfully"));
         } else {
+            // Check if product already exists in cart
             const cartItem = cart.cartItems.find(item => item.product.toString() === productId);
+
             if (cartItem) {
+                // Update existing cart item
                 cartItem.quantity += quantity;
                 cartItem.packQuentity = packQuentity;
                 cartItem.unitsQuantity = unitsQuantity;
                 cartItem.totalQuantity = totalQuantity;
                 cartItem.packType = packType;
+
                 await cart.save();
+
+                // Populate product details before returning
+                await cart.populate('cartItems.product');
+
                 return res.json(new ApiResponse(200, cart, "Product quantity updated in cart successfully"));
             } else {
-                cart.cartItems.push({ product: productId, quantity, packQuentity, unitsQuantity, totalQuantity, packType });
+                // Add new item to existing cart
+                cart.cartItems.push({
+                    product: productId,
+                    quantity,
+                    packQuentity,
+                    unitsQuantity,
+                    totalQuantity,
+                    packType
+                });
+
                 await cart.save();
+
+                // Populate product details before returning
+                await cart.populate('cartItems.product');
+
                 return res.json(new ApiResponse(200, cart, "Product added to cart successfully"));
             }
         }
@@ -210,8 +237,159 @@ const removeOutOfStockItems = async (req, res) => {
     }
 };
 
+const getPaginatedCartByCustomerId = async (req, res) => {
+    const { customerId } = req.params;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 5;
+    const skip = (page - 1) * limit;
 
-export { addToCart, removeFromCart, updateQuantityInCart, clearCart, getCartByCustomerId, removeOutOfStockItems };
+    try {
+        const cart = await Cart.findOne({ customer: customerId })
+            .populate({
+                path: 'cartItems.product',
+                populate: [
+                    { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+                    { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+                    { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+                    { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+                    { path: 'typesOfPacks', model: 'PacksType', select: 'name quantity _id' }
+                ]
+            });
+
+        if (!cart) {
+            throw new ApiError(404, "Cart not found");
+        }
+
+        // Get total items count
+        const totalItems = cart.cartItems.length;
+        const totalPages = Math.ceil(totalItems / limit);
+
+        // Calculate total amount for ALL cart items (not just paginated ones)
+        const totalAmount = cart.cartItems.reduce((sum, item) => {
+            const itemTotal = item.packQuentity * item.unitsQuantity * item.product.eachPrice;
+            return sum + itemTotal;
+        }, 0);
+
+        // Calculate total tax for ALL cart items
+        const totalTax = cart.cartItems.reduce((sum, item) => {
+            if (!item.product.taxable || !item.product.taxPercentages) {
+                return sum;
+            }
+            const itemSubtotal = item.packQuentity * item.unitsQuantity * item.product.eachPrice;
+            return sum + ((itemSubtotal * item.product.taxPercentages) / 100);
+        }, 0);
+
+        // Calculate grand total (subtotal + tax)
+        const grandTotal = totalAmount + totalTax;
+
+        // Calculate total quantity for ALL cart items
+        const totalQuantity = cart.cartItems.reduce((sum, item) => {
+            return sum + (item.packQuentity * item.unitsQuantity);
+        }, 0);
+
+        // Paginate cart items
+        const paginatedItems = cart.cartItems.slice(skip, skip + limit);
+
+        // Process images for paginated items
+        const productsWithImageUrls = await Promise.all(
+            paginatedItems.map(async (p) => {
+                const obj = p.toObject();
+
+                if (Array.isArray(p.product.images)) {
+                    const sku1Images = p.product.images.filter(img => img.includes("_1"));
+                    if (sku1Images.length > 0) {
+                        obj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                    } else {
+                        obj.product.images = [];
+                    }
+                }
+
+                return obj;
+            })
+        );
+
+        const responseData = {
+            items: productsWithImageUrls,
+            totals: {
+                subtotal: totalAmount,
+                tax: totalTax,
+                grandTotal: grandTotal,
+                totalQuantity: totalQuantity,
+                totalItems: totalItems
+            },
+            pagination: {
+                currentPage: page,
+                totalPages: totalPages,
+                totalItems: totalItems,
+                hasNext: page < totalPages,
+                hasPrev: page > 1
+            }
+        };
+
+        return res.json(new ApiResponse(200, responseData, "Cart retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
+
+const getAllUsersWithCartItems = async (req, res) => {
+    try {
+        // Find all carts that have items and populate customer details
+        const cartsWithItems = await Cart.find({
+            'cartItems.0': { $exists: true } // This ensures cartItems array is not empty
+        })
+            .populate({
+                path: 'customer',
+            })
+            .lean();
+
+        // Extract users from carts and format the response
+        const usersWithCartItems = cartsWithItems.map(cart => {
+            return {
+                user: cart.customer,
+                cartId: cart._id,
+                totalCartItems: cart.cartItems.length,
+                cartItems: cart.cartItems.map(item => ({
+                    productId: item.product,
+                    packQuantity: item.packQuentity,
+                    packType: item.packType,
+                    unitsQuantity: item.unitsQuantity,
+                    totalQuantity: item.totalQuantity
+                }))
+            };
+        });
+
+        // Filter out any carts where customer population failed (null customers)
+        const validUsersWithCartItems = usersWithCartItems.filter(item => item.user !== null);
+
+        return res.json(new ApiResponse(
+            200,
+            {
+                users: validUsersWithCartItems,
+                totalUsers: validUsersWithCartItems.length,
+                totalCarts: cartsWithItems.length
+            },
+            "All users with cart items retrieved successfully"
+        ));
+
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
+export {
+    addToCart,
+    removeFromCart,
+    updateQuantityInCart,
+    clearCart,
+    getCartByCustomerId,
+    removeOutOfStockItems,
+    getPaginatedCartByCustomerId,
+    getAllUsersWithCartItems
+};
 
 
 

@@ -1,5 +1,14 @@
 import { Router } from "express";
-import { addToCart, clearCart, getCartByCustomerId, removeFromCart, updateQuantityInCart, removeOutOfStockItems } from "../controllers/Cart.controller.js";
+import {
+    addToCart,
+    clearCart,
+    getCartByCustomerId,
+    removeFromCart,
+    updateQuantityInCart,
+    removeOutOfStockItems,
+    getPaginatedCartByCustomerId,
+    getAllUsersWithCartItems
+} from "../controllers/Cart.controller.js";
 const router = Router();
 
 router.route('/add-to-cart').post(addToCart);
@@ -13,5 +22,9 @@ router.route('/clear-cart/:customerId').delete(clearCart);
 router.route('/get-cart-by-customer-id/:customerId').get(getCartByCustomerId);
 
 router.route('/remove-out-of-stock-items/:customerId').delete(removeOutOfStockItems);
+
+router.route('/get-paginated-cart-by-customer-id/:customerId').get(getPaginatedCartByCustomerId);
+
+router.route('/get-all-users-with-cart-items').get(getAllUsersWithCartItems);
 
 export default router

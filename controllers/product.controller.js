@@ -39,6 +39,10 @@ const createProduct = async (req, res) => {
             eachBarcodes,
             packBarcodes,
             taxable,
+            users,
+            actualPrice,
+            discountedPrice,
+            bulkDiscount
         } = req.body;
 
         console.log("Creating product:", req.body);
@@ -182,6 +186,7 @@ const createProduct = async (req, res) => {
             eachBarcodes: eachBarcodes?.trim() || '',
             packBarcodes: packBarcodes?.trim() || '',
             images: imageUrls,
+            bulkDiscount: bulkDiscount || 0
         });
 
         // if (pricingGroupId !== null) {
@@ -825,6 +830,7 @@ const importProducts = async (req, res) => {
                 // const eachBarcodes = columns[18];
                 // const packBarcodes = columns[19];
 
+                const sequence = columns[0];
                 const internalId = columns[1];
                 const sku = columns[2];
                 const productName = columns[3];
@@ -989,6 +995,7 @@ const importProducts = async (req, res) => {
                     existingProduct.eachBarcodes = eachBarcodes;
                     existingProduct.packBarcodes = packBarcodes;
                     existingProduct.images = imagePaths;
+                    existingProduct.sequence = sequence;
 
                     await existingProduct.save();
                     importStats.updated++;
@@ -1016,7 +1023,8 @@ const importProducts = async (req, res) => {
                         pageTitle: pageTitle,
                         eachBarcodes: eachBarcodes,
                         packBarcodes: packBarcodes,
-                        images: imagePaths
+                        images: imagePaths,
+                        sequence: sequence
                     });
 
                     importStats.created++;
@@ -1384,12 +1392,13 @@ const exportProductsCSV = async (req, res) => {
             .populate('commerceCategoriesTwo')
             .populate('commerceCategoriesThree')
             .populate('typesOfPacks')
-            .populate('excludedUnitsOnStore');
+            .populate('excludedUnitsOnStore')
+            .sort({ sequence: 1 });
 
         // Create CSV header rows (exactly matching the import format)
         const headerRow1 = ',SKU,Product Name,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,Product Description,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
-        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable';
+        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable';
 
         // Prepare CSV content
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -1397,6 +1406,7 @@ const exportProductsCSV = async (req, res) => {
         // Add product rows
         for (const product of products) {
             const row = [
+                product.sequence || '',
                 product.internalId || '',
                 product.sku || '',
                 product.ProductName || '',
@@ -1792,6 +1802,7 @@ const getProductsByFilters = async (req, res) => {
                 badge: product.badge,
                 taxable: product.taxable,
                 taxPercentages: product.taxPercentages,
+                sequence: product.sequence,
                 createdAt: product.createdAt,
                 updatedAt: product.updatedAt
             })),
@@ -1814,6 +1825,352 @@ const getProductsByFilters = async (req, res) => {
     }
 };
 
+
+const searchProducts = async (req, res) => {
+    try {
+        const {
+            q: searchQuery,
+            brand,
+            category,
+            minPrice,
+            maxPrice,
+            inStock,
+            page = 1,
+            limit = 10
+        } = req.query;
+
+        const searchTerm = searchQuery?.trim();
+        const pageNumber = parseInt(page);
+        const limitNumber = parseInt(limit);
+        const skip = (pageNumber - 1) * limitNumber;
+
+        // Build match conditions
+        const matchConditions = [
+            { inactive: { $ne: true } },
+            { displayInWebsite: { $ne: false } }
+        ];
+
+        // Add search condition if search query exists
+        if (searchTerm) {
+            matchConditions.push({
+                $or: [
+                    {
+                        ProductName: {
+                            $regex: searchTerm,
+                            $options: 'i'
+                        }
+                    },
+                    {
+                        sku: {
+                            $regex: searchTerm,
+                            $options: 'i'
+                        }
+                    },
+                    {
+                        storeDescription: {
+                            $regex: searchTerm,
+                            $options: 'i'
+                        }
+                    }
+                ]
+            });
+        }
+
+        // Add brand filter
+        if (brand && mongoose.Types.ObjectId.isValid(brand)) {
+            matchConditions.push({
+                commerceCategoriesOne: new mongoose.Types.ObjectId(brand)
+            });
+        }
+
+        // Add category filter
+        if (category && mongoose.Types.ObjectId.isValid(category)) {
+            matchConditions.push({
+                commerceCategoriesTwo: new mongoose.Types.ObjectId(category)
+            });
+        }
+
+        // Add price range filter
+        const priceConditions = [];
+        if (minPrice) {
+            priceConditions.push({ eachPrice: { $gte: parseFloat(minPrice) } });
+        }
+        if (maxPrice) {
+            priceConditions.push({ eachPrice: { $lte: parseFloat(maxPrice) } });
+        }
+        if (priceConditions.length > 0) {
+            matchConditions.push({
+                $and: priceConditions
+            });
+        }
+
+        // Add stock filter
+        if (inStock === 'true') {
+            matchConditions.push({ stockLevel: { $gt: 0 } });
+        }
+
+        const aggregationPipeline = [
+            {
+                $match: {
+                    $and: matchConditions
+                }
+            },
+            {
+                $lookup: {
+                    from: 'brands',
+                    localField: 'commerceCategoriesOne',
+                    foreignField: '_id',
+                    as: 'brand'
+                }
+            },
+            {
+                $lookup: {
+                    from: 'categories',
+                    localField: 'commerceCategoriesTwo',
+                    foreignField: '_id',
+                    as: 'category'
+                }
+            },
+            {
+                $lookup: {
+                    from: 'subcategories',
+                    localField: 'commerceCategoriesThree',
+                    foreignField: '_id',
+                    as: 'subcategory'
+                }
+            },
+            {
+                $lookup: {
+                    from: 'subcategorytwos',
+                    localField: 'commerceCategoriesFour',
+                    foreignField: '_id',
+                    as: 'subcategoryTwo'
+                }
+            },
+            {
+                $lookup: {
+                    from: 'packstypes',
+                    localField: 'typesOfPacks',
+                    foreignField: '_id',
+                    as: 'packTypes'
+                }
+            },
+            {
+                $addFields: {
+                    brand: { $arrayElemAt: ['$brand', 0] },
+                    category: { $arrayElemAt: ['$category', 0] },
+                    subcategory: { $arrayElemAt: ['$subcategory', 0] },
+                    subcategoryTwo: { $arrayElemAt: ['$subcategoryTwo', 0] }
+                }
+            },
+            {
+                $project: {
+                    sequence: 1,
+                    internalId: 1,
+                    sku: 1,
+                    ProductName: 1,
+                    eachPrice: 1,
+                    type: 1,
+                    primaryUnitsType: 1,
+                    sellingUOMUnit: 1,
+                    stockLevel: 1,
+                    typesOfPacks: 1,
+                    packTypes: 1,
+                    displayInWebsite: 1,
+                    storeDescription: 1,
+                    productImg: 1,
+                    images: 1,
+                    taxable: 1,
+                    taxPercentages: 1,
+                    brand: {
+                        _id: '$brand._id',
+                        name: '$brand.name',
+                        slug: '$brand.slug'
+                    },
+                    category: {
+                        _id: '$category._id',
+                        name: '$category.name',
+                        slug: '$category.slug'
+                    },
+                    subcategory: {
+                        _id: '$subcategory._id',
+                        name: '$subcategory.name',
+                        slug: '$subcategory.slug'
+                    },
+                    subcategoryTwo: {
+                        _id: '$subcategoryTwo._id',
+                        name: '$subcategoryTwo.name',
+                        slug: '$subcategoryTwo.slug'
+                    }
+                }
+            },
+            {
+                $sort: {
+                    ProductName: 1
+                }
+            }
+        ];
+
+        const options = {
+            page: pageNumber,
+            limit: limitNumber
+        };
+
+        const result = await Product.aggregatePaginate(
+            Product.aggregate(aggregationPipeline),
+            options
+        );
+
+        // Attach S3 URLs to search results - same logic as getAllProducts
+        const productsWithImageUrls = await Promise.all(
+            result.docs.map(async (product) => {
+                const obj = { ...product };
+
+                const sku1Images = product.images ?
+                    product.images.filter(img => img.includes("_1")) : [];
+
+                if (sku1Images.length > 0) {
+                    obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
+                } else {
+                    obj.images = [];
+                }
+
+                return obj;
+            })
+        );
+
+        const response = {
+            statusCode: 200,
+            message: "Products retrieved successfully",
+            data: productsWithImageUrls, // Use the processed products with image URLs
+            pagination: {
+                currentPage: result.page,
+                totalPages: result.totalPages,
+                totalProducts: result.totalDocs,
+                hasNextPage: result.hasNextPage,
+                hasPrevPage: result.hasPrevPage,
+                nextPage: result.nextPage,
+                prevPage: result.prevPage
+            },
+            searchInfo: {
+                searchQuery: searchTerm || '',
+                filters: {
+                    brand: brand || '',
+                    category: category || '',
+                    minPrice: minPrice || '',
+                    maxPrice: maxPrice || '',
+                    inStock: inStock || ''
+                },
+                resultsCount: productsWithImageUrls.length
+            }
+        };
+
+        return res.status(200).json(response);
+
+    } catch (error) {
+        console.error("Error in advanced product search:", error);
+        return res.status(500).json({
+            statusCode: 500,
+            message: "Internal server error while searching products",
+            error: error.message
+        });
+    }
+};
+
+const getSearchSuggestions = async (req, res) => {
+    try {
+        const { q: searchQuery, limit = 5 } = req.query;
+
+        if (!searchQuery || searchQuery.trim() === '') {
+            return res.status(400).json({
+                statusCode: 400,
+                message: "Search query is required",
+                data: []
+            });
+        }
+
+        const searchTerm = searchQuery.trim();
+        const limitNumber = parseInt(limit);
+
+        const suggestions = await Product.aggregate([
+            {
+                $match: {
+                    $and: [
+                        { inactive: { $ne: true } },
+                        { displayInWebsite: { $ne: false } },
+                        {
+                            $or: [
+                                {
+                                    ProductName: {
+                                        $regex: searchTerm,
+                                        $options: 'i'
+                                    }
+                                },
+                                {
+                                    sku: {
+                                        $regex: searchTerm,
+                                        $options: 'i'
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            },
+            {
+                $project: {
+                    _id: 1,
+                    sku: 1,
+                    ProductName: 1,
+                    productImg: 1,
+                    eachPrice: 1,
+                    brand: '$commerceCategoriesOne'
+                }
+            },
+            {
+                $lookup: {
+                    from: 'brands',
+                    localField: 'brand',
+                    foreignField: '_id',
+                    as: 'brandInfo'
+                }
+            },
+            {
+                $addFields: {
+                    brandName: { $arrayElemAt: ['$brandInfo.name', 0] }
+                }
+            },
+            {
+                $project: {
+                    sku: 1,
+                    ProductName: 1,
+                    productImg: 1,
+                    eachPrice: 1,
+                    brandName: 1
+                }
+            },
+            {
+                $limit: limitNumber
+            }
+        ]);
+
+        return res.status(200).json({
+            statusCode: 200,
+            message: "Search suggestions retrieved successfully",
+            data: suggestions,
+            searchQuery: searchTerm
+        });
+
+    } catch (error) {
+        console.error("Error getting search suggestions:", error);
+        return res.status(500).json({
+            statusCode: 500,
+            message: "Internal server error while getting search suggestions",
+            error: error.message
+        });
+    }
+};
+
 export {
     createProduct,
     getAllProducts,
@@ -1826,5 +2183,8 @@ export {
     getProductsPackTypes,
     importProductsImages,
     getAllProductsDashboard,
-    getProductsByFilters
+    getProductsByFilters,
+    getSearchSuggestions,
+    searchProducts
+
 };

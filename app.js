@@ -11,7 +11,7 @@ const app = express()
 //middlewares
 app.use(cors({
     origin: 'http://localhost:5173',
-    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001','http://app.thesocio.in', 'https://thesocio.in'],
+    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001','http://localhost:3002','http://app.thesocio.in', 'https://thesocio.in'],
     credentials: true,
     exposedHeaders: ['Set-Cookie']
 }))
@@ -40,6 +40,8 @@ import netTermsRoutes from './routes/netTerms.routes.js'
 import subCategoryTwoRoutes from './routes/subCategoriesTwo.routes.js'
 import cartRoutes from './routes/cart.routes.js'
 import wishListRoutes from './routes/wishlist.routes.js'
+import customerSpecificAmountsRoutes from './routes/customerSepcificAmount.routes.js'
+import cardRoutes from './routes/card.routes.js'
 import { S3Client } from '@aws-sdk/client-s3'
 
 
@@ -86,6 +88,10 @@ app.use('/api/v1/netTerms', netTermsRoutes)
 app.use('/api/v1/cart', cartRoutes)
 
 app.use('/api/v1/wishlist', wishListRoutes)
+
+app.use('/api/v1/customer-secific-amounts', customerSpecificAmountsRoutes)
+
+app.use('/api/v1/card', cardRoutes)
 
 
 export { app }

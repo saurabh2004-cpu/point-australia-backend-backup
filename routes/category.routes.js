@@ -22,7 +22,7 @@ router.route('/update-category/:id').put(verifyAdmin, updateCategory);
 
 router.route('/delete-category/:id').delete(verifyAdmin, deleteCategory);
 
-router.route('/get-categories-by-brand-id/:id').get(verifyJwt, getCategoryByBrandId)
+router.route('/get-categories-by-brand-id/:id').get( getCategoryByBrandId)
 
 
 export default router
