@@ -1,44 +1,27 @@
-name: Integration
+name: Deploy Backend
 
 on:
   push:
-    branches: ["main"]
+    branches: [ main ]
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        node-version: [18.x, 20.x, 22.x]
-
+    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+    - name: Checkout code
+      uses: actions/checkout@v4
 
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+    - name: Setup SSH
+      uses: webfactory/ssh-agent@v0.9.0
+      with:
+        ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
 
-      - name: Deploy to VPS
-        run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} << 'EOF'
-            cd /var/www/myapps   # your project folder on VPS
-
-            # Pull latest code
-            git pull origin main
-
-            # Backend setup
-            cd backend
-            npm install --production
-            pm2 restart my-backend || pm2 start npm --name my-backend -- run start
-
-            # Frontend setup
-            cd ../frontend
-            npm install
-            npm run build
-
-            # Restart nginx to serve new frontend
-            sudo systemctl reload nginx
-          EOF
+    - name: Deploy to Server
+      run: |
+        ssh -o StrictHostKeyChecking=no ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} '
+          cd /var/www/your-backend-folder
+          git pull origin main
+          npm install --production
+          pm2 restart your-app-name
+        '

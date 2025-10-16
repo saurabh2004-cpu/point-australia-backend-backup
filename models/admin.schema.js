@@ -62,6 +62,7 @@ AdminSchema.methods.generateAccessToken = function () {
         }
     )
 }
+
 AdminSchema.methods.generateRefreshToken = function () {
     return jwt.sign(
         {

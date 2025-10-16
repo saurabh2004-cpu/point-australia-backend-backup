@@ -103,7 +103,6 @@ const productSchema = new mongoose.Schema(
         },
         path: {
             type: String,
-            // unique: true,
             lowercase: true,
             trim: true,
             sparse: true
@@ -115,10 +114,6 @@ const productSchema = new mongoose.Schema(
         badge: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'ItemBadge'
-        },
-        bulkDiscount: {
-            type: Number,
-            default: 0
         },
         taxable: {
             type: Boolean,

@@ -1,15 +1,20 @@
 import { Router } from "express";
-import {  getNetTermsByMonth } from "../controllers/netTerms.controller.js";
+import {
+    getNetTermsByMonth,
+    getAllNetTerms,
+    getNetTermsByYear,
+    getNetTermsByWeek,
+    getOverdueNetTerms
+} from "../controllers/netTerms.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 
 const router = Router();
 
 router.route('/get-net-terms-by-month/:month/:year').get(verifyAdmin, getNetTermsByMonth);
 
-// router.route('/get-net-term-by-day').post(verifyAdmin, getNetTermsByDay);
-
-// router.route('/get-pending-net-terms').get(verifyAdmin, getPendingNetTerms);
-
-// router.route('/get-customer-net-terms-details').put(verifyAdmin, getCustomerNetTermsSummary);
+router.get('/get-all-net-terms', getAllNetTerms);
+router.get('/get-net-terms-by-year/:year', getNetTermsByYear);
+router.get('/get-net-terms-by-week', getNetTermsByWeek);
+router.get('/get-overdue-net-terms', getOverdueNetTerms);
 
 export default router

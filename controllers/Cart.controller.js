@@ -4,7 +4,7 @@ import ApiResponse from "../utils/apiResponse.js";
 import Product from "../models/products.schema.js";
 
 const addToCart = async (req, res) => {
-    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType } = req.body;
+    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType, amount } = req.body;
 
     console.log("req.body", req.body);
 
@@ -22,7 +22,8 @@ const addToCart = async (req, res) => {
                         packQuentity,
                         unitsQuantity,
                         totalQuantity,
-                        packType
+                        packType,
+                        amount
                     }
                 ]
             });
@@ -44,6 +45,7 @@ const addToCart = async (req, res) => {
                 cartItem.unitsQuantity = unitsQuantity;
                 cartItem.totalQuantity = totalQuantity;
                 cartItem.packType = packType;
+                cartItem.amount = amount;
 
                 await cart.save();
 
@@ -59,7 +61,8 @@ const addToCart = async (req, res) => {
                     packQuentity,
                     unitsQuantity,
                     totalQuantity,
-                    packType
+                    packType,
+                    amount
                 });
 
                 await cart.save();
@@ -145,7 +148,7 @@ const getCartByCustomerId = async (req, res) => {
             })
 
         if (!cart) {
-            throw new ApiError(404, "Cart not found");
+            return res.json(new ApiResponse(404, [], "Cart not found"));
         }
 
         const productsWithImageUrls = await Promise.all(

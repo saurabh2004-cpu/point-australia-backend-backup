@@ -306,6 +306,116 @@ const getExtensionFromMime = (mimetype) => {
     }
 };
 
+const resend = new Resend(process.env.RESEND_API_KEY || 're_MnLGECL2_HJeMX1vRjye5wFXehLLCsKke');
+
+
+const htmlTemplate = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment Reminder</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td align="center" style="padding: 40px 0;">
+                <table role="presentation" style="width: 600px; border-collapse: collapse; background-color: #ffffff; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);">
+                    
+                    <!-- Header -->
+                    <tr>
+                        <td style="padding: 40px 40px 30px 40px; background: linear-gradient(135deg, #2E2F7F 0%, #4a4b9e 100%);">
+                            <h1 style="margin: 0; color: #ffffff; font-size: 28px; font-weight: 600; letter-spacing: 1px;">
+                                POINT AUSTRALIA
+                            </h1>
+                        </td>
+                    </tr>
+
+                    <!-- Body -->
+                    <tr>
+                        <td style="padding: 40px;">
+                            <h2 style="margin: 0 0 20px 0; color: #333333; font-size: 24px; font-weight: 600;">
+                                Payment Reminder
+                            </h2>
+                            
+                            <p style="margin: 0 0 20px 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                                We hope this message finds you well. This is a friendly reminder regarding an outstanding payment on your account with Point Australia.
+                            </p>
+
+
+                            <p style="margin: 0 0 20px 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                                We understand that oversights can happen, and we kindly request that you process this payment at your earliest convenience. If you have already made this payment, please disregard this notice and accept our thanks.
+                            </p>
+
+                            <p style="margin: 0 0 20px 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                                <strong>Payment Options:</strong>
+                            </p>
+                            
+                           
+
+                            <p style="margin: 0 0 20px 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                                If you have any questions regarding this invoice or need to discuss payment arrangements, please don't hesitate to contact our accounts team.
+                            </p>
+
+                            <p style="margin: 30px 0 10px 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                                Thank you for your prompt attention to this matter.
+                            </p>
+
+                            <p style="margin: 0 0 5px 0; color: #555555; font-size: 16px; line-height: 1.6;">
+                                Best regards,
+                            </p>
+                            <p style="margin: 0; color: #2E2F7F; font-size: 16px; font-weight: 600;">
+                                Accounts Team<br/>
+                                Point Australia
+                            </p>
+                        </td>
+                    </tr>
+
+                    <!-- Footer -->
+                    <tr>
+                        <td style="padding: 30px 40px; background-color: #f8f9fa; border-top: 1px solid #dee2e6;">
+                            <table role="presentation" style="width: 100%; border-collapse: collapse;">
+                                <tr>
+                                    <td style="text-align: center;">
+                                        <p style="margin: 0 0 10px 0; color: #666666; font-size: 14px;">
+                                            <strong>Point Australia</strong>
+                                        </p>
+                                        <p style="margin: 0 0 5px 0; color: #888888; font-size: 13px;">
+                                            Email: accounts@pointaustralia.com | Phone: +61 XXX XXX XXX
+                                        </p>
+                                        <p style="margin: 0; color: #888888; font-size: 12px;">
+                                            This is an automated reminder. Please do not reply directly to this email.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>
+  `;
+
+//function to send email
+const sendMail = async (subject, email) => {
+    console.log("sending email to ", email);
+
+    await resend.emails.send({
+        from: 'Acme <onboarding@resend.dev>',
+        to: email,
+        subject: subject,
+        html: htmlTemplate,
+    }).then((res) => {
+        console.log("email sent successfully to", email);
+    }).catch((err) => {
+        console.log("error in sending email", err);
+    });
+}
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -313,5 +423,6 @@ export {
     sendEMail,
     getProductImagesPaths,
     getSignedImageUrl,
-    getExtensionFromMime
+    getExtensionFromMime,
+    sendMail
 }

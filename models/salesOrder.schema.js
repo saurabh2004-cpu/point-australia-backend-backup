@@ -14,7 +14,8 @@ const SalesOrderSchema = new mongoose.Schema({
     },
     customerName: {
         type: String,
-        required: true
+        required: true,
+        trim: true
     },
     salesChannel: {
         type: String,

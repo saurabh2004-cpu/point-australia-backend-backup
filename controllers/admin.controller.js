@@ -754,7 +754,7 @@ const getUserByCustomerId = async (req, res) => {
     try {
         const user = await User.findOne({ customerId: req.params.customerId });
         if (!user) {
-            throw new ApiError(404, "User not found");
+            return res.json(new ApiResponse(404, "User not found"));
         }
         res.json(new ApiResponse(200, user, "User fetched successfully"));
     } catch (err) {

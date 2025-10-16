@@ -6,12 +6,18 @@ import xlsx from "xlsx";
 import slugify from "slugify";
 import Category from "../models/category.schema.js";
 import SubCategory from "../models/subCategory.schema.js";
+import { getExtensionFromMime } from "../utils/helper.js";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { s3 } from '../app.js';
+import { th } from "date-fns/locale";
 
 
 //  Create a new brand
 export const createBrand = async (req, res) => {
     try {
-        const { name, slug } = req.body;
+        const { name, slug, description } = req.body;
+
+        console.log("sjswkjsw", req.body)
 
         if (!name || !slug) {
             return res.json(new ApiResponse(400, null, "All fields are required"));
@@ -22,25 +28,23 @@ export const createBrand = async (req, res) => {
 
         if (brandImg) {
             const ext = getExtensionFromMime(brandImg.mimetype);
-            const key = `slug/${Date.now()}-${Math.random().toString(36).substring(2, 15)}.${ext}`;
+            const key = `brand-images/${slug}.${ext}`;
 
-            const thumbnailCommand = new PutObjectCommand({
+            const BrandImgCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
-                Key: thumbnailKey,
+                Key: key,
                 Body: brandImg.buffer,
                 ContentType: brandImg.mimetype,
                 // ACL: 'public-read',
             });
 
-            const res = await s3.send(thumbnailCommand);
+            await s3.send(BrandImgCommand);
 
-            console.log("response", res)
+            console.log("response of s3.send", res)
             brandImg.buffer = null;
 
-            brandImgS3Url = `https://${process.env.S3_BRAND_IMAGES_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`
-
+            brandImgS3Url = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`
         }
-
 
         // check if brand already exists
         const existing = await Brand.findOne({ slug });
@@ -51,6 +55,7 @@ export const createBrand = async (req, res) => {
         const brand = new Brand({
             name,
             slug,
+            description: description || '',
             brandImg: brandImgS3Url
         });
         await brand.save();
@@ -94,34 +99,40 @@ export const getBrandById = async (req, res) => {
 //  Update brand
 export const updateBrand = async (req, res) => {
     try {
-        const { name, slug } = req.body;
+        const { name, slug, description } = req.body;
 
         if (!name || !slug) {
             return res.json(new ApiResponse(400, null, "All fields are required"));
         }
 
-        const brandImg = req.file;
-        let brandImgS3Url = ''
+        // Get existing brand first
+        const existingBrand = await Brand.findById(req.params.id);
+        if (!existingBrand) {
+            return res.json(new ApiResponse(404, null, "Brand not found"));
+        }
 
+        let brandImgS3Url = existingBrand.brandImg; // Keep existing image by default
+
+        // Only upload new image if file is provided
+        const brandImg = req.file;
         if (brandImg) {
             const ext = getExtensionFromMime(brandImg.mimetype);
-            const key = `slug/${Date.now()}-${Math.random().toString(36).substring(2, 15)}.${ext}`;
+            const key = `brand-images/${slug}.${ext}`;
 
-            const thumbnailCommand = new PutObjectCommand({
+            const BrandImgCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
-                Key: thumbnailKey,
+                Key: key,
                 Body: brandImg.buffer,
                 ContentType: brandImg.mimetype,
-                // ACL: 'public-read',
+                ContentLength: brandImg.size, // Add this to avoid warning
             });
 
-            const res = await s3.send(thumbnailCommand);
+            await s3.send(BrandImgCommand);
 
-            console.log("response", res)
+            console.log("S3 upload successful");
             brandImg.buffer = null;
 
-            brandImgS3Url = `https://${process.env.S3_BRAND_IMAGES_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`
-
+            brandImgS3Url = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`;
         }
 
         const brand = await Brand.findByIdAndUpdate(
@@ -129,7 +140,8 @@ export const updateBrand = async (req, res) => {
             {
                 name,
                 slug,
-                brandImg: brandImgS3Url
+                description: description || '',
+                brandImg: brandImgS3Url // Will be either new URL or existing URL
             },
             { new: true, runValidators: true }
         );
@@ -140,6 +152,7 @@ export const updateBrand = async (req, res) => {
 
         res.json(new ApiResponse(200, brand, "Brand updated successfully"));
     } catch (err) {
+        console.error("Update brand error:", err);
         throw new ApiError(500, err.message);
     }
 };
@@ -365,13 +378,19 @@ export const getCommerceCategoriesTemplate = async (req, res) => {
 };
 
 
+export const getBrandBySlug = async (req, res) => {
+    const slug = req.params.slug;
+    try {
+        const brand = await Brand.findOne({ slug: slug });
+        if (!brand) {
+            throw new ApiError(404, "Brand not found");
+        }
+        res.status(200).json(new ApiResponse(200, brand, "Brand retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
 
 
-export default {
-    createBrand,
-    getBrands,
-    getBrandById,
-    updateBrand,
-    deleteBrand,
-    importCommerceCategories
-};
+
+

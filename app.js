@@ -11,7 +11,7 @@ const app = express()
 //middlewares
 app.use(cors({
     origin: 'http://localhost:5173',
-    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001','http://localhost:3002','http://app.thesocio.in', 'https://thesocio.in'],
+    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://app.thesocio.in', 'https://thesocio.in'],
     credentials: true,
     exposedHeaders: ['Set-Cookie']
 }))
@@ -42,6 +42,11 @@ import cartRoutes from './routes/cart.routes.js'
 import wishListRoutes from './routes/wishlist.routes.js'
 import customerSpecificAmountsRoutes from './routes/customerSepcificAmount.routes.js'
 import cardRoutes from './routes/card.routes.js'
+import brandPageRoutes from './routes/brandPages.routes.js'
+import bulkDiscountsRoutes from './routes/bulkDiscounts.routes.js'
+import salesRepRoutes from './routes/salesRep.routes.js'
+import productGroupRoutes from './routes/productGroup.routes.js'
+import metaDataRoutes from './routes/metaData.routes.js'
 import { S3Client } from '@aws-sdk/client-s3'
 
 
@@ -92,6 +97,17 @@ app.use('/api/v1/wishlist', wishListRoutes)
 app.use('/api/v1/customer-secific-amounts', customerSpecificAmountsRoutes)
 
 app.use('/api/v1/card', cardRoutes)
+
+app.use('/api/v1/brand-page', brandPageRoutes)
+
+app.use('/api/v1/bulk-discounts', bulkDiscountsRoutes)
+
+app.use('/api/v1/sales-rep', salesRepRoutes)
+
+app.use('/api/v1/product-group', productGroupRoutes)
+
+app.use('/api/v1/meta-data', metaDataRoutes);
+
 
 
 export { app }

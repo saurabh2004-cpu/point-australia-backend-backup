@@ -12,16 +12,18 @@ import { create } from 'domain';
 
 const addDays = (date, days) => {
     const result = new Date(date);
-    // console.log("before result", result,days)
     result.setDate(result.getDate() + parseInt(days));
-    // console.log("after result", result)
     return result;
 };
 
 const AddDays = (date, days) => {
+
+    console.log("before result", date, days)
+
     const d = new Date(date); // convert string or Date to Date
     if (isNaN(d)) throw new Error("Invalid date provided to AddDays");
     d.setDate(d.getDate() + days);
+    console.log("after result", d)
     return d;
 };
 
@@ -189,26 +191,33 @@ const getSalesOrder = async (req, res) => {
 // Get sales orders by customer
 const getSalesOrderByCustomer = async (req, res) => {
     try {
+        const rawParam = req.params.customer;
+        const customerName = decodeURIComponent(rawParam).trim();
+
+        console.log("Raw parameter:", rawParam);
+        console.log("Decoded customer name:", customerName);
+
+        // First, check what customer names exist in the database
+        const allCustomers = await SalesOrder.distinct('customerName');
+        console.log("Available customers:", allCustomers);
+
         const salesOrders = await SalesOrder.aggregate([
-            // Match the customer
             {
                 $match: {
-                    customerName: req.params.customer
+                    customerName: { $regex: new RegExp(`^${customerName}$`, 'i') }
                 }
             },
-            // Group by documentNumber
             {
                 $group: {
                     _id: "$documentNumber",
-                    // Get the first document for each documentNumber
                     doc: { $first: "$$ROOT" }
                 }
             },
-            // Replace the root with the first document
             { $replaceRoot: { newRoot: "$doc" } },
-            // Sort by date descending
             { $sort: { date: -1 } }
         ]);
+
+        console.log("Found orders:", salesOrders.length);
 
         if (!salesOrders || salesOrders.length === 0) {
             return res.json(new ApiResponse(404, null, "Sales orders not found"));
@@ -216,6 +225,7 @@ const getSalesOrderByCustomer = async (req, res) => {
 
         res.json(new ApiResponse(200, salesOrders, "Unique sales orders retrieved successfully"));
     } catch (error) {
+        console.error("Error in getSalesOrderByCustomer:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
@@ -701,8 +711,13 @@ const getLatestDocumentNumber = async (req, res) => {
 };
 
 const getRecentPurchasesByCustomer = async (req, res) => {
+
     try {
-        const customerName = req.user?.customerName;
+        const customerName = req.user.customerName.trim();
+
+        console.log("customer name :-", customerName)
+
+
         if (!customerName) {
             return res.json(new ApiResponse(400, null, "Customer name is required"));
         }
@@ -867,7 +882,134 @@ const getSalesOrderByDocumentNumber = async (req, res) => {
     }
 };
 
+const getSalesOrderByDateFrame = async (req, res) => {
+    try {
+        const { startDate, endDate } = req.query;
 
+        if (!startDate || !endDate) {
+            return res.json(new ApiResponse(400, null, "Start date and end date are required"));
+        }
+
+        // Since the date field is stored as string in "YYYY-MM-DD" format,
+        // we can directly compare with the string values
+        let matchStage = {
+            date: {
+                $gte: startDate,  // Use string directly
+                $lte: endDate     // Use string directly
+            }
+        };
+
+        console.log('Date filter:', matchStage); // Debug log
+
+        // Aggregate pipeline - same structure as getSalesOrders
+        const salesOrders = await SalesOrder.aggregate([
+            { $match: matchStage },
+            // Group by documentNumber to get unique sales orders
+            {
+                $group: {
+                    _id: "$documentNumber",
+                    // Get the first document for each documentNumber
+                    doc: { $first: "$$ROOT" }
+                }
+            },
+            // Replace the root with the first document
+            { $replaceRoot: { newRoot: "$doc" } },
+            // Sort by date
+            { $sort: { date: -1 } }
+        ]);
+
+        console.log('Found sales orders:', salesOrders.length); // Debug log
+
+        // Get total count of unique documents
+        const totalPipeline = [
+            { $match: matchStage },
+            { $group: { _id: "$documentNumber" } },
+            { $count: "total" }
+        ];
+        const totalResult = await SalesOrder.aggregate(totalPipeline);
+        const total = totalResult.length > 0 ? totalResult[0].total : 0;
+
+        res.json(new ApiResponse(200, {
+            salesOrders,
+            total,
+            dateRange: {
+                from: startDate,
+                to: endDate
+            }
+        }, "Unique sales orders by date frame retrieved successfully"));
+    } catch (error) {
+        console.error('Error in getSalesOrderByDateFrame:', error);
+        throw new ApiError(error.statusCode || 500, error.message || "Failed to retrieve sales orders by date frame");
+    }
+};
+
+const exportSalesOrdersByDateFrame = async (req, res) => {
+    try {
+        const { startDate, endDate } = req.query;
+
+        let query = {};
+        if (startDate || endDate) {
+            query.date = {};
+            if (startDate) query.date.$gte = new Date(startDate);
+            if (endDate) query.date.$lte = new Date(endDate);
+        }
+
+        const salesOrders = await SalesOrder.find(query).sort({ date: -1 });
+
+        if (salesOrders.length === 0) {
+            return res.json(new ApiResponse(404, null, "No sales orders found"));
+        }
+
+        // Create the exact same header structure as the import CSV
+        const headerRow1 = ',Order number,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
+        const headerRow2 = ',,,,,,,,,,,';
+        const headerRow3 = 'Date,Document Number,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
+
+        // Prepare CSV content with the exact same structure
+        let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
+
+        // Add data rows
+        for (const order of salesOrders) {
+            const row = [
+                order.date,
+                order.documentNumber || '',
+                order.customerName || '',
+                order.salesChannel || '',
+                order.trackingNumber || '',
+                order.shippingAddressLineOne || '',
+                order.billingAddressLineOne || '',
+                order.customerPO || '',
+                order.itemSku || '',
+                // Convert pack quantity back to descriptive format
+                order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
+                order.unitsQuantity || '',
+                order.amount ? `${order.amount} ` : '0.00 ' // Add space after amount like in CSV
+            ];
+
+            // Escape fields that contain commas by wrapping in quotes
+            const escapedRow = row.map(field => {
+                const fieldString = String(field || '');
+                if (fieldString.includes(',') || fieldString.includes('"') || fieldString.includes('\n')) {
+                    return `"${fieldString.replace(/"/g, '""')}"`;
+                }
+                return fieldString;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
+
+        // Set response headers for file download
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename=sales-orders-export.csv');
+
+        // Send the CSV content
+        res.send(csvContent);
+
+    } catch (error) {
+        console.error('Error exporting sales orders:', error);
+        throw new ApiError(500, 'Failed to export sales orders');
+    }
+};
 
 
 
@@ -886,5 +1028,7 @@ export {
     updateSalesOrderItem,
     getLatestDocumentNumber,
     getRecentPurchasesByCustomer,
-    getSalesOrderByDocumentNumber
+    getSalesOrderByDocumentNumber,
+    getSalesOrderByDateFrame,
+    exportSalesOrdersByDateFrame
 };

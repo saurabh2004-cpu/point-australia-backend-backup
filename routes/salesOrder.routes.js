@@ -12,7 +12,9 @@ import {
     updateSalesOrderItem,
     getLatestDocumentNumber,
     getRecentPurchasesByCustomer,
-    getSalesOrderByDocumentNumber
+    getSalesOrderByDocumentNumber,
+    getSalesOrderByDateFrame,
+    exportSalesOrdersByDateFrame,
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -48,6 +50,10 @@ router.route('/get-latest-document-number').get(getLatestDocumentNumber);
 router.route('/get-recent-purchases-by-customer').get(verifyJwt, getRecentPurchasesByCustomer);
 
 router.route('/get-sales-order-by-document-number/:documentNumber').get(getSalesOrderByDocumentNumber);
+
+router.route('/get-sales-order-by-date-frame').get(getSalesOrderByDateFrame);
+
+router.route('/export-sales-orders-by-date-frame').get(exportSalesOrdersByDateFrame);
 
 
 export default router

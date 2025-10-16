@@ -32,6 +32,11 @@ const cartSchema = new mongoose.Schema({
                 required: true,
                 min: 1,
             },
+            amount: {
+                type: Number,
+                required: true,
+                min: 1,
+            },
         },
     ],
 });

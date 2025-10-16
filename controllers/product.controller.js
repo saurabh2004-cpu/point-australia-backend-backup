@@ -39,10 +39,7 @@ const createProduct = async (req, res) => {
             eachBarcodes,
             packBarcodes,
             taxable,
-            users,
-            actualPrice,
-            discountedPrice,
-            bulkDiscount
+            
         } = req.body;
 
         console.log("Creating product:", req.body);
@@ -186,7 +183,7 @@ const createProduct = async (req, res) => {
             eachBarcodes: eachBarcodes?.trim() || '',
             packBarcodes: packBarcodes?.trim() || '',
             images: imageUrls,
-            bulkDiscount: bulkDiscount || 0
+          
         });
 
         // if (pricingGroupId !== null) {

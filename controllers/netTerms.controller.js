@@ -5,6 +5,7 @@ import SalesOrder from "../models/salesOrder.schema.js";
 import NetTerms from "../models/netTerms.schema.js";
 
 
+
 // const parseNetTerms = (netTermsString) => {
 //     if (!netTermsString) return 0;
 
@@ -137,10 +138,12 @@ import NetTerms from "../models/netTerms.schema.js";
 // };
 
 export const getNetTermsByMonth = async (req, res) => {
+    // await NetTerms.deleteMany({});
+
     try {
         const { month, year } = req.params;
 
-        console.log("hwbdwbd",year,month)
+        console.log("hwbdwbd", year, month)
 
         if (!month || !year) {
             return res.status(400).json(
@@ -244,7 +247,7 @@ export const getNetTermsByMonth = async (req, res) => {
             }))
         };
 
-        console.log("response",response)
+        console.log("response", response)
 
         return res.json(
             new ApiResponse(200, response, `Net terms for ${month}/${year} retrieved successfully`)
@@ -252,6 +255,418 @@ export const getNetTermsByMonth = async (req, res) => {
 
     } catch (error) {
         console.error('Error getting net terms by month:', error);
+        return res.status(500).json(
+            new ApiResponse(500, null, error.message || 'Internal server error')
+        );
+    }
+};
+
+export const getAllNetTerms = async (req, res) => {
+    try {
+        const netTerms = await NetTerms.aggregate([
+            // Lookup full sales order details
+            {
+                $lookup: {
+                    from: "salesorders",
+                    localField: "salesOrderId",
+                    foreignField: "_id",
+                    as: "salesOrder"
+                }
+            },
+            { $unwind: "$salesOrder" },
+            // Lookup full customer details
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "customerId",
+                    foreignField: "_id",
+                    as: "customer"
+                }
+            },
+            { $unwind: "$customer" },
+            // Group by document number to avoid duplicates
+            {
+                $group: {
+                    _id: "$salesOrder.documentNumber",
+                    dueDate: { $first: "$dueDate" },
+                    netTerms: { $first: "$netTerms" },
+                    // Full customer details
+                    customer: {
+                        $first: {
+                            _id: "$customer._id",
+                            customerName: "$customer.customerName",
+                            customerId: "$customer.customerId",
+                            contactName: "$customer.contactName",
+                            customerEmail: "$customer.customerEmail",
+                            CustomerPhoneNo: "$customer.CustomerPhoneNo",
+                            category: "$customer.category",
+                            shippingAddresses: "$customer.shippingAddresses",
+                            billingAddresses: "$customer.billingAddresses"
+                        }
+                    },
+                    // Full sales order details
+                    salesOrder: {
+                        $first: {
+                            _id: "$salesOrder._id",
+                            documentNumber: "$salesOrder.documentNumber",
+                            date: "$salesOrder.date",
+                            customerName: "$salesOrder.customerName",
+                            salesChannel: "$salesOrder.salesChannel",
+                            trackingNumber: "$salesOrder.trackingNumber",
+                            shippingAddress: "$salesOrder.shippingAddress",
+                            billingAddress: "$salesOrder.billingAddress",
+                            customerPO: "$salesOrder.customerPO",
+                            itemSku: "$salesOrder.itemSku",
+                            packQuantity: "$salesOrder.packQuantity",
+                            unitsQuantity: "$salesOrder.unitsQuantity",
+                            amount: "$salesOrder.amount",
+                            finalAmount: "$salesOrder.finalAmount"
+                        }
+                    }
+                }
+            },
+            // Sort by due date
+            { $sort: { dueDate: 1 } }
+        ]);
+
+        const totalAmount = netTerms.reduce((sum, item) =>
+            sum + (item.salesOrder.finalAmount || item.salesOrder.amount), 0
+        );
+
+        const response = {
+            totalAmount,
+            paymentsCount: netTerms.length,
+            payments: netTerms.map(item => ({
+                documentNumber: item._id,
+                dueDate: item.dueDate,
+                netTerms: item.netTerms,
+                status: new Date() > item.dueDate ? 'overdue' : 'due',
+                customer: item.customer,
+                salesOrder: item.salesOrder
+            }))
+        };
+
+        return res.json(new ApiResponse(200, response, 'All net terms retrieved successfully'));
+    } catch (error) {
+        console.error('Error getting all net terms:', error);
+        return res.status(500).json(new ApiResponse(500, null, 'Internal server error'));
+    }
+};
+
+export const getNetTermsByYear = async (req, res) => {
+    try {
+        const { year } = req.params;
+
+        if (!year) {
+            return res.status(400).json(
+                new ApiResponse(400, null, "Year is required")
+            );
+        }
+
+        // Create date range for the specified year
+        const startDate = new Date(year, 0, 1); // January 1st
+        const endDate = new Date(year, 11, 31); // December 31st
+
+        const netTerms = await NetTerms.aggregate([
+            {
+                $match: {
+                    dueDate: {
+                        $gte: startDate,
+                        $lte: endDate
+                    }
+                }
+            },
+            {
+                $lookup: {
+                    from: "salesorders",
+                    localField: "salesOrderId",
+                    foreignField: "_id",
+                    as: "salesOrder"
+                }
+            },
+            { $unwind: "$salesOrder" },
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "customerId",
+                    foreignField: "_id",
+                    as: "customer"
+                }
+            },
+            { $unwind: "$customer" },
+            {
+                $group: {
+                    _id: "$salesOrder.documentNumber",
+                    dueDate: { $first: "$dueDate" },
+                    netTerms: { $first: "$netTerms" },
+                    customer: {
+                        $first: {
+                            _id: "$customer._id",
+                            customerName: "$customer.customerName",
+                            customerId: "$customer.customerId",
+                            contactName: "$customer.contactName",
+                            customerEmail: "$customer.customerEmail",
+                            CustomerPhoneNo: "$customer.CustomerPhoneNo",
+                            category: "$customer.category",
+                            shippingAddresses: "$customer.shippingAddresses",
+                            billingAddresses: "$customer.billingAddresses"
+                        }
+                    },
+                    salesOrder: {
+                        $first: {
+                            _id: "$salesOrder._id",
+                            documentNumber: "$salesOrder.documentNumber",
+                            date: "$salesOrder.date",
+                            customerName: "$salesOrder.customerName",
+                            salesChannel: "$salesOrder.salesChannel",
+                            trackingNumber: "$salesOrder.trackingNumber",
+                            shippingAddress: "$salesOrder.shippingAddress",
+                            billingAddress: "$salesOrder.billingAddress",
+                            customerPO: "$salesOrder.customerPO",
+                            itemSku: "$salesOrder.itemSku",
+                            packQuantity: "$salesOrder.packQuantity",
+                            unitsQuantity: "$salesOrder.unitsQuantity",
+                            amount: "$salesOrder.amount",
+                            finalAmount: "$salesOrder.finalAmount"
+                        }
+                    }
+                }
+            },
+            { $sort: { dueDate: 1 } }
+        ]);
+
+        const response = {
+            year: parseInt(year),
+            startDate,
+            endDate,
+            totalAmount: netTerms.reduce((sum, item) =>
+                sum + (item.salesOrder.finalAmount || item.salesOrder.amount), 0
+            ),
+            paymentsCount: netTerms.length,
+            payments: netTerms.map(item => ({
+                documentNumber: item._id,
+                dueDate: item.dueDate,
+                netTerms: item.netTerms,
+                status: new Date() > item.dueDate ? 'overdue' : 'due',
+                customer: item.customer,
+                salesOrder: item.salesOrder
+            }))
+        };
+
+        return res.json(
+            new ApiResponse(200, response, `Net terms for year ${year} retrieved successfully`)
+        );
+
+    } catch (error) {
+        console.error('Error getting net terms by year:', error);
+        return res.status(500).json(
+            new ApiResponse(500, null, error.message || 'Internal server error')
+        );
+    }
+};
+
+export const getNetTermsByWeek = async (req, res) => {
+    try {
+        const today = new Date();
+        const startOfWeek = new Date(today);
+        startOfWeek.setDate(today.getDate() - today.getDay()); // Sunday
+        startOfWeek.setHours(0, 0, 0, 0);
+
+        const endOfWeek = new Date(startOfWeek);
+        endOfWeek.setDate(startOfWeek.getDate() + 6); // Saturday
+        endOfWeek.setHours(23, 59, 59, 999);
+
+        const netTerms = await NetTerms.aggregate([
+            {
+                $match: {
+                    dueDate: {
+                        $gte: startOfWeek,
+                        $lte: endOfWeek
+                    }
+                }
+            },
+            {
+                $lookup: {
+                    from: "salesorders",
+                    localField: "salesOrderId",
+                    foreignField: "_id",
+                    as: "salesOrder"
+                }
+            },
+            { $unwind: "$salesOrder" },
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "customerId",
+                    foreignField: "_id",
+                    as: "customer"
+                }
+            },
+            { $unwind: "$customer" },
+            {
+                $group: {
+                    _id: "$salesOrder.documentNumber",
+                    dueDate: { $first: "$dueDate" },
+                    netTerms: { $first: "$netTerms" },
+                    customer: {
+                        $first: {
+                            _id: "$customer._id",
+                            customerName: "$customer.customerName",
+                            customerId: "$customer.customerId",
+                            contactName: "$customer.contactName",
+                            customerEmail: "$customer.customerEmail",
+                            CustomerPhoneNo: "$customer.CustomerPhoneNo",
+                            category: "$customer.category",
+                            shippingAddresses: "$customer.shippingAddresses",
+                            billingAddresses: "$customer.billingAddresses"
+                        }
+                    },
+                    salesOrder: {
+                        $first: {
+                            _id: "$salesOrder._id",
+                            documentNumber: "$salesOrder.documentNumber",
+                            date: "$salesOrder.date",
+                            customerName: "$salesOrder.customerName",
+                            salesChannel: "$salesOrder.salesChannel",
+                            trackingNumber: "$salesOrder.trackingNumber",
+                            shippingAddress: "$salesOrder.shippingAddress",
+                            billingAddress: "$salesOrder.billingAddress",
+                            customerPO: "$salesOrder.customerPO",
+                            itemSku: "$salesOrder.itemSku",
+                            packQuantity: "$salesOrder.packQuantity",
+                            unitsQuantity: "$salesOrder.unitsQuantity",
+                            amount: "$salesOrder.amount",
+                            finalAmount: "$salesOrder.finalAmount"
+                        }
+                    }
+                }
+            },
+            { $sort: { dueDate: 1 } }
+        ]);
+
+        const response = {
+            weekStart: startOfWeek,
+            weekEnd: endOfWeek,
+            totalAmount: netTerms.reduce((sum, item) =>
+                sum + (item.salesOrder.finalAmount || item.salesOrder.amount), 0
+            ),
+            paymentsCount: netTerms.length,
+            payments: netTerms.map(item => ({
+                documentNumber: item._id,
+                dueDate: item.dueDate,
+                netTerms: item.netTerms,
+                status: new Date() > item.dueDate ? 'overdue' : 'due',
+                customer: item.customer,
+                salesOrder: item.salesOrder
+            }))
+        };
+
+        return res.json(
+            new ApiResponse(200, response, 'Net terms for current week retrieved successfully')
+        );
+
+    } catch (error) {
+        console.error('Error getting net terms by week:', error);
+        return res.status(500).json(
+            new ApiResponse(500, null, error.message || 'Internal server error')
+        );
+    }
+};
+
+export const getOverdueNetTerms = async (req, res) => {
+    try {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const netTerms = await NetTerms.aggregate([
+            {
+                $match: {
+                    dueDate: {
+                        $lt: today
+                    }
+                }
+            },
+            {
+                $lookup: {
+                    from: "salesorders",
+                    localField: "salesOrderId",
+                    foreignField: "_id",
+                    as: "salesOrder"
+                }
+            },
+            { $unwind: "$salesOrder" },
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "customerId",
+                    foreignField: "_id",
+                    as: "customer"
+                }
+            },
+            { $unwind: "$customer" },
+            {
+                $group: {
+                    _id: "$salesOrder.documentNumber",
+                    dueDate: { $first: "$dueDate" },
+                    netTerms: { $first: "$netTerms" },
+                    customer: {
+                        $first: {
+                            _id: "$customer._id",
+                            customerName: "$customer.customerName",
+                            customerId: "$customer.customerId",
+                            contactName: "$customer.contactName",
+                            customerEmail: "$customer.customerEmail",
+                            CustomerPhoneNo: "$customer.CustomerPhoneNo",
+                            category: "$customer.category",
+                            shippingAddresses: "$customer.shippingAddresses",
+                            billingAddresses: "$customer.billingAddresses"
+                        }
+                    },
+                    salesOrder: {
+                        $first: {
+                            _id: "$salesOrder._id",
+                            documentNumber: "$salesOrder.documentNumber",
+                            date: "$salesOrder.date",
+                            customerName: "$salesOrder.customerName",
+                            salesChannel: "$salesOrder.salesChannel",
+                            trackingNumber: "$salesOrder.trackingNumber",
+                            shippingAddress: "$salesOrder.shippingAddress",
+                            billingAddress: "$salesOrder.billingAddress",
+                            customerPO: "$salesOrder.customerPO",
+                            itemSku: "$salesOrder.itemSku",
+                            packQuantity: "$salesOrder.packQuantity",
+                            unitsQuantity: "$salesOrder.unitsQuantity",
+                            amount: "$salesOrder.amount",
+                            finalAmount: "$salesOrder.finalAmount"
+                        }
+                    }
+                }
+            },
+            { $sort: { dueDate: 1 } }
+        ]);
+
+        const response = {
+            totalAmount: netTerms.reduce((sum, item) =>
+                sum + (item.salesOrder.finalAmount || item.salesOrder.amount), 0
+            ),
+            paymentsCount: netTerms.length,
+            payments: netTerms.map(item => ({
+                documentNumber: item._id,
+                dueDate: item.dueDate,
+                netTerms: item.netTerms,
+                status: 'overdue',
+                daysOverdue: Math.floor((today - item.dueDate) / (1000 * 60 * 60 * 24)),
+                customer: item.customer,
+                salesOrder: item.salesOrder
+            }))
+        };
+
+        return res.json(
+            new ApiResponse(200, response, 'Overdue net terms retrieved successfully')
+        );
+
+    } catch (error) {
+        console.error('Error getting overdue net terms:', error);
         return res.status(500).json(
             new ApiResponse(500, null, error.message || 'Internal server error')
         );
