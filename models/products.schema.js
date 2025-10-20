@@ -127,7 +127,11 @@ const productSchema = new mongoose.Schema(
             type: Number,
             default: null
         },
-        
+        comparePrice: {
+            type: Number,
+            default: null
+        },
+
     },
     {
         timestamps: true,

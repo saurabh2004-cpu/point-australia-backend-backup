@@ -181,6 +181,9 @@ const UserSchema = new mongoose.Schema(
         },
         storeName: {
             type: String
+        },
+        markupDiscount: {
+            type: String
         }
     },
     { timestamps: true }

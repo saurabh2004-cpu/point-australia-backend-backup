@@ -66,7 +66,15 @@ const SalesOrderSchema = new mongoose.Schema({
     },
     comments: {
         type: String,
-    }
+    },
+    discountType: {
+        type: String,
+        default: null
+    },
+    discountPercentages: {
+        type: Number,
+        default: 0
+    },
 }, { timestamps: true });
 
 

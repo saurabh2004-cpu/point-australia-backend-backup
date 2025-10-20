@@ -37,6 +37,14 @@ const cartSchema = new mongoose.Schema({
                 required: true,
                 min: 1,
             },
+            discountType: {
+                type: String,
+                // required: true,
+            },
+            discountPercentages: {
+                type: Number,
+                // required: true,
+            },
         },
     ],
 });

@@ -108,6 +108,158 @@ const createSalesOrder = async (req, res) => {
     }
 };
 
+const createBulkSalesOrder = async (req, res) => {
+    const {
+        date,
+        documentNumber,
+        customerName,
+        salesChannel,
+        trackingNumber,
+        shippingAddress,
+        billingAddress,
+        customerPO,
+        comments,
+        items
+    } = req.body;
+
+    console.log("Bulk sales order creation started");
+    console.log("Number of items:", items?.length);
+
+    try {
+        // Validate required fields
+        if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !items || !Array.isArray(items) || items.length === 0) {
+            return res.json(new ApiResponse(400, null, "All required fields are missing or items array is empty"));
+        }
+
+        // Validate each item
+        for (const item of items) {
+            if (!item.itemSku || !item.unitsQuantity || !item.packQuantity || !item.amount) {
+                return res.json(new ApiResponse(400, null, `Invalid item data: ${JSON.stringify(item)}`));
+            }
+        }
+
+        // Find customer once
+        const customer = await User.findOne({ customerName: customerName });
+        if (!customer) {
+            return res.json(new ApiResponse(400, null, "Customer not found"));
+        }
+
+        // Get all product SKUs in one query
+        const skus = items.map(item => item.itemSku);
+        const products = await Product.find({ sku: { $in: skus } });
+        const productMap = new Map();
+        products.forEach(product => {
+            productMap.set(product.sku, product);
+        });
+
+        // Validate all products exist
+        for (const item of items) {
+            if (!productMap.has(item.itemSku)) {
+                return res.json(new ApiResponse(400, null, `Product with SKU ${item.itemSku} not found`));
+            }
+        }
+
+        // Calculate net terms once
+        const netTermDate = date;
+        const netTermsDays = parseInt(customer.netTerms?.replace(/\D/g, '')) || 0;
+        const dueDate = AddDays(netTermDate, netTermsDays);
+
+        // Create all sales orders in bulk
+        const salesOrders = items.map(item => ({
+            date: date,
+            documentNumber: documentNumber,
+            customerName: customerName,
+            salesChannel: salesChannel,
+            trackingNumber: trackingNumber || '',
+            shippingAddress: shippingAddress,
+            billingAddress: billingAddress,
+            customerPO: customerPO || '',
+            itemSku: item.itemSku,
+            packQuantity: item.packQuantity,
+            packType: item.packType || 'Each',
+            unitsQuantity: item.unitsQuantity,
+            amount: item.amount,
+            comments: comments || '',
+            discountType: item.discountType,
+            discountPercentages: item.discountPercentages
+        }));
+
+        const savedOrders = await SalesOrder.insertMany(salesOrders);
+        console.log(`Created ${savedOrders.length} sales orders`);
+
+        // Create net terms in bulk
+        const netTermsData = savedOrders.map(order => ({
+            salesOrderId: order._id,
+            customerId: customer._id,
+            netTerms: customer.netTerms,
+            dueDate: dueDate
+        }));
+
+        const createdNetTerms = await NetTerms.insertMany(netTermsData);
+        console.log(`Created ${createdNetTerms.length} net terms entries`);
+
+        // Update product stock levels in bulk
+        const productUpdates = [];
+        const bulkProductOperations = [];
+
+        for (const item of items) {
+            const product = productMap.get(item.itemSku);
+            const quantityToDeduct = item.unitsQuantity * item.packQuantity;
+
+            product.stockLevel -= quantityToDeduct;
+
+            // Track updates for logging
+            productUpdates.push({
+                sku: item.itemSku,
+                oldStock: product.stockLevel + quantityToDeduct,
+                newStock: product.stockLevel,
+                deducted: quantityToDeduct
+            });
+
+            // Add to bulk operations
+            bulkProductOperations.push({
+                updateOne: {
+                    filter: { sku: item.itemSku },
+                    update: { $inc: { stockLevel: -quantityToDeduct } }
+                }
+            });
+        }
+
+        // Execute bulk product update
+        if (bulkProductOperations.length > 0) {
+            await Product.bulkWrite(bulkProductOperations);
+            console.log(`Updated stock levels for ${bulkProductOperations.length} products`);
+        }
+
+        // Log stock updates for debugging
+        console.log("Stock level updates:", productUpdates);
+
+        // Clear customer cart
+        try {
+            await Cart.deleteMany({ customerId: customer._id });
+            console.log("Cleared customer cart");
+        } catch (cartError) {
+            console.warn("Could not clear cart, but order was created:", cartError.message);
+            // Don't fail the entire request if cart clearing fails
+        }
+
+        const responseData = {
+            orders: savedOrders,
+            netTerms: createdNetTerms,
+            documentNumber: documentNumber,
+            totalOrders: savedOrders.length,
+            stockUpdates: productUpdates
+        };
+
+        console.log("Bulk sales order creation completed successfully");
+        res.json(new ApiResponse(200, responseData, `Successfully created ${savedOrders.length} sales orders`));
+
+    } catch (error) {
+        console.error("Error in bulk sales order creation:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 // Get all sales orders with optional filtering
 const getSalesOrders = async (req, res) => {
     // await SalesOrder.deleteMany({});
@@ -1030,5 +1182,6 @@ export {
     getRecentPurchasesByCustomer,
     getSalesOrderByDocumentNumber,
     getSalesOrderByDateFrame,
-    exportSalesOrdersByDateFrame
+    exportSalesOrdersByDateFrame,
+    createBulkSalesOrder
 };

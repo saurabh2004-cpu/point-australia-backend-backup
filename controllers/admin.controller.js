@@ -7,6 +7,7 @@ import fs from "fs";
 import csv from "csv-parser";
 import { generateAccessAndRefreshTokens, sendEMail } from "../utils/helper.js";
 import { Resend } from "resend";
+import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 
 
 const signup = async (req, res) => {
@@ -280,7 +281,7 @@ const importUsers = async (req, res) => {
                     'Billing City', 'Billing State/Province', 'Billing Zip',
                     'Contact Name', 'Contact Email', 'Contact Phone',
                     'Primary Brand', 'Default Shipping Rate', 'Order Approval',
-                    'Comments', 'Inactive'
+                    'Comments', 'Inactive', "markup/discount"
                 ],
                 trim: true
             }))
@@ -297,16 +298,6 @@ const importUsers = async (req, res) => {
                 for (let i = 0; i < users.length; i++) {
                     try {
                         const userData = users[i];
-
-                        // Check if user already exists
-                        const exists = await User.findOne({ customerId: userData.ID });
-
-                        if (exists) {
-                            console.log(`Skipping existing user: ${userData.Name}`);
-                            continue;
-                        }
-
-                        console.log(`Processing user: ${userData.ID}`);
 
                         // Create shipping address object
                         const shippingAddress = {
@@ -328,37 +319,110 @@ const importUsers = async (req, res) => {
                             billingZip: userData['Billing Zip'] || ''
                         };
 
+                        // Process markup/discount - preserve exact value including negative signs
+                        let markupDiscountValue = userData["markup/discount"] || '';
+
+                        // Clean the value but preserve + and - signs
+                        if (markupDiscountValue) {
+                            markupDiscountValue = markupDiscountValue.toString().trim();
+                            // Remove any non-numeric characters except +, - and decimal point
+                            markupDiscountValue = markupDiscountValue.replace(/[^\d.\+\-]/g, '');
+
+                            // If the value starts with +, keep it; if it starts with -, keep it
+                            // If it's just numbers, keep as is
+                            console.log(`Markup/Discount value for ${userData['ID']}: "${userData["markup/discount"]}" -> "${markupDiscountValue}"`);
+                        }
+
+                        // Check if user already exists
+                        const existingUser = await User.findOne({ customerId: userData.ID });
+
+                        if (existingUser) {
+                            existingUser.internalId = userData['Internal ID'] || '';
+                            existingUser.customerId = userData['ID'];
+                            existingUser.customerName = userData['Name'];
+                            existingUser.contactName = userData['Contact Name'] || '';
+                            existingUser.contactEmail = userData['Contact Email'] || '';
+                            existingUser.customerEmail = userData['Email'];
+                            existingUser.CustomerPhoneNo = userData['Phone'];
+                            existingUser.contactPhone = userData['Contact Phone'] ? userData['Contact Phone'].replace(/\D/g, '') : null;
+                            existingUser.category = userData['Category'] || '';
+                            existingUser.netTerms = userData['Terms'] ? parseInt(userData['Terms'].replace(/\D/g, '')) || null : null;
+                            existingUser.shippingAddresses = [shippingAddress];
+                            existingUser.billingAddresses = [billingAddress];
+                            existingUser.primaryBrand = userData['Primary Brand'] || '';
+
+                            // Process default shipping rate
+                            let defaultShippingRate = null;
+                            if (userData['Default Shipping Rate']) {
+                                if (userData['Default Shipping Rate'].toLowerCase() === 'free') {
+                                    defaultShippingRate = 0;
+                                } else {
+                                    const rateMatch = userData['Default Shipping Rate'].match(/(\d+\.?\d*)/);
+                                    defaultShippingRate = rateMatch ? parseFloat(rateMatch[1]) : null;
+                                }
+                            }
+                            existingUser.defaultShippingRate = defaultShippingRate;
+
+                            existingUser.orderApproval = userData['Order Approval'] || 'N/A';
+                            existingUser.comments = userData['Comments'] || 'No comments';
+                            existingUser.inactive = userData['Inactive'] === 'Yes' || userData['Inactive'] === 'true' || userData['Inactive'] === '1';
+                            existingUser.markupDiscount = markupDiscountValue; // Store as string to preserve +/-
+
+                            await existingUser.save({ validateBeforeSave: false });
+                            console.log(`✓ User with ID ${userData['ID']} updated. Markup/Discount: ${markupDiscountValue}`);
+                            continue;
+                        }
+
+                        console.log(`Processing user: ${userData.ID}`);
+
+                        // Process default shipping rate for new user
+                        let defaultShippingRate = null;
+                        if (userData['Default Shipping Rate']) {
+                            if (userData['Default Shipping Rate'].toLowerCase() === 'free') {
+                                defaultShippingRate = 0;
+                            } else {
+                                const rateMatch = userData['Default Shipping Rate'].match(/(\d+\.?\d*)/);
+                                defaultShippingRate = rateMatch ? parseFloat(rateMatch[1]) : null;
+                            }
+                        }
+
+                        // Process net terms
+                        let netTermsValue = null;
+                        if (userData['Terms']) {
+                            netTermsValue = parseInt(userData['Terms'].replace(/\D/g, '')) || null;
+                        }
 
                         // Map CSV columns to schema fields correctly
                         const newUser = new User({
                             internalId: userData['Internal ID'] || '',
-                            customerId: userData['ID'], // This is 'ID' in CSV, not 'Customer ID'
-                            customerName: userData['Name'], // This is 'Name' in CSV, not 'Customer Name'
+                            customerId: userData['ID'],
+                            customerName: userData['Name'],
                             contactName: userData['Contact Name'] || '',
                             contactEmail: userData['Contact Email'] || '',
-                            customerEmail: userData['Email'], // This is 'Email' in CSV, not 'Customer Email'
-                            CustomerPhoneNo: userData['Phone'], // This is 'Phone' in CSV, not 'Customer Phone No'
-                            contactPhone: userData['Contact Phone'] ? parseInt(userData['Contact Phone'].replace(/\D/g, '')) || null : null,
+                            customerEmail: userData['Email'],
+                            CustomerPhoneNo: userData['Phone'],
+                            contactPhone: userData['Contact Phone'] ? userData['Contact Phone'].replace(/\D/g, '') : null,
                             category: userData['Category'] || '',
-                            netTerms: parseInt(userData['Terms'].replace(/\D/g, '') || null),
+                            netTerms: netTermsValue,
                             shippingAddresses: [shippingAddress],
                             billingAddresses: [billingAddress],
                             primaryBrand: userData['Primary Brand'] || '',
-                            defaultShippingRate: parseFloat(userData['Default Shipping Rate'].replace(/[^\d.]/g, '') || null),
+                            defaultShippingRate: defaultShippingRate,
                             orderApproval: userData['Order Approval'] || 'N/A',
                             comments: userData['Comments'] || 'No comments',
                             inactive: userData['Inactive'] === 'Yes' || userData['Inactive'] === 'true' || userData['Inactive'] === '1',
                             password: 'pass123',
                             masterPassword: 'master123',
                             refreshToken: "",
-                            role: "CUSTOMER"
+                            role: "CUSTOMER",
+                            markupDiscount: markupDiscountValue // Store as string to preserve +/-
                         });
 
                         await newUser.save();
-                        console.log(`Successfully created user: ${userData.Name}`);
+                        console.log(`✓ Successfully created user: ${userData.Name} with Markup/Discount: ${markupDiscountValue}`);
 
                     } catch (err) {
-                        console.error(`Error processing user ${users[i]?.ID}:`, err.message);
+                        console.error(`❌ Error processing user ${users[i]?.ID}:`, err.message);
                         // Continue with next user instead of stopping
                         continue;
                     }
@@ -415,6 +479,7 @@ const createSingleUser = async (req, res) => {
             billingAddresses,
             password,
             inactive,
+            markupDiscount
         } = req.body;
 
         // Validate required fields from schema
@@ -484,11 +549,62 @@ const createSingleUser = async (req, res) => {
             billingAddresses,  // Array of billing addresses
             password,
             inactive: inactive || false,
-            role: "CUSTOMER"
+            role: "CUSTOMER",
+            markupDiscount
         });
 
         if (!user) {
             return res.json(new ApiResponse(400, null, "Failed to create user"));
+        }
+
+        // If markupDiscount is provided, update any pricing group discounts that include this user
+        if (markupDiscount) {
+            try {
+                // Validate the markupDiscount format
+                const percentageValue = parseFloat(markupDiscount.toString().replace(/[+-]/g, ''));
+                if (!isNaN(percentageValue) && percentageValue > 0 && percentageValue <= 100) {
+
+                    // Find all pricing group discounts that include this customer
+                    const pricingGroupDiscounts = await PricingGroupsDiscount.find({
+                        'customers.user': user._id
+                    });
+
+                    if (pricingGroupDiscounts.length > 0) {
+                        // Update the percentage for this customer in all pricing group discounts
+                        const updatePromises = pricingGroupDiscounts.map(async (discount) => {
+                            // Update the specific customer's percentage in the array
+                            const updatedCustomers = discount.customers.map(customer => {
+                                if (customer.user.toString() === user._id.toString()) {
+                                    return {
+                                        ...customer.toObject(),
+                                        percentage: markupDiscount
+                                    };
+                                }
+                                return customer;
+                            });
+
+                            // Update the pricing group discount
+                            return PricingGroupsDiscount.findByIdAndUpdate(
+                                discount._id,
+                                {
+                                    customers: updatedCustomers
+                                },
+                                { new: true }
+                            );
+                        });
+
+                        await Promise.all(updatePromises);
+                        console.log(`Updated ${pricingGroupDiscounts.length} pricing group discounts for customer ${customerId} with percentage: ${markupDiscount}`);
+                    } else {
+                        console.log(`Customer ${customerId} is not part of any pricing group discounts`);
+                    }
+                } else {
+                    console.log(`Invalid markupDiscount value: ${markupDiscount}`);
+                }
+            } catch (updateError) {
+                console.error('Error updating pricing group discounts:', updateError);
+                // Don't throw error here, just log it and continue with user creation
+            }
         }
 
         // Generate tokens
@@ -534,11 +650,84 @@ const getUser = async (req, res) => {
 
 const updateUserDetails = async (req, res) => {
     try {
-        const user = await User.findByIdAndUpdate(req.params.id, req.body, { new: true });
-        if (!user) {
-            throw new ApiError(404, "User not found");
+        const { id } = req.params;
+        const updateData = req.body;
+
+        // Find the existing user first to check if markupDiscount is being updated
+        const existingUser = await User.findById(id);
+        if (!existingUser) {
+            return res.json(new ApiResponse(404, null, "User not found"));
         }
-        res.json(new ApiResponse(200, user, "User updated successfully"));
+
+        // Update the user
+        const updatedUser = await User.findByIdAndUpdate(
+            id,
+            updateData,
+            { new: true, runValidators: true }
+        );
+
+        if (!updatedUser) {
+            return res.json(new ApiResponse(400, null, "Failed to update user"));
+        }
+
+        // If markupDiscount is being updated, update pricing group discounts
+        if (updateData.markupDiscount !== undefined && updateData.markupDiscount !== existingUser.markupDiscount) {
+            try {
+                const newMarkupDiscount = updateData.markupDiscount;
+                
+                // Validate the new markupDiscount format
+                const percentageValue = parseFloat(newMarkupDiscount.toString().replace(/[+-]/g, ''));
+                if (!isNaN(percentageValue) && percentageValue > 0 && percentageValue <= 100) {
+                    
+                    // Find all pricing group discounts that include this customer
+                    const pricingGroupDiscounts = await PricingGroupsDiscount.find({
+                        'customers.user': id
+                    });
+
+                    if (pricingGroupDiscounts.length > 0) {
+                        // Update the percentage for this customer in all pricing group discounts
+                        const updatePromises = pricingGroupDiscounts.map(async (discount) => {
+                            // Update the specific customer's percentage in the array
+                            const updatedCustomers = discount.customers.map(customer => {
+                                if (customer.user.toString() === id) {
+                                    return {
+                                        ...customer.toObject(),
+                                        percentage: newMarkupDiscount
+                                    };
+                                }
+                                return customer;
+                            });
+
+                            // Update the pricing group discount
+                            return PricingGroupsDiscount.findByIdAndUpdate(
+                                discount._id,
+                                {
+                                    customers: updatedCustomers
+                                },
+                                { new: true }
+                            );
+                        });
+
+                        await Promise.all(updatePromises);
+                        console.log(`Updated ${pricingGroupDiscounts.length} pricing group discounts for customer ${updatedUser.customerId} with new percentage: ${newMarkupDiscount}`);
+                    } else {
+                        console.log(`Customer ${updatedUser.customerId} is not part of any pricing group discounts`);
+                    }
+                } else {
+                    console.log(`Invalid markupDiscount value: ${newMarkupDiscount}`);
+                }
+            } catch (updateError) {
+                console.error('Error updating pricing group discounts:', updateError);
+                // Don't throw error here, just log it and continue with user update
+            }
+        }
+
+        // Remove sensitive information before sending response
+        const userResponse = updatedUser.toObject();
+        delete userResponse.password;
+        delete userResponse.refreshToken;
+
+        return res.json(new ApiResponse(200, userResponse, "User updated successfully"));
     } catch (err) {
         throw new ApiError(500, err.message);
     }

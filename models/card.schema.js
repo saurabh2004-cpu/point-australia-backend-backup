@@ -9,7 +9,7 @@ const CardTokenSchema = new mongoose.Schema({
     },
     tokenCustomerId: {
         type: String,
-        required: true
+        // required: true
     },
     cardBrand: {
         type: String
@@ -30,10 +30,7 @@ const CardTokenSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
-    createdAt: {
-        type: Date,
-        default: Date.now
-    }
-});
+
+}, { timestamps: true });
 
 export default mongoose.models.CardToken || mongoose.model("CardToken", CardTokenSchema);

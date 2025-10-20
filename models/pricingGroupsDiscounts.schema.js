@@ -1,29 +1,31 @@
 import mongoose from "mongoose";
 
-const PricingGroupsDiscopuntsSchema = new mongoose.Schema(
+const PricingGroupsDiscountSchema = new mongoose.Schema(
     {
-       
-        customerId: {
-            type: String,
-            ref: "User",
-            required: true
-        },
+        customers: [
+            {
+                user: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: "User",
+                    required: true,
+                },
+                percentage: {
+                    type: String,
+                    required: true,
+                },
+            },
+        ],
         pricingGroup: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "PricingGroups",
-            // required: true
         },
-        percentage: {
-            type: Number,
-            required: true,
-            min: 0,
-            max: 100
-        }
     },
     { timestamps: true }
 );
 
-
-const PricingGroupsDiscount = mongoose.model("PricingGroupsDiscount", PricingGroupsDiscopuntsSchema);
+const PricingGroupsDiscount = mongoose.model(
+    "PricingGroupsDiscount",
+    PricingGroupsDiscountSchema
+);
 
 export default PricingGroupsDiscount;

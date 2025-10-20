@@ -17,6 +17,7 @@ import { s3 } from '../app.js';
 import { getProductImagesPaths, getSignedImageUrl } from "../utils/helper.js";
 import { getExtensionFromMime } from "../utils/helper.js";
 import Tax from "../models/tax.schema.js";
+import { compare } from "bcrypt";
 
 
 
@@ -39,7 +40,8 @@ const createProduct = async (req, res) => {
             eachBarcodes,
             packBarcodes,
             taxable,
-            
+            comparePrice
+
         } = req.body;
 
         console.log("Creating product:", req.body);
@@ -183,7 +185,8 @@ const createProduct = async (req, res) => {
             eachBarcodes: eachBarcodes?.trim() || '',
             packBarcodes: packBarcodes?.trim() || '',
             images: imageUrls,
-          
+            comparePrice: comparePrice || null,
+
         });
 
         // if (pricingGroupId !== null) {
@@ -415,8 +418,6 @@ const getProductById = async (req, res) => {
     }
 };
 
-
-
 // Get product by SKU
 const getProductBySku = async (req, res) => {
     try {
@@ -449,7 +450,6 @@ const updateProduct = async (req, res) => {
         const updateData = req.body;
 
         console.log("Updating product:", req.body);
-        console.log("Files received:", req.files);
 
         // Find product
         const product = await Product.findById(id);
@@ -848,6 +848,10 @@ const importProducts = async (req, res) => {
                 const pageTitle = columns[18];
                 const eachBarcodes = columns[19];
                 const packBarcodes = columns[20];
+                const comparePrice = columns[21];
+
+                console.log("compare price", comparePrice)
+
                 importStats.totalRows++;
 
                 // Skip empty rows
@@ -993,6 +997,7 @@ const importProducts = async (req, res) => {
                     existingProduct.packBarcodes = packBarcodes;
                     existingProduct.images = imagePaths;
                     existingProduct.sequence = sequence;
+                    existingProduct.comparePrice = comparePrice;
 
                     await existingProduct.save();
                     importStats.updated++;
@@ -1021,7 +1026,8 @@ const importProducts = async (req, res) => {
                         eachBarcodes: eachBarcodes,
                         packBarcodes: packBarcodes,
                         images: imagePaths,
-                        sequence: sequence
+                        sequence: sequence,
+                        comparePrice: comparePrice
                     });
 
                     importStats.created++;
@@ -1395,7 +1401,7 @@ const exportProductsCSV = async (req, res) => {
         // Create CSV header rows (exactly matching the import format)
         const headerRow1 = ',SKU,Product Name,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,Product Description,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
-        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable';
+        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
 
         // Prepare CSV content
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -1424,7 +1430,8 @@ const exportProductsCSV = async (req, res) => {
                 product.pageTitle || '',
                 product.eachBarcodes || '',
                 product.packBarcodes || '',
-                product.taxable ? 'Taxable' : 'Non Taxable'
+                product.taxable ? 'Taxable' : 'Non Taxable',
+                product.comparePrice
             ];
 
             // Convert all fields to strings and escape fields that contain commas by wrapping in quotes
@@ -1801,7 +1808,8 @@ const getProductsByFilters = async (req, res) => {
                 taxPercentages: product.taxPercentages,
                 sequence: product.sequence,
                 createdAt: product.createdAt,
-                updatedAt: product.updatedAt
+                updatedAt: product.updatedAt,
+                comparePrice: product.comparePrice
             })),
             pagination: {
                 currentPage: pageNum,
@@ -1979,6 +1987,8 @@ const searchProducts = async (req, res) => {
                     images: 1,
                     taxable: 1,
                     taxPercentages: 1,
+                    comparePrice: 1,
+                    pricingGroup: 1,
                     brand: {
                         _id: '$brand._id',
                         name: '$brand.name',

@@ -4,7 +4,7 @@ import ApiResponse from "../utils/apiResponse.js";
 import Product from "../models/products.schema.js";
 
 const addToCart = async (req, res) => {
-    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType, amount } = req.body;
+    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType, amount, discountType, discountPercentages } = req.body;
 
     console.log("req.body", req.body);
 
@@ -23,7 +23,9 @@ const addToCart = async (req, res) => {
                         unitsQuantity,
                         totalQuantity,
                         packType,
-                        amount
+                        amount,
+                        discountType,
+                        discountPercentages
                     }
                 ]
             });
@@ -46,6 +48,8 @@ const addToCart = async (req, res) => {
                 cartItem.totalQuantity = totalQuantity;
                 cartItem.packType = packType;
                 cartItem.amount = amount;
+                cartItem.discountType = discountType;
+                cartItem.discountPercentages = discountPercentages;
 
                 await cart.save();
 
@@ -62,7 +66,9 @@ const addToCart = async (req, res) => {
                     unitsQuantity,
                     totalQuantity,
                     packType,
-                    amount
+                    amount,
+                    discountType,
+                    discountPercentages
                 });
 
                 await cart.save();
@@ -269,7 +275,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
 
         // Calculate total amount for ALL cart items (not just paginated ones)
         const totalAmount = cart.cartItems.reduce((sum, item) => {
-            const itemTotal = item.packQuentity * item.unitsQuantity * item.product.eachPrice;
+            const itemTotal = item.packQuentity * item.unitsQuantity * item.amount;
             return sum + itemTotal;
         }, 0);
 
