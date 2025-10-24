@@ -15,7 +15,8 @@ import {
     getSalesOrderByDocumentNumber,
     getSalesOrderByDateFrame,
     exportSalesOrdersByDateFrame,
-    createBulkSalesOrder
+    createBulkSalesOrder,
+    getSalesOrdersByDocumentNumber
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -51,6 +52,8 @@ router.route('/get-latest-document-number').get(getLatestDocumentNumber);
 router.route('/get-recent-purchases-by-customer').get(verifyJwt, getRecentPurchasesByCustomer);
 
 router.route('/get-sales-order-by-document-number/:documentNumber').get(getSalesOrderByDocumentNumber);
+
+router.route('/get-sales-orders-by-document-number/:documentNumber').get(getSalesOrdersByDocumentNumber);
 
 router.route('/get-sales-order-by-date-frame').get(getSalesOrderByDateFrame);
 

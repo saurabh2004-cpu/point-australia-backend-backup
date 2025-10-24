@@ -70,7 +70,7 @@ const getCategoryByBrandId = async (req, res) => {
         console.log("category", category)
 
         if (!category) {
-            return res.json(new ApiResponse(404, null, "Category not found"));
+            return res.json(new ApiResponse(204, [], "Category not found"));
         }
 
         return res.json(new ApiResponse(200, category, "Category fetched successfully"));

@@ -1034,6 +1034,20 @@ const getSalesOrderByDocumentNumber = async (req, res) => {
     }
 };
 
+const getSalesOrdersByDocumentNumber = async (req, res) => {
+    try {
+        const salesOrder = await SalesOrder.find({ documentNumber: req.params.documentNumber }).lean();
+
+        if (!salesOrder) {
+            return res.json(new ApiResponse(404, null, "Sales order not found"));
+        }
+
+        res.json(new ApiResponse(200, salesOrder, "Sales order retrieved successfully"));
+    } catch (error) {
+        throw new ApiError(500, 'Failed to retrieve sales order by document number');
+    }
+};
+
 const getSalesOrderByDateFrame = async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
@@ -1181,6 +1195,7 @@ export {
     getLatestDocumentNumber,
     getRecentPurchasesByCustomer,
     getSalesOrderByDocumentNumber,
+    getSalesOrdersByDocumentNumber,
     getSalesOrderByDateFrame,
     exportSalesOrdersByDateFrame,
     createBulkSalesOrder

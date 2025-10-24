@@ -73,7 +73,7 @@ const getSubCategoriesByCategoryId = async (req, res) => {
         const subCategories = await SubCategory.find({ category: req.params.id });
 
         if (!subCategories || subCategories.length === 0) {
-            return res.json(new ApiResponse(404, null, "SubCategories not found"));
+            return res.json(new ApiResponse(204, [], "SubCategories not found"));
         }
 
         return res.json(new ApiResponse(200, subCategories, "SubCategories fetched successfully"));
