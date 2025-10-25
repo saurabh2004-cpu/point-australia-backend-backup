@@ -9,6 +9,10 @@ import {
     getPricingGroupsDiscopuntsBYCustomerId,
     getAllUniquePricingGroupsDiscounts,
     deleteCustomersAllPricingGroupsDiscount,
+    getCustomersByPricingGroup,
+    removeCustomerFromPricingGroupDiscount,
+    updateCustomersPercentage,
+    getPricingGroupDiscountByCustomerIdAndDiscountId
 } from "../controllers/pricingGroupsDiscounts.controller.js";
 
 import express from "express";
@@ -40,5 +44,24 @@ router.route('/import-pricing-groups-discounts').post(
 );
 
 router.route('/export-pricing-group-discounts').get(verifyAdmin, exportPricingGroupDiscounts);
+
+router.route('/get-customers-by-pricing-group-id/:id').get(verifyAdmin, getCustomersByPricingGroup);
+
+router.route('/remove-customer-from-pricingGroup-discount/:customerId/:pricingGroupDiscountId').delete(
+    verifyAdmin,
+    removeCustomerFromPricingGroupDiscount
+);
+
+router.route('/update-customers-percentage/:customerId/:pricingGroupDiscountId').put(
+    verifyAdmin,
+    updateCustomersPercentage
+);
+
+router.route('/get-pricing-group-discount-by-customerId-and-discountId/:customerId/:pricingGroupDiscountId').get(
+    verifyAdmin,
+    getPricingGroupDiscountByCustomerIdAndDiscountId
+);
+
+
 
 export default router
