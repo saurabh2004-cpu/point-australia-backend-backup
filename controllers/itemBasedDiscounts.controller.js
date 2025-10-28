@@ -84,7 +84,7 @@ const getAllItemBasedDiscounts = async (req, res) => {
                 }
             },
             // Sort by customerId
-            { $sort: { customerId: 1 } }
+            { $sort: { createdAt: -1 } }
         ]);
 
         if (!itemBasedDiscounts || itemBasedDiscounts.length === 0) {
@@ -161,7 +161,7 @@ const updateItemBasedDiscountDiscount = async (req, res) => {
 
         const discount = await ItemBasedDiscounts.findByIdAndUpdate(
             id,
-            { customerId, productSku,percentage },
+            { customerId, productSku, percentage },
             { new: true, runValidators: true }
         )
             .populate("customerId",);

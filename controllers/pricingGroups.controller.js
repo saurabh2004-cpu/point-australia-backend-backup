@@ -30,7 +30,7 @@ const createPricingGroup = async (req, res) => {
 
 const getPricingGroups = async (req, res) => {
     try {
-        const pricingGroups = await PricingGroups.find({});
+        const pricingGroups = await PricingGroups.find({}).sort({ createdAt: -1 });
 
         if (!pricingGroups || pricingGroups.length === 0) {
             return res.json(new ApiResponse(404, null, "PricingGroups not found"));

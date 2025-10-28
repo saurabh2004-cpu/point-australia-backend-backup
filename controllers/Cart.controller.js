@@ -352,7 +352,8 @@ const getAllUsersWithCartItems = async (req, res) => {
             .populate({
                 path: 'customer',
             })
-            .lean();
+            .lean()
+            .sort({ createdAt: -1 });
 
         // Extract users from carts and format the response
         const usersWithCartItems = cartsWithItems.map(cart => {

@@ -27,8 +27,8 @@ const createDeliveryVendor = async (req, res) => {
 // Get All Vendors
 const getAllDeliveryVendors = async (req, res) => {
     try {
-        const vendors = await DeliveryVendor.find();
-        if(!vendors) {
+        const vendors = await DeliveryVendor.find().sort({ createdAt: -1 });
+        if (!vendors) {
             return res.json(new ApiResponse(404, null, "Vendors not found"));
         }
         res.status(200).json(vendors);

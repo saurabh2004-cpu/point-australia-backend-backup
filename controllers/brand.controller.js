@@ -69,7 +69,7 @@ export const createBrand = async (req, res) => {
 // ✅ Get all brands (with categories populated)
 export const getBrands = async (req, res) => {
     try {
-        const brands = await Brand.find()
+        const brands = await Brand.find().sort({ createdAt: -1 });
 
         if (!brands || brands.length === 0) {
             return res.json(new ApiResponse(404, null, "Brands not found"));

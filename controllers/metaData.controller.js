@@ -6,7 +6,7 @@ import ApiError from "../utils/apiError.js";
 
 export const getAllMetaData = async (req, res) => {
     try {
-        const metaData = await MetaData.find().sort({ page: 1 });
+        const metaData = await MetaData.find().sort({ createdAt: -1 });
 
         if (!metaData) {
             return res.json(new ApiResponse(404, [], "Meta data not found"));

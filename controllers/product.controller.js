@@ -450,6 +450,7 @@ const updateProduct = async (req, res) => {
         const updateData = req.body;
 
         console.log("Updating product:", req.body);
+        console.log("Taxable value received:", updateData.taxable);
 
         // Find product
         const product = await Product.findById(id);
@@ -531,6 +532,36 @@ const updateProduct = async (req, res) => {
             updateData.typesOfPacks = packTypesObjects;
         }
 
+        // FIXED: Handle taxable field and tax percentages
+        if (updateData.taxable !== undefined) {
+            console.log("Processing taxable field:", updateData.taxable);
+
+            // Convert string "true"/"false" to boolean if needed
+            if (typeof updateData.taxable === 'string') {
+                updateData.taxable = updateData.taxable.toLowerCase() === 'true';
+            }
+
+            console.log("Processed taxable value:", updateData.taxable);
+
+            // If taxable is true, get the tax percentage from the Tax collection
+            if (updateData.taxable) {
+                const taxExists = await Tax.findOne({});
+                if (!taxExists) {
+                    throw new ApiError(400, "Tax configuration not found");
+                }
+                console.log("Found tax configuration:", taxExists);
+                updateData.taxPercentages = taxExists.percentage;
+                console.log("Setting tax percentage to:", taxExists.percentage);
+            } else {
+                // If taxable is false, set tax percentage to 0
+                updateData.taxPercentages = 0;
+                updateData.taxable = false;
+                console.log("Setting tax percentage to 0 (not taxable)");
+            }
+        } else {
+            console.log("Taxable field not provided in update data");
+        }
+
         // Handle image uploads
         if (req.files) {
             const sku = updateData.sku || product.sku;
@@ -560,18 +591,15 @@ const updateProduct = async (req, res) => {
             }
 
             // Handle replacement images
-            // req.files will contain fields like 'replaceImage_1', 'replaceImage_2', etc.
             const replacementKeys = Object.keys(req.files).filter(key => key.startsWith('replaceImage_'));
 
             for (const key of replacementKeys) {
-                // Extract the index from the key (e.g., 'replaceImage_1' -> 1)
                 const imageIndex = parseInt(key.split('_')[1]);
                 const file = req.files[key][0];
 
                 if (file && imageIndex >= 0 && imageIndex < imageUrls.length) {
                     const ext = getExtensionFromMime(file.mimetype);
 
-                    // Use the same index for the filename to replace the existing image
                     const replaceKey = `product-images/${sku.toUpperCase().trim()}_${imageIndex + 1}.${ext}`;
 
                     const command = new PutObjectCommand({
@@ -586,7 +614,6 @@ const updateProduct = async (req, res) => {
                     file.buffer = null;
                     const fileUrl = `${sku.toUpperCase().trim()}_${imageIndex + 1}.${ext}`;
 
-                    // Replace the image at the specific index
                     imageUrls[imageIndex] = fileUrl;
                 }
             }
@@ -595,7 +622,6 @@ const updateProduct = async (req, res) => {
             if (req.files.images && req.files.images.length > 0) {
                 const imageFiles = req.files.images;
 
-                // Start indexing from the next available number
                 let startIndex = imageUrls.length + 1;
 
                 for (let i = 0; i < imageFiles.length; i++) {
@@ -626,6 +652,11 @@ const updateProduct = async (req, res) => {
         if (updateData.ProductName) updateData.ProductName = updateData.ProductName.trim();
         if (updateData.eachPrice) updateData.eachPrice = parseFloat(updateData.eachPrice);
         if (updateData.stockLevel) updateData.stockLevel = parseInt(updateData.stockLevel);
+        if (updateData.comparePrice !== undefined) {
+            updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
+        }
+
+        console.log("Final update data:", updateData);
 
         const updatedProduct = await Product.findByIdAndUpdate(
             id,
@@ -640,6 +671,8 @@ const updateProduct = async (req, res) => {
             { path: 'typesOfPacks', select: 'name' },
             { path: 'badge', select: 'name text' }
         ]);
+
+        console.log("Product updated successfully. Taxable:", updatedProduct.taxable, "Tax Percentage:", updatedProduct.taxPercentages);
 
         res.status(200).json(
             new ApiResponse(200, updatedProduct, "Product updated successfully")
@@ -756,7 +789,6 @@ const parsePackTypes = async (typesOfPacksString) => {
 const importProducts = async (req, res) => {
     const file = req.file;
 
-
     if (!file) {
         throw new ApiError(400, "No file uploaded");
     }
@@ -775,13 +807,21 @@ const importProducts = async (req, res) => {
 
         // Read the CSV file manually to handle the specific format
         const fileContent = fs.readFileSync(file.path, 'utf8');
+        console.log("Raw file content:", fileContent); // DEBUG
+
         const lines = fileContent.split('\n').filter(line => line.trim() !== '');
+        console.log("All lines:", lines); // DEBUG
+        console.log("Total lines:", lines.length); // DEBUG
 
         // Skip the first two header rows
         const dataRows = lines.slice(2);
+        console.log("Data rows to process:", dataRows); // DEBUG
+        console.log("Number of data rows:", dataRows.length); // DEBUG
 
         for (const [index, row] of dataRows.entries()) {
             try {
+                console.log(`Processing row ${index + 3}: "${row}"`); // DEBUG
+
                 // Parse CSV row manually (since your CSV has quoted fields with commas)
                 const columns = [];
                 let currentColumn = '';
@@ -801,32 +841,16 @@ const importProducts = async (req, res) => {
                 }
                 columns.push(currentColumn.trim());
 
-                // Skip empty rows
-                if (columns.length < 5 || !columns[1] || columns[1] === 'Name') {
+                console.log("Parsed columns:", columns); // DEBUG
+                console.log("Number of columns:", columns.length); // DEBUG
+
+                // Skip empty rows or header rows
+                if (columns.length < 5 || !columns[2] || columns[2] === 'Name') {
+                    console.log(`Skipping row ${index + 3} - insufficient columns or header row`);
                     continue;
                 }
 
-                // const internalId = columns[0];
-                // const sku = columns[1];
-                // const productName = columns[2];
-                // const eachPrice = columns[3];
-                // const type = columns[4];
-                // const primaryUnitsType = columns[5];
-                // const sellingUOMUnit = columns[6];
-                // const stockLevel = columns[7];
-                // const typesOfPacks = columns[8];
-                // const excludedUnitsOnStore = columns[9];
-                // const pricingGroupName = columns[10];
-                // const displayInWebsite = columns[11];
-                // const inactive = columns[12];
-                // const commerceLevel1 = columns[13];
-                // const commerceLevel2 = columns[14];
-                // const commerceLevel3 = columns[15];
-                // const storeDescription = columns[16];
-                // const pageTitle = columns[17];
-                // const eachBarcodes = columns[18];
-                // const packBarcodes = columns[19];
-
+                // CORRECTED COLUMN MAPPING
                 const sequence = columns[0];
                 const internalId = columns[1];
                 const sku = columns[2];
@@ -844,13 +868,18 @@ const importProducts = async (req, res) => {
                 const commerceLevel1 = columns[14];
                 const commerceLevel2 = columns[15];
                 const commerceLevel3 = columns[16];
-                const storeDescription = columns[17];
-                const pageTitle = columns[18];
-                const eachBarcodes = columns[19];
-                const packBarcodes = columns[20];
-                const comparePrice = columns[21];
+                const commerceLevel4 = columns[17];
+                const storeDescription = columns[18];
+                const pageTitle = columns[19];
+                const eachBarcodes = columns[20];
+                const packBarcodes = columns[21];
+                const taxable = columns[22];
+                const comparePrice = columns[23];
 
-                console.log("compare price", comparePrice)
+                console.log("sequence", sequence);
+                console.log("sku", sku);
+                console.log("productName", productName);
+                console.log("comparePrice", comparePrice);
 
                 importStats.totalRows++;
 
@@ -868,6 +897,13 @@ const importProducts = async (req, res) => {
                 const cleanStockLevel = parseInt(stockLevel) || 0;
                 const cleanInactive = inactive?.toLowerCase() === "yes";
                 const cleanDisplayInWebsite = displayInWebsite?.toLowerCase() === "yes";
+                const cleanTaxable = taxable?.toLowerCase() === "taxable";
+
+                // Generate path from product name (as per schema)
+                const cleanPath = cleanProductName
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/(^-|-$)/g, '');
 
                 console.log(`Processing: ${cleanSku} - ${cleanProductName}`);
 
@@ -937,6 +973,22 @@ const importProducts = async (req, res) => {
                     }
                 }
 
+                // SubCategoryTwo (Commerce Category - Level 4)
+                let subCategoryTwoDoc = null;
+                if (commerceLevel4) {
+                    subCategoryTwoDoc = await SubCategoryTwo.findOne({
+                        name: { $regex: new RegExp(commerceLevel4.trim(), "i") }
+                    });
+
+                    if (!subCategoryTwoDoc) {
+                        subCategoryTwoDoc = await SubCategoryTwo.create({
+                            name: commerceLevel4.trim(),
+                            slug: commerceLevel4.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+                        });
+                        console.log(`Created new subcategory two: ${commerceLevel4}`);
+                    }
+                }
+
                 // Enhanced Types of packs parsing - Handle multiple pack types
                 let packsTypeDocs = [];
                 if (typesOfPacks) {
@@ -969,20 +1021,28 @@ const importProducts = async (req, res) => {
                 // --- UPSERT PRODUCT ---
                 const existingProduct = await Product.findOne({ sku: cleanSku });
 
-                //get the images paths from theaws s3
+                // Get the images paths from AWS S3
                 const imagePaths = await getProductImagesPaths(cleanSku);
-
                 console.log("imagePaths", imagePaths);
+
+                // Clean compare price - handle empty strings and convert to number
+                let cleanComparePrice = null;
+                if (comparePrice && comparePrice.trim() !== '') {
+                    cleanComparePrice = parseFloat(comparePrice.toString().replace(/[^\d.]/g, "")) || null;
+                }
+
+                // Calculate tax percentages based on taxable status
+                const taxPercentages = cleanTaxable ? 10 : 0;
 
                 if (existingProduct) {
                     // Update existing product
-                    existingProduct.internalId = internalId;
+                    existingProduct.internalId = internalId || '';
                     existingProduct.ProductName = cleanProductName;
                     existingProduct.eachPrice = cleanEachPrice;
                     existingProduct.type = type || "Inventory Item";
-                    existingProduct.primaryUnitsType = primaryUnitsType;
+                    existingProduct.primaryUnitsType = primaryUnitsType || '';
                     existingProduct.pricingGroup = pricingGroupDoc?._id;
-                    existingProduct.sellingUOMUnit = sellingUOMUnit;
+                    existingProduct.sellingUOMUnit = sellingUOMUnit || '';
                     existingProduct.stockLevel = cleanStockLevel;
                     existingProduct.typesOfPacks = packsTypeDocs.map(doc => doc._id);
                     existingProduct.excludedUnitsOnStore = excludedUnitsDocs;
@@ -991,13 +1051,17 @@ const importProducts = async (req, res) => {
                     existingProduct.commerceCategoriesOne = brandDoc?._id;
                     existingProduct.commerceCategoriesTwo = categoryDoc?._id;
                     existingProduct.commerceCategoriesThree = subCategoryDoc?._id;
-                    existingProduct.storeDescription = storeDescription;
-                    existingProduct.pageTitle = pageTitle;
-                    existingProduct.eachBarcodes = eachBarcodes;
-                    existingProduct.packBarcodes = packBarcodes;
+                    existingProduct.commerceCategoriesFour = subCategoryTwoDoc?._id;
+                    existingProduct.storeDescription = storeDescription || '';
+                    existingProduct.pageTitle = pageTitle || '';
+                    existingProduct.eachBarcodes = eachBarcodes || '';
+                    existingProduct.packBarcodes = packBarcodes || '';
                     existingProduct.images = imagePaths;
-                    existingProduct.sequence = sequence;
-                    existingProduct.comparePrice = comparePrice;
+                    existingProduct.path = cleanPath;
+                    existingProduct.taxable = cleanTaxable;
+                    existingProduct.taxPercentages = taxPercentages;
+                    existingProduct.sequence = sequence ? parseInt(sequence) : null;
+                    existingProduct.comparePrice = cleanComparePrice;
 
                     await existingProduct.save();
                     importStats.updated++;
@@ -1005,14 +1069,14 @@ const importProducts = async (req, res) => {
                 } else {
                     // Create new product
                     const newProduct = await Product.create({
-                        internalId: internalId,
+                        internalId: internalId || '',
                         sku: cleanSku,
                         ProductName: cleanProductName,
                         eachPrice: cleanEachPrice,
                         type: type || "Inventory Item",
-                        primaryUnitsType: primaryUnitsType,
+                        primaryUnitsType: primaryUnitsType || '',
                         pricingGroup: pricingGroupDoc?._id,
-                        sellingUOMUnit: sellingUOMUnit,
+                        sellingUOMUnit: sellingUOMUnit || '',
                         stockLevel: cleanStockLevel,
                         typesOfPacks: packsTypeDocs.map(doc => doc._id),
                         excludedUnitsOnStore: excludedUnitsDocs,
@@ -1021,13 +1085,17 @@ const importProducts = async (req, res) => {
                         commerceCategoriesOne: brandDoc?._id,
                         commerceCategoriesTwo: categoryDoc?._id,
                         commerceCategoriesThree: subCategoryDoc?._id,
-                        storeDescription: storeDescription,
-                        pageTitle: pageTitle,
-                        eachBarcodes: eachBarcodes,
-                        packBarcodes: packBarcodes,
+                        commerceCategoriesFour: subCategoryTwoDoc?._id,
+                        storeDescription: storeDescription || '',
+                        pageTitle: pageTitle || '',
+                        eachBarcodes: eachBarcodes || '',
+                        packBarcodes: packBarcodes || '',
                         images: imagePaths,
-                        sequence: sequence,
-                        comparePrice: comparePrice
+                        path: cleanPath,
+                        taxable: cleanTaxable,
+                        taxPercentages: taxPercentages,
+                        sequence: sequence ? parseInt(sequence) : null,
+                        comparePrice: cleanComparePrice
                     });
 
                     importStats.created++;
@@ -1399,9 +1467,11 @@ const exportProductsCSV = async (req, res) => {
             .sort({ sequence: 1 });
 
         // Create CSV header rows (exactly matching the import format)
-        const headerRow1 = ',SKU,Product Name,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,Product Description,,,';
+        const headerRow1 = ',,SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
-        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+
+
 
         // Prepare CSV content
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -1426,6 +1496,7 @@ const exportProductsCSV = async (req, res) => {
                 product.commerceCategoriesOne?.name || '',
                 product.commerceCategoriesTwo?.name || '',
                 product.commerceCategoriesThree?.name || '',
+                product.commerceCategoriesFour?.name || '',
                 product.storeDescription || '',
                 product.pageTitle || '',
                 product.eachBarcodes || '',
@@ -1455,6 +1526,126 @@ const exportProductsCSV = async (req, res) => {
 
     } catch (error) {
         console.error('Error exporting products:', error);
+        throw new ApiError(500, 'Failed to export products');
+    }
+};
+
+const exportProductsByCategories = async (req, res) => {
+    try {
+        const { brandId, categoryId, subCategoryId, subCategoryTwoId } = req.query;
+
+        // Build filter object based on provided categories
+        const filter = {};
+
+        if (brandId) {
+            filter.commerceCategoriesOne = brandId;
+        }
+
+        if (categoryId) {
+            filter.commerceCategoriesTwo = categoryId;
+        }
+
+        if (subCategoryId) {
+            filter.commerceCategoriesThree = subCategoryId;
+        }
+
+        if (subCategoryTwoId) {
+            filter.commerceCategoriesFour = subCategoryTwoId;
+        }
+
+        console.log("Export filter:", filter);
+
+        // Fetch products with populated references based on filter
+        const products = await Product.find(filter)
+            .populate('pricingGroup')
+            .populate('commerceCategoriesOne')
+            .populate('commerceCategoriesTwo')
+            .populate('commerceCategoriesThree')
+            .populate('commerceCategoriesFour')
+            .populate('typesOfPacks')
+            .populate('excludedUnitsOnStore')
+            .sort({ sequence: 1 });
+
+        console.log(`Found ${products.length} products for export`);
+
+        // Create CSV header rows (exactly matching the import format)
+        const headerRow1 = ',,SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,,,';
+        const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
+        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+
+        // Prepare CSV content
+        let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
+
+        // Add product rows
+        for (const product of products) {
+            const row = [
+                product.sequence || '',
+                product.internalId || '',
+                product.sku || '',
+                product.ProductName || '',
+                product.eachPrice ? product.eachPrice.toFixed(2) + ' ' : '0.00 ',
+                product.type || 'Inventory Item',
+                product.primaryUnitsType || '',
+                product.sellingUOMUnit || '',
+                product.stockLevel?.toString() || '0',
+                product.typesOfPacks?.map(pack => pack?.name).join(',') || '',
+                product.excludedUnitsOnStore?.map(unit => unit?.name).join(',') || '',
+                product.pricingGroup?.name || '',
+                product.displayInWebsite ? 'Yes' : 'No',
+                product.inactive ? 'Yes' : 'No',
+                product.commerceCategoriesOne?.name || '',
+                product.commerceCategoriesTwo?.name || '',
+                product.commerceCategoriesThree?.name || '',
+                product.commerceCategoriesFour?.name || '',
+                product.storeDescription || '',
+                product.pageTitle || '',
+                product.eachBarcodes || '',
+                product.packBarcodes || '',
+                product.taxable ? 'Taxable' : 'Non Taxable',
+                product.comparePrice || ''
+            ];
+
+            // Convert all fields to strings and escape fields that contain commas by wrapping in quotes
+            const escapedRow = row.map(field => {
+                const fieldString = String(field || '');
+                if (fieldString.includes(',') || fieldString.includes('"') || fieldString.includes('\n')) {
+                    return `"${fieldString.replace(/"/g, '""')}"`;
+                }
+                return fieldString;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
+
+        // Generate filename based on selected categories
+        let filename = 'products_export';
+        if (brandId) {
+            const brand = await Brand.findById(brandId);
+            filename += `_${brand?.name || 'brand'}`;
+        }
+        if (categoryId) {
+            const category = await Category.findById(categoryId);
+            filename += `_${category?.name || 'category'}`;
+        }
+        if (subCategoryId) {
+            const subCategory = await SubCategory.findById(subCategoryId);
+            filename += `_${subCategory?.name || 'subcategory'}`;
+        }
+        if (subCategoryTwoId) {
+            const subCategoryTwo = await SubCategoryTwo.findById(subCategoryTwoId);
+            filename += `_${subCategoryTwo?.name || 'subcategorytwo'}`;
+        }
+        filename += '.csv';
+
+        // Set response headers for file download
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+
+        // Send the CSV content
+        res.send(csvContent);
+
+    } catch (error) {
+        console.error('Error exporting products by categories:', error);
         throw new ApiError(500, 'Failed to export products');
     }
 };
@@ -2178,6 +2369,75 @@ const getSearchSuggestions = async (req, res) => {
     }
 };
 
+const checkBulkStock = async (req, res) => {
+    const { ids } = req.body;
+
+    try {
+        // Validate input
+        if (!ids || !Array.isArray(ids) || ids.length === 0) {
+            return res.json(new ApiResponse(400, null, "Product IDs array is required"));
+        }
+
+        // Fetch all products in one query
+        const products = await Product.find({ _id: { $in: ids } });
+
+        if (!products || products.length === 0) {
+            return res.json(new ApiResponse(404, null, "No products found"));
+        }
+
+        // Separate products into in-stock and out-of-stock
+        const inStock = [];
+        const outOfStock = [];
+
+        products.forEach(product => {
+            if (!product.stockLevel || product.stockLevel <= 0) {
+                outOfStock.push({
+                    _id: product._id,
+                    sku: product.sku,
+                    ProductName: product.ProductName,
+                    stockLevel: product.stockLevel || 0
+                });
+            } else {
+                inStock.push({
+                    _id: product._id,
+                    sku: product.sku,
+                    ProductName: product.ProductName,
+                    stockLevel: product.stockLevel
+                });
+            }
+        });
+
+        // Check if any requested IDs weren't found
+        const foundIds = products.map(p => p._id.toString());
+        const notFound = ids.filter(id => !foundIds.includes(id.toString()));
+
+        const responseData = {
+            inStock,
+            outOfStock,
+            notFound: notFound.length > 0 ? notFound : [],
+            summary: {
+                total: ids.length,
+                inStockCount: inStock.length,
+                outOfStockCount: outOfStock.length,
+                notFoundCount: notFound.length
+            }
+        };
+
+        res.json(new ApiResponse(
+            200,
+            responseData,
+            outOfStock.length > 0
+                ? `${outOfStock.length} product(s) out of stock`
+                : "All products in stock"
+        ));
+
+    } catch (error) {
+        console.error("Error checking bulk product stock status:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
 export {
     createProduct,
     getAllProducts,
@@ -2192,6 +2452,8 @@ export {
     getAllProductsDashboard,
     getProductsByFilters,
     getSearchSuggestions,
-    searchProducts
+    searchProducts,
+    checkBulkStock,
+    exportProductsByCategories
 
 };

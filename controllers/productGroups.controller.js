@@ -228,7 +228,8 @@ const getAllProductGroups = async (req, res, next) => {
             .populate('commerceCategoriesOne')
             .populate('commerceCategoriesTwo')
             .populate('commerceCategoriesThree')
-            .populate('commerceCategoriesFour');
+            .populate('commerceCategoriesFour')
+            .sort({ createdAt: -1 });
 
         if (!productGroups || productGroups.length === 0) {
             throw new ApiError(404, "ProductGroups not found");

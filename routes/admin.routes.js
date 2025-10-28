@@ -24,7 +24,13 @@ import {
     removeShippingAddress,
     removeBillingAddress,
     updateShippingAddress,
-    updateBillingAddress
+    updateBillingAddress,
+    approveCustomer,
+    getAllAdmins,
+    getAdminById,
+    UpdateAdmin,
+    deleteAdmin,
+    exportUnapprovedCustomersToCSV
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -91,6 +97,19 @@ router.route('/remove-billing-address/:id/:addressId').delete(verifyJwt, removeB
 router.route('/update-shipping-address/:id/:addressId').put(verifyJwt, updateShippingAddress);
 
 router.route('/update-billing-address/:id/:addressId').put(verifyJwt, updateBillingAddress);
+
+router.route('/approve-customer/:id').put(verifyAdmin, approveCustomer);
+
+router.route('/get-all-admins').get(verifyAdmin, getAllAdmins);
+
+router.route('/delete-admin/:id').delete(verifyAdmin, deleteAdmin);
+
+router.route('/get-admin-by-id/:id').get(verifyAdmin, getAdminById);
+
+router.route('/update-admin/:id').put(verifyAdmin, UpdateAdmin);
+
+router.route('/export-unapproved-customers').get(verifyAdmin, exportUnapprovedCustomersToCSV);
+
 
 
 

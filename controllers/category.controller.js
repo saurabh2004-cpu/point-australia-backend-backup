@@ -34,9 +34,11 @@ const createCategory = async (req, res) => {
 }
 
 const getCategories = async (req, res) => {
-    
+
     try {
-        const categories = await Category.find().populate("brand", "name");
+        const categories = await Category.find()
+            .populate("brand", "name")
+            .sort({ createdAt: -1 });
 
         if (!categories || categories.length === 0) {
             return res.json(new ApiResponse(404, null, "Categories not found"));
@@ -63,7 +65,7 @@ const getCategoryById = async (req, res) => {
 }
 
 const getCategoryByBrandId = async (req, res) => {
-    console.log("brandId in get categries by brand",req.params.id)
+    console.log("brandId in get categries by brand", req.params.id)
     try {
         const category = await Category.find({ brand: req.params.id });
 

@@ -93,7 +93,6 @@ const userSignup = async (req, res) => {
             postcode,
             storeName,
             category, // business type
-            userApproval: false,
             orderApproval: "pending",
             customerId: newCustomerId,
             defaultShippingRate: 0,
@@ -108,24 +107,24 @@ const userSignup = async (req, res) => {
 
         console.log("new user", user);
 
-        const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
+        // const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
-        user.refreshToken = refreshToken;
-        await user.save({ validateBeforeSave: false });
+        // user.refreshToken = refreshToken;
+        // await user.save({ validateBeforeSave: false });
 
-        if (!accessToken || !refreshToken) {
-            return res.json(new ApiResponse(400, null, "Error generating tokens"));
-        }
+        // if (!accessToken || !refreshToken) {
+        //     return res.json(new ApiResponse(400, null, "Error generating tokens"));
+        // }
 
-        const cookieOptions = {
-            httpOnly: true,
-            sameSite: "lax", // works on HTTP
-            path: "/",
-        };
+        // const cookieOptions = {
+        //     httpOnly: true,
+        //     sameSite: "lax", // works on HTTP
+        //     path: "/",
+        // };
 
         return res
-            .cookie("accessToken", accessToken, cookieOptions)
-            .cookie("refreshToken", refreshToken, cookieOptions)
+            // .cookie("accessToken", accessToken, cookieOptions)
+            // .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User registered successfully"))
 
     } catch (err) {

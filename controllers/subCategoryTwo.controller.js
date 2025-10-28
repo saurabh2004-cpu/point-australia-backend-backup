@@ -36,7 +36,9 @@ const createSubCategoryTwo = async (req, res) => {
 
 const getSubCategoriesTwo = async (req, res) => {
     try {
-        const subCategoriesTwo = await SubCategoryTwo.find().populate("subCategory", "name");
+        const subCategoriesTwo = await SubCategoryTwo.find()
+            .populate("subCategory", "name")
+            .sort({ createdAt: -1 });
 
         if (!subCategoriesTwo || subCategoriesTwo.length === 0) {
             return res.json(new ApiResponse(404, null, "SubCategories not found"));

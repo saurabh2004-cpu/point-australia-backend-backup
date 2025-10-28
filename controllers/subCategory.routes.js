@@ -42,7 +42,8 @@ const getSubCategories = async (req, res) => {
                     path: "brand",
                     // 👈 populate brand inside category
                 },
-            });;
+            })
+            .sort({ createdAt: -1 });
 
         if (!subCategories || subCategories.length === 0) {
             return res.json(new ApiResponse(404, null, "SubCategories not found"));

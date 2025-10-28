@@ -25,67 +25,154 @@ const createPricingGroupsDiscount = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Pricing group ID is required"));
         }
 
-        // Validate percentage format
+        // Validate percentage format (allow + and - signs)
         const percentageValue = parseFloat(percentage.toString().replace(/[+-]/g, ''));
         if (isNaN(percentageValue) || percentageValue <= 0 || percentageValue > 100) {
             return res.json(new ApiResponse(400, null, "Invalid percentage value. Must be between 0 and 100"));
         }
 
-        // Remove customers that already exist in any pricing group
-        const existingCustomers = await PricingGroupsDiscount.find({
+        // Validate that pricing group exists
+        const pricingGroupExists = await PricingGroups.findById(pricingGroupId);
+        if (!pricingGroupExists) {
+            return res.json(new ApiResponse(400, null, "Pricing group not found"));
+        }
+
+        // Validate that all customers exist
+        const existingUsers = await User.find({ _id: { $in: customers } });
+        if (existingUsers.length !== customers.length) {
+            return res.json(new ApiResponse(400, null, "One or more customers not found"));
+        }
+
+        // Check if customers already exist in ANY pricing group for this specific pricing group
+        const existingDiscounts = await PricingGroupsDiscount.find({
+            'pricingGroup': pricingGroupId,
             'customers.user': { $in: customers }
-        }).distinct('customers.user');
+        });
+
+        const existingCustomerIds = new Set();
+        existingDiscounts.forEach(discount => {
+            discount.customers.forEach(customer => {
+                if (customers.includes(customer.user.toString())) {
+                    existingCustomerIds.add(customer.user.toString());
+                }
+            });
+        });
 
         const newCustomers = customers.filter(customerId =>
-            !existingCustomers.includes(customerId)
+            !existingCustomerIds.has(customerId.toString())
         );
 
         console.log('New customers to add:', newCustomers);
-        console.log('Existing customers (will not be added):', existingCustomers);
+        console.log('Existing customers in this pricing group (will not be added):', Array.from(existingCustomerIds));
 
-        // Only create new pricing group discount if there are new customers
-        let createdDiscount = null;
+        // Only create/update pricing group discount if there are new customers
+        let createdOrUpdatedDiscount = null;
+
         if (newCustomers.length > 0) {
             const transformedCustomers = newCustomers.map(customerId => ({
                 user: customerId,
                 percentage: percentage
             }));
 
-            createdDiscount = await PricingGroupsDiscount.create({
-                customers: transformedCustomers,
+            // Check if pricing group discount already exists for this pricing group
+            const existingPricingGroupDiscount = await PricingGroupsDiscount.findOne({
                 pricingGroup: pricingGroupId
             });
 
-            if (!createdDiscount) {
-                throw new ApiError(500, "Error while creating PricingGroupsDiscount");
+            if (existingPricingGroupDiscount) {
+                // Add new customers to existing pricing group discount
+                const updatedCustomers = [
+                    ...existingPricingGroupDiscount.customers,
+                    ...transformedCustomers
+                ];
+
+                createdOrUpdatedDiscount = await PricingGroupsDiscount.findByIdAndUpdate(
+                    existingPricingGroupDiscount._id,
+                    {
+                        customers: updatedCustomers
+                    },
+                    { new: true }
+                ).populate('customers.user', 'customerId customerName contactName');
+            } else {
+                // Create new pricing group discount
+                createdOrUpdatedDiscount = await PricingGroupsDiscount.create({
+                    customers: transformedCustomers,
+                    pricingGroup: pricingGroupId
+                }).then(doc =>
+                    doc.populate('customers.user', 'customerId customerName contactName')
+                );
+            }
+
+            if (!createdOrUpdatedDiscount) {
+                throw new ApiError(500, "Error while creating/updating PricingGroupsDiscount");
             }
         }
 
-        // Update ALL customers (both new and existing) in User collection
-        const updatedUsers = await User.updateMany(
-            {
-                _id: { $in: customers }
-            },
-            {
-                $set: { markupDiscount: percentage },
-            }
-        );
+        // Update ALL customers in User collection with the new markupDiscount
+        const updateUserPromises = customers.map(async (customerId) => {
+            try {
+                const user = await User.findById(customerId);
+                if (!user) return null;
 
-        console.log(`Updated ${updatedUsers.modifiedCount} customers with markupDiscount: ${percentage}`);
+                // Check if this pricing group already exists in user's markupDiscount
+                const existingMarkupIndex = user.markupDiscount.findIndex(
+                    item => item.pricingGroup && item.pricingGroup.toString() === pricingGroupId
+                );
+
+                let updatedMarkupDiscount;
+
+                if (existingMarkupIndex > -1) {
+                    // Update existing entry
+                    updatedMarkupDiscount = [...user.markupDiscount];
+                    updatedMarkupDiscount[existingMarkupIndex] = {
+                        pricingGroup: pricingGroupId,
+                        percentage: percentage
+                    };
+                } else {
+                    // Add new entry
+                    updatedMarkupDiscount = [
+                        ...user.markupDiscount,
+                        {
+                            pricingGroup: pricingGroupId,
+                            percentage: percentage
+                        }
+                    ];
+                }
+
+                // Update the user
+                const updatedUser = await User.findByIdAndUpdate(
+                    customerId,
+                    {
+                        $set: { markupDiscount: updatedMarkupDiscount }
+                    },
+                    { new: true }
+                );
+
+                return updatedUser ? 1 : 0;
+            } catch (error) {
+                console.error(`Error updating user ${customerId}:`, error);
+                return 0;
+            }
+        });
+
+        const updateResults = await Promise.all(updateUserPromises);
+        const customersUpdatedInUserCollection = updateResults.filter(result => result === 1).length;
+
+        console.log(`Updated ${customersUpdatedInUserCollection} customers with markupDiscount for pricing group ${pricingGroupId}`);
 
         const responseData = {
-            createdDiscount: createdDiscount,
+            createdOrUpdatedDiscount: createdOrUpdatedDiscount,
             summary: {
                 totalCustomersRequested: customers.length,
                 newCustomersAdded: newCustomers.length,
-                existingCustomersSkipped: existingCustomers.length,
-                customersUpdatedInUserCollection: updatedUsers.modifiedCount
+                existingCustomersSkipped: existingCustomerIds.size,
+                customersUpdatedInUserCollection: customersUpdatedInUserCollection
             }
         };
 
         let message = "Pricing Groups Discount processed successfully";
-        if (existingCustomers.length > 0) {
-            message += ` ${existingCustomers.length} customer(s) were already in pricing groups and were not added to the new group.`;
+        if (existingCustomerIds.size > 0) {
+            message += ` ${existingCustomerIds.size} customer(s) were already in this pricing group and were not added again.`;
         }
 
         return res.json(new ApiResponse(200, responseData, message));
@@ -96,6 +183,7 @@ const createPricingGroupsDiscount = async (req, res) => {
 };
 
 const getAllUniquePricingGroupsDiscounts = async (req, res) => {
+
     try {
         const pricingGroupsDiscounts = await PricingGroupsDiscount.find()
             .populate('pricingGroup')
@@ -111,6 +199,8 @@ const getAllUniquePricingGroupsDiscounts = async (req, res) => {
 };
 
 const allPricingGroupsDiscounts = async (req, res) => {
+    // await PricingGroupsDiscount.deleteMany({});
+    // return res.json(new ApiResponse(200, null, "Pricing Groups Discounts deleted successfully"));
     try {
         // Use aggregation to get unique pricing groups discounts
         const pricingGroupsDiscounts = await PricingGroupsDiscount.aggregate([
@@ -181,7 +271,7 @@ const allPricingGroupsDiscounts = async (req, res) => {
             },
             {
                 $sort: {
-                    "pricingGroup.name": 1 // Sort by pricing group name
+                    createdAt: -1 // Sort by pricing group name
                 }
             }
         ]);
@@ -269,7 +359,7 @@ const updatePricingGroupsDiscount = async (req, res) => {
                 return res.json(new ApiResponse(400, null, "Each customer must have user ID and percentage"));
             }
 
-            // Validate percentage format
+            // Validate percentage format (allow + and - signs)
             const percentageValue = parseFloat(customer.percentage.toString().replace(/[+-]/g, ''));
             if (isNaN(percentageValue) || percentageValue <= 0 || percentageValue > 100) {
                 return res.json(new ApiResponse(400, null, `Invalid percentage for customer: ${customer.percentage}`));
@@ -284,7 +374,7 @@ const updatePricingGroupsDiscount = async (req, res) => {
 
         // Transform customers array to ensure proper structure
         const transformedCustomers = customers.map(customer => ({
-            user: customer.user, // This should be the customer user ID string
+            user: customer.user,
             percentage: customer.percentage
         }));
 
@@ -308,14 +398,47 @@ const updatePricingGroupsDiscount = async (req, res) => {
         // Update markupDiscount for each user in the User collection
         const updateUserPromises = transformedCustomers.map(async (customer) => {
             try {
+                const user = await User.findById(customer.user);
+                if (!user) {
+                    console.log(`User ${customer.user} not found`);
+                    return null;
+                }
+
+                // Check if this pricing group already exists in user's markupDiscount
+                const existingMarkupIndex = user.markupDiscount.findIndex(
+                    item => item.pricingGroup && item.pricingGroup.toString() === pricingGroupId
+                );
+
+                let updatedMarkupDiscount;
+
+                if (existingMarkupIndex > -1) {
+                    // Update existing entry
+                    updatedMarkupDiscount = [...user.markupDiscount];
+                    updatedMarkupDiscount[existingMarkupIndex] = {
+                        pricingGroup: pricingGroupId,
+                        percentage: customer.percentage
+                    };
+                } else {
+                    // Add new entry
+                    updatedMarkupDiscount = [
+                        ...user.markupDiscount,
+                        {
+                            pricingGroup: pricingGroupId,
+                            percentage: customer.percentage
+                        }
+                    ];
+                }
+
+                // Update the user
                 const updatedUser = await User.findByIdAndUpdate(
                     customer.user,
                     {
-                        $set: { markupDiscount: customer.percentage }
+                        $set: { markupDiscount: updatedMarkupDiscount }
                     },
                     { new: true }
                 );
-                console.log(`Updated user ${customer.user} with markupDiscount: ${customer.percentage}`);
+
+                console.log(`Updated user ${customer.user} with markupDiscount for pricing group ${pricingGroupId}: ${customer.percentage}`);
                 return updatedUser;
             } catch (error) {
                 console.error(`Error updating user ${customer.user}:`, error);
@@ -325,6 +448,43 @@ const updatePricingGroupsDiscount = async (req, res) => {
 
         // Wait for all user updates to complete
         await Promise.all(updateUserPromises);
+
+        // Also handle customers that were removed from the pricing group
+        const previousCustomerIds = currentDiscount.customers.map(c => c.user.toString());
+        const currentCustomerIds = transformedCustomers.map(c => c.user.toString());
+        const removedCustomerIds = previousCustomerIds.filter(id => !currentCustomerIds.includes(id));
+
+        if (removedCustomerIds.length > 0) {
+            console.log("Removing pricing group from users:", removedCustomerIds);
+
+            const removeUserPromises = removedCustomerIds.map(async (customerId) => {
+                try {
+                    const user = await User.findById(customerId);
+                    if (!user) return null;
+
+                    // Remove this pricing group from user's markupDiscount
+                    const updatedMarkupDiscount = user.markupDiscount.filter(
+                        item => !item.pricingGroup || item.pricingGroup.toString() !== pricingGroupId
+                    );
+
+                    const updatedUser = await User.findByIdAndUpdate(
+                        customerId,
+                        {
+                            $set: { markupDiscount: updatedMarkupDiscount }
+                        },
+                        { new: true }
+                    );
+
+                    console.log(`Removed pricing group ${pricingGroupId} from user ${customerId}`);
+                    return updatedUser;
+                } catch (error) {
+                    console.error(`Error removing pricing group from user ${customerId}:`, error);
+                    throw error;
+                }
+            });
+
+            await Promise.all(removeUserPromises);
+        }
 
         console.log("Successfully updated pricing group discount and user markupDiscount fields");
         return res.json(new ApiResponse(200, updatedDiscount, "Pricing group discount updated successfully"));
@@ -336,7 +496,6 @@ const updatePricingGroupsDiscount = async (req, res) => {
 
 const updateCustomersPercentage = async (req, res) => {
     const { customerId, pricingGroupDiscountId } = req.params;
-
     const { percentage } = req.body;
 
     // Validate percentage format
@@ -346,6 +505,15 @@ const updateCustomersPercentage = async (req, res) => {
     }
 
     try {
+        // First, get the pricing group discount to know which pricing group we're updating
+        const pricingGroupDiscount = await PricingGroupsDiscount.findById(pricingGroupDiscountId);
+        if (!pricingGroupDiscount) {
+            return res.json(new ApiResponse(404, null, "Pricing group discount not found"));
+        }
+
+        const pricingGroupId = pricingGroupDiscount.pricingGroup;
+
+        // Update the pricing group discount
         const updatedDiscount = await PricingGroupsDiscount.findOneAndUpdate(
             {
                 _id: pricingGroupDiscountId,
@@ -357,39 +525,105 @@ const updateCustomersPercentage = async (req, res) => {
             {
                 new: true
             }
-        )
+        ).populate('customers.user', 'customerId customerName customerEmail')
+            .populate('pricingGroup', 'name');
 
-        const user = await User.findById(customerId)
+        if (!updatedDiscount) {
+            return res.json(new ApiResponse(404, null, "Pricing group discount not found or customer not in discount"));
+        }
+
+        // Update the user's markupDiscount
+        const user = await User.findById(customerId);
         if (!user) {
             return res.json(new ApiResponse(404, null, "User not found"));
         }
 
-        await User.findOneAndUpdate(
-            { _id: customerId },
-            { $set: { markupDiscount: percentage } },
+        // Check if this pricing group already exists in user's markupDiscount
+        const existingMarkupIndex = user.markupDiscount.findIndex(
+            item => item.pricingGroup && item.pricingGroup.toString() === pricingGroupId.toString()
+        );
+
+        let updatedMarkupDiscount;
+
+        if (existingMarkupIndex > -1) {
+            // Update existing entry
+            updatedMarkupDiscount = [...user.markupDiscount];
+            updatedMarkupDiscount[existingMarkupIndex] = {
+                pricingGroup: pricingGroupId,
+                percentage: percentage
+            };
+        } else {
+            // Add new entry
+            updatedMarkupDiscount = [
+                ...user.markupDiscount,
+                {
+                    pricingGroup: pricingGroupId,
+                    percentage: percentage
+                }
+            ];
+        }
+
+        // Update the user
+        await User.findByIdAndUpdate(
+            customerId,
+            {
+                $set: { markupDiscount: updatedMarkupDiscount }
+            },
             { new: true }
         );
 
-        if (!updatedDiscount) {
-            return res.json(new ApiResponse(404, null, "Pricing group discount not found"));
-        }
+        console.log(`Updated user ${customerId} with markupDiscount for pricing group ${pricingGroupId}: ${percentage}`);
 
         return res.json(new ApiResponse(200, updatedDiscount, "Pricing group discount updated successfully"));
     } catch (error) {
+        console.error('Update customer percentage error:', error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 }
 
-const deletePricingGroupsDiscount = async (req, res) => {
 
+const deletePricingGroupsDiscount = async (req, res) => {
     console.log("delete pricing groups discount", req.params.id);
     try {
-        const pricingGroupsDiscounts = await PricingGroupsDiscount.findByIdAndDelete(req.params.id);
-        if (!pricingGroupsDiscounts) {
+        // First, get the pricing group discount to know which customers to update
+        const pricingGroupsDiscount = await PricingGroupsDiscount.findById(req.params.id);
+
+        if (!pricingGroupsDiscount) {
             return res.json(new ApiResponse(404, null, "PricingGroupsDiscount not found"));
         }
-        return res.json(new ApiResponse(200, pricingGroupsDiscounts, "PricingGroupsDiscount deleted successfully"));
+
+        // Get all customer IDs from this pricing group discount
+        const customerIds = pricingGroupsDiscount.customers.map(customer => customer.user.toString());
+        const pricingGroupId = pricingGroupsDiscount.pricingGroup.toString();
+
+        console.log(`Removing pricing group ${pricingGroupId} from ${customerIds.length} customers`);
+
+        // Remove this pricing group from all customers' markupDiscount arrays
+        if (customerIds.length > 0) {
+            const updateResult = await User.updateMany(
+                { _id: { $in: customerIds } },
+                {
+                    $pull: {
+                        markupDiscount: {
+                            pricingGroup: pricingGroupId
+                        }
+                    }
+                }
+            );
+
+            console.log(`Updated ${updateResult.modifiedCount} users by removing pricing group ${pricingGroupId}`);
+        }
+
+        // Now delete the pricing group discount document
+        await PricingGroupsDiscount.findByIdAndDelete(req.params.id);
+
+        return res.json(new ApiResponse(200, {
+            deletedDiscount: pricingGroupsDiscount,
+            usersUpdated: customerIds.length
+        }, "PricingGroupsDiscount deleted successfully and removed from all users"));
+
     } catch (error) {
+        console.error('Delete pricing groups discount error:', error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
@@ -430,7 +664,6 @@ const importPricingGroupDiscounts = async (req, res) => {
     }
 
     try {
-        const results = [];
         const allProcessedDiscounts = [];
         const importStats = {
             totalRows: 0,
@@ -479,38 +712,68 @@ const importPricingGroupDiscounts = async (req, res) => {
                 }
 
                 importStats.totalRows++;
-                importStats.processedCustomers++;
                 console.log(`\n=== Processing customer: ${customerId} ===`);
+
+                // Find the customer by customerId
+                const customerDoc = await User.findOne({ customerId: customerId });
+                if (!customerDoc) {
+                    console.log(`❌ Customer not found: ${customerId}`);
+                    importStats.skippedDiscounts++;
+                    importStats.errorDetails.push({
+                        rowIndex: index,
+                        customerId: customerId,
+                        error: "Customer not found"
+                    });
+                    continue;
+                }
+
+                importStats.processedCustomers++;
 
                 // Process each pricing group column (pairs of Pricing Group and Price Level)
                 for (let i = 1; i < columns.length; i += 2) {
                     const pricingGroupName = columns[i];
-                    const percentageStr = columns[i + 1];
+                    const priceLevelStr = columns[i + 1];
 
                     // Skip if no data for this pricing group
-                    if (!pricingGroupName || !percentageStr) {
+                    if (!pricingGroupName || !priceLevelStr || priceLevelStr.trim() === '') {
                         continue;
                     }
 
-                    console.log(`Processing Pricing Group: ${pricingGroupName} - ${percentageStr}`);
+                    console.log(`Processing Pricing Group: ${pricingGroupName} - ${priceLevelStr}`);
 
-                    // Clean up percentage value (remove % sign if present)
-                    let percentage;
-                    if (percentageStr.includes('%')) {
-                        percentage = parseFloat(percentageStr.replace('%', ''));
-                    } else {
-                        percentage = parseFloat(percentageStr);
-                    }
+                    // Convert the price level to percentage value
+                    // CSV contains decimal values like 0.1 (10%) or -0.1 (-10%)
+                    const priceLevelValue = parseFloat(priceLevelStr);
 
-                    // Validate percentage
-                    if (isNaN(percentage) || percentage < 0 || percentage > 100) {
-                        console.log(`Invalid percentage for ${pricingGroupName}: ${percentageStr}`);
+                    if (isNaN(priceLevelValue)) {
+                        console.log(`❌ Invalid price level for ${pricingGroupName}: ${priceLevelStr}`);
                         importStats.skippedDiscounts++;
+                        importStats.errorDetails.push({
+                            rowIndex: index,
+                            customerId: customerId,
+                            pricingGroup: pricingGroupName,
+                            error: `Invalid price level: ${priceLevelStr}`
+                        });
                         continue;
                     }
 
-                    // Find or create the pricing group using the CORRECT model (PricingGroups)
-                    let pricingGroupDoc = await PricingGroup.findOne({
+                    // Convert decimal to percentage (0.1 becomes 10, -0.1 becomes -10)
+                    const percentageValue = priceLevelValue * 100;
+
+                    // Format as string with + or - sign
+                    let percentage;
+                    if (percentageValue > 0) {
+                        percentage = `+${percentageValue}`;
+                    } else if (percentageValue < 0) {
+                        percentage = `${percentageValue}`; // This will include the - sign
+                    } else {
+                        percentage = `+0`; // Zero case
+                    }
+
+                    console.log(`Converted ${priceLevelValue} to percentage: ${percentage}`);
+
+                    // Find or create the pricing group
+                    let pricingGroupDoc = await PricingGroups.findOne({
                         name: { $regex: new RegExp(`^${pricingGroupName.trim()}$`, "i") }
                     });
 
@@ -521,58 +784,112 @@ const importPricingGroupDiscounts = async (req, res) => {
                             .replace(/[^a-z0-9]+/g, '-')
                             .replace(/(^-|-$)/g, '');
 
-                        pricingGroupDoc = await PricingGroup.create({
+                        pricingGroupDoc = await PricingGroups.create({
                             name: pricingGroupName.trim(),
                             slug: slug
                         });
                         console.log(`✓ Created new pricing group: ${pricingGroupName}`);
                     }
 
-                    // Find the customer by customerId (assuming customerId is stored in User model)
-                    // let customerDoc = await User.findOne({
-                    //     $or: [
-                    //         { customerId: customerId },
-                    //         // { _id: customerId } // Also check if customerId is actually the _id
-                    //     ]
-                    // });
-
-                    // if (!customerDoc) {
-                    //     console.log(`Customer not found: ${customerId}, skipping pricing group ${pricingGroupName}`);
-                    //     importStats.skippedDiscounts++;
-                    //     // continue;
-                    // }
-
                     // Check if discount already exists for this customer and pricing group
                     const existingDiscount = await PricingGroupsDiscount.findOne({
                         pricingGroup: pricingGroupDoc._id,
-                        customerId: customerId
+                        'customers.user': customerDoc._id
                     });
 
                     let discount;
+                    let isNewDiscount = false;
 
                     if (existingDiscount) {
-                        // Update existing discount
-                        existingDiscount.percentage = percentage;
+                        // Update existing customer percentage within the discount
+                        existingDiscount.customers = existingDiscount.customers.map(customer =>
+                            customer.user.toString() === customerDoc._id.toString()
+                                ? { ...customer.toObject(), percentage: percentage }
+                                : customer
+                        );
                         discount = await existingDiscount.save();
                         importStats.updatedDiscounts++;
                         console.log(`✓ Updated discount for customer ${customerId}, pricing group ${pricingGroupName}`);
                     } else {
-                        // Create new discount - make sure all required fields are provided
-                        discount = await PricingGroupsDiscount.create({
-                            pricingGroup: pricingGroupDoc._id,
-                            customerId: customerId,
-                            percentage: percentage
+                        // Check if pricing group discount document exists (for other customers)
+                        let pricingGroupDiscount = await PricingGroupsDiscount.findOne({
+                            pricingGroup: pricingGroupDoc._id
                         });
+
+                        if (pricingGroupDiscount) {
+                            // Add customer to existing pricing group discount
+                            pricingGroupDiscount.customers.push({
+                                user: customerDoc._id,
+                                percentage: percentage
+                            });
+                            discount = await pricingGroupDiscount.save();
+                        } else {
+                            // Create new pricing group discount document
+                            discount = await PricingGroupsDiscount.create({
+                                pricingGroup: pricingGroupDoc._id,
+                                customers: [{
+                                    user: customerDoc._id,
+                                    percentage: percentage
+                                }]
+                            });
+                        }
                         importStats.createdDiscounts++;
+                        isNewDiscount = true;
                         console.log(`✓ Created discount for customer ${customerId}, pricing group ${pricingGroupName}`);
+                    }
+
+                    // Update User collection markupDiscount array
+                    try {
+                        const user = await User.findById(customerDoc._id);
+                        if (user) {
+                            const existingMarkupIndex = user.markupDiscount.findIndex(
+                                item => item.pricingGroup && item.pricingGroup.toString() === pricingGroupDoc._id.toString()
+                            );
+
+                            let updatedMarkupDiscount;
+
+                            if (existingMarkupIndex > -1) {
+                                // Update existing entry
+                                updatedMarkupDiscount = [...user.markupDiscount];
+                                updatedMarkupDiscount[existingMarkupIndex] = {
+                                    pricingGroup: pricingGroupDoc._id,
+                                    percentage: percentage
+                                };
+                            } else {
+                                // Add new entry
+                                updatedMarkupDiscount = [
+                                    ...user.markupDiscount,
+                                    {
+                                        pricingGroup: pricingGroupDoc._id,
+                                        percentage: percentage
+                                    }
+                                ];
+                            }
+
+                            await User.findByIdAndUpdate(
+                                customerDoc._id,
+                                {
+                                    $set: { markupDiscount: updatedMarkupDiscount }
+                                }
+                            );
+                            console.log(`✓ Updated user markupDiscount for ${customerId}`);
+                        }
+                    } catch (userError) {
+                        console.error(`❌ Error updating user ${customerId}:`, userError.message);
                     }
 
                     // Add processed discount to the array
                     if (discount) {
                         const discountWithDetails = {
-                            ...discount.toObject(),
+                            _id: discount._id,
+                            pricingGroup: pricingGroupDoc._id,
                             pricingGroupName: pricingGroupName,
-                            customerId: customerId
+                            customerId: customerId,
+                            userId: customerDoc._id,
+                            percentage: percentage,
+                            originalPriceLevel: priceLevelValue,
+                            action: isNewDiscount ? 'created' : 'updated',
+                            timestamp: new Date()
                         };
                         allProcessedDiscounts.push(discountWithDetails);
                     }
@@ -613,103 +930,119 @@ const importPricingGroupDiscounts = async (req, res) => {
 
 const exportPricingGroupDiscounts = async (req, res) => {
     try {
-        // Get all pricing group discounts with populated pricing groups
-        const discounts = await PricingGroupsDiscount.find()
+        // Get all pricing group discounts with populated data
+        const pricingGroupDiscounts = await PricingGroupsDiscount.find()
             .populate('pricingGroup')
-            .sort({ customerId: 1 });
+            .populate('customers.user', 'customerId name email');
 
-        // Group discounts by customerId
-        const discountsByCustomer = {};
-        discounts.forEach(discount => {
-            if (!discountsByCustomer[discount.customerId]) {
-                discountsByCustomer[discount.customerId] = [];
+        // Get all unique customers who have discounts
+        const allCustomers = new Map();
+
+        // Find the maximum number of pricing groups any customer has
+        let maxPricingGroups = 0;
+
+        // Collect all customers and their discounts
+        for (const pgDiscount of pricingGroupDiscounts) {
+            for (const customerData of pgDiscount.customers) {
+                if (customerData.user && customerData.user.customerId) {
+                    const customerId = customerData.user.customerId;
+
+                    if (!allCustomers.has(customerId)) {
+                        allCustomers.set(customerId, {
+                            customerId: customerId,
+                            user: customerData.user,
+                            discounts: []
+                        });
+                    }
+
+                    // Store the percentage with pricing group name
+                    const percentage = customerData.percentage || '+0';
+                    allCustomers.get(customerId).discounts.push({
+                        pricingGroupName: pgDiscount.pricingGroup.name,
+                        percentage: percentage
+                    });
+
+                    // Update maxPricingGroups if this customer has more
+                    if (allCustomers.get(customerId).discounts.length > maxPricingGroups) {
+                        maxPricingGroups = allCustomers.get(customerId).discounts.length;
+                    }
+                }
             }
-            discountsByCustomer[discount.customerId].push({
-                pricingGroupName: discount.pricingGroup?.name || 'Unknown',
-                percentage: discount.percentage
-            });
-        });
+        }
 
-        // Get all unique customer IDs
-        const customerIds = Object.keys(discountsByCustomer).sort();
+        // Prepare CSV data
+        const csvData = [];
 
-        // Create CSV header
-        const header = [
-            'Customer Id',
-            'Customer - Group Pricing 1 : Pricing Group',
-            'Customer - Group Pricing 1 : Price Level',
-            'Customer - Group Pricing 2 : Pricing Group',
-            'Customer - Group Pricing 2 : Price Level',
-            'Customer - Group Pricing 3 : Pricing Group',
-            'Customer - Group Pricing 3 : Price Level',
-            'Customer - Group Pricing 4 : Pricing Group',
-            'Customer - Group Pricing 4 : Price Level',
-            'Customer - Group Pricing 5 : Pricing Group',
-            'Customer - Group Pricing 5 : Price Level',
-            'Customer - Group Pricing 6 : Pricing Group',
-            'Customer - Group Pricing 6 : Price Level',
-            'Customer - Group Pricing 7 : Pricing Group',
-            'Customer - Group Pricing 7 : Price Level',
-            'Customer - Group Pricing 8 : Pricing Group',
-            'Customer - Group Pricing 8 : Price Level',
-            'Customer - Group Pricing 9 : Pricing Group',
-            'Customer - Group Pricing 9 : Price Level',
-            'Customer - Group Pricing 10 : Pricing Group',
-            'Customer - Group Pricing 10 : Price Level',
-            'Customer - Group Pricing 11 : Pricing Group',
-            'Customer - Group Pricing 11 : Price Level',
-            'Customer - Group Pricing 12 : Pricing Group',
-            'Customer - Group Pricing 12 : Price Level',
-            'Customer - Group Pricing 13 : Pricing Group',
-            'Customer - Group Pricing 13 : Price Level',
-            'Customer - Group Pricing 14 : Pricing Group',
-            'Customer - Group Pricing 14 : Price Level',
-            'Customer - Group Pricing 15 : Pricing Group',
-            'Customer - Group Pricing 15 : Price Level',
-            'Customer - Group Pricing 16 : Pricing Group',
-            'Customer - Group Pricing 16 : Price Level',
-            'Customer - Group Pricing 17 : Pricing Group',
-            'Customer - Group Pricing 17 : Price Level',
-            'Customer - Group Pricing 18 : Pricing Group',
-            'Customer - Group Pricing 18 : Price Level'
-        ];
+        // Create header row with dynamic number of columns
+        const headers = ['Customer Id'];
+        for (let i = 1; i <= maxPricingGroups; i++) {
+            headers.push(`Customer - Group Pricing ${i} : Pricing Group`);
+            headers.push(`Customer - Group Pricing ${i} : Price Level`);
+        }
+        csvData.push(headers);
 
-        // Create CSV rows
-        const rows = [header.join(',')];
+        // Create data rows for each customer
+        for (const customer of allCustomers.values()) {
+            const row = [customer.customerId];
 
-        customerIds.forEach(customerId => {
-            const customerDiscounts = discountsByCustomer[customerId];
-            const row = [customerId];
+            // Add all pricing groups and their percentages sequentially
+            const discounts = customer.discounts;
+            for (let i = 0; i < maxPricingGroups; i++) {
+                if (i < discounts.length) {
+                    // Convert percentage to whole number with percentage sign
+                    let percentageDisplay;
+                    const percentage = discounts[i].percentage;
 
-            // Add up to 18 pricing group pairs
-            for (let i = 0; i < 18; i++) {
-                if (i < customerDiscounts.length) {
-                    const discount = customerDiscounts[i];
-                    row.push(`"${discount.pricingGroupName}"`);
-                    row.push(`"${discount.percentage}%"`);
+                    if (percentage.startsWith('+') || percentage.startsWith('-')) {
+                        const percentageValue = parseFloat(percentage);
+                        percentageDisplay = `${percentageValue}%`;
+                    } else {
+                        const percentageValue = parseFloat(percentage);
+                        percentageDisplay = `${percentageValue}%`;
+                    }
+
+                    row.push(discounts[i].pricingGroupName);
+                    row.push(percentageDisplay);
                 } else {
-                    // Add empty cells for missing pricing groups
-                    row.push('', '');
+                    // Empty values for remaining columns
+                    row.push('');
+                    row.push('');
                 }
             }
 
-            rows.push(row.join(','));
-        });
+            csvData.push(row);
+        }
 
-        // Create CSV content
-        const csvContent = rows.join('\n');
+        // Convert to CSV string
+        let csvContent = '';
+
+        for (const row of csvData) {
+            // Escape fields that contain commas, quotes, or newlines
+            const escapedRow = row.map(field => {
+                if (field === null || field === undefined || field === '') return '';
+
+                const stringField = String(field);
+                if (stringField.includes(',') || stringField.includes('"') || stringField.includes('\n')) {
+                    return `"${stringField.replace(/"/g, '""')}"`;
+                }
+                return stringField;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
 
         // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', 'attachment; filename=pricing_group_discounts_export.csv');
-        res.setHeader('Content-Length', csvContent.length);
+        res.setHeader('Content-Disposition', `attachment; filename=customer_pricing_discounts_${Date.now()}.csv`);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Pragma', 'no-cache');
 
         // Send CSV content
-        res.status(200).send(csvContent);
+        res.send(csvContent);
 
     } catch (error) {
         console.error('Error exporting pricing group discounts:', error);
-        throw new ApiError(500, error.message || "Error exporting pricing group discounts");
+        throw new ApiError(500, `Failed to export pricing group discounts: ${error.message}`);
     }
 };
 
@@ -769,7 +1102,31 @@ const removeCustomerFromPricingGroupDiscount = async (req, res) => {
             });
         }
 
-        // Remove the customer from the customers array
+        const pricingGroupId = pricingGroupDiscount.pricingGroup.toString();
+
+        // Remove the customer from User collection markupDiscount array first
+        const userUpdateResult = await User.findByIdAndUpdate(
+            customerId,
+            {
+                $pull: {
+                    markupDiscount: {
+                        pricingGroup: pricingGroupId
+                    }
+                }
+            },
+            { new: true }
+        );
+
+        if (!userUpdateResult) {
+            return res.status(404).json({
+                statusCode: 404,
+                message: "Customer user not found"
+            });
+        }
+
+        console.log(`Removed pricing group ${pricingGroupId} from user ${customerId}`);
+
+        // Remove the customer from the pricing group discount
         const updatedPricingGroupDiscount = await PricingGroupsDiscount.findByIdAndUpdate(
             pricingGroupDiscountId,
             {
@@ -780,24 +1137,31 @@ const removeCustomerFromPricingGroupDiscount = async (req, res) => {
             { new: true }
         ).populate('customers.user', 'customerId customerName customerEmail');
 
-        // If no customers left,  delete the entire document
+        // If no customers left, delete the entire document
+        let deletedDocument = null;
         if (updatedPricingGroupDiscount.customers.length === 0) {
-            await PricingGroupsDiscount.findByIdAndDelete(pricingGroupDiscountId);
+            deletedDocument = await PricingGroupsDiscount.findByIdAndDelete(pricingGroupDiscountId);
+        }
+
+        const responseData = {
+            removedCustomerId: customerId,
+            pricingGroupId: pricingGroupId,
+            userUpdated: true,
+            pricingGroupDiscount: deletedDocument ? null : updatedPricingGroupDiscount
+        };
+
+        if (deletedDocument) {
             return res.status(200).json({
                 statusCode: 200,
                 message: "Customer removed successfully and pricing group discount deleted as it has no more customers",
-                data: null
+                data: responseData
             });
         }
 
         return res.status(200).json({
             statusCode: 200,
             message: "Customer removed successfully from pricing group discount",
-            data: {
-                pricingGroupDiscount: updatedPricingGroupDiscount,
-                removedCustomerId: customerId,
-                remainingCustomersCount: updatedPricingGroupDiscount.customers.length
-            }
+            data: responseData
         });
 
     } catch (error) {

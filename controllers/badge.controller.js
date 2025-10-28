@@ -31,7 +31,7 @@ const createItemBadge = async (req, res) => {
 //  Get all badges
 const getAllBadges = async (req, res) => {
     try {
-        const badges = await ItemBadge.find();
+        const badges = await ItemBadge.find().sort({ createdAt: -1 });
 
         if (!badges || badges.length === 0) {
             return res.status(404).json({ message: "Badges not found" });

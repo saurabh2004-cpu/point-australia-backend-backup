@@ -140,7 +140,7 @@ const getWishlistByCustomerId = async (req, res) => {
             })
 
         if (!wishlist) {
-            throw new ApiError(404, "Wishlist not found");
+           return res.json(new ApiResponse(404, [], "Wishlist not found"));
         }
 
         const productsWithImageUrls = await Promise.all(

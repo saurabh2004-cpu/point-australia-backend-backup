@@ -109,7 +109,9 @@ const getBrandPageByBrandId = async (req, res) => {
 
 const getAllBrandPages = async (req, res) => {
     try {
-        const brandPages = await BrandPages.find().populate('brand', 'name');
+        const brandPages = await BrandPages.find()
+            .populate('brand', 'name')
+            .sort({ createdAt: -1 });
 
         if (!brandPages || brandPages.length === 0) {
             return res.json(new ApiResponse(404, null, "BrandPages not found"));

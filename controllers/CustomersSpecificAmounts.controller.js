@@ -91,7 +91,8 @@ const getCustomersOfCustomerSpecificAmount = async (req, res) => {
         }
 
         const record = await CustomersSpecificAmounts.findById(id)
-            .populate("customers");
+            .populate("customers")
+            .sort({ createdAt: -1 });
 
         if (!record) {
             throw new ApiError(404, "Customer-specific amount not found");

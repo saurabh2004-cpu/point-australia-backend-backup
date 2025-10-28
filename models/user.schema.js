@@ -16,12 +16,12 @@ const UserSchema = new mongoose.Schema(
         },
         customerName: {
             type: String,
-            required: true
+            // required: true
         },
 
         contactName: {
             type: String,
-            required: true
+            // required: true
         },
 
         contactEmail: {
@@ -39,7 +39,7 @@ const UserSchema = new mongoose.Schema(
         CustomerPhoneNo: {
             type: String,
             required: true,
-            unique: true
+            // unique: true
         },
 
         contactPhone: {
@@ -131,11 +131,6 @@ const UserSchema = new mongoose.Schema(
             // required: true
         },
 
-        userApproval: {
-            type: Boolean,
-            default: false
-        },
-
         comments: {
             type: String,
             // required: true
@@ -182,9 +177,16 @@ const UserSchema = new mongoose.Schema(
         storeName: {
             type: String
         },
-        markupDiscount: {
-            type: String
-        }
+        markupDiscount: [
+            {
+                pricingGroup: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: "PricingGroups"
+                },
+                percentage: {
+                    type: String
+                }
+            }]
     },
     { timestamps: true }
 );

@@ -326,7 +326,7 @@ export const getAllNetTerms = async (req, res) => {
                 }
             },
             // Sort by due date
-            { $sort: { dueDate: 1 } }
+            { $sort: { createdAt: -1 } }
         ]);
 
         const totalAmount = netTerms.reduce((sum, item) =>
