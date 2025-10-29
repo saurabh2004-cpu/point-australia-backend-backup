@@ -9,16 +9,132 @@ const brandPagesSchema = new mongoose.Schema({
         trim: true,
         unique: true,
     },
-    heroImage: {
+    brandImages: {
         type: String,
         required: true,
         trim: true,
     },
-    Question: {
+    brandTitle: {
         type: String,
         required: true,
         trim: true,
     },
+    brandTitleColor: {
+        type: String,
+        trim: true,
+    },
+    brandDescription: {
+        type: String,
+        trim: true,
+    },
+    brandDescriptionColor: {
+        type: String,
+        trim: true,
+    },
+    heroCarouselImages: [
+        {
+            type: String,
+            required: true,
+            trim: true,
+        }
+    ],
+    categoryHeadingText: {
+        type: String,
+        required: true,
+        trim: true,
+    },
+    categoryHeadingTextColor: {
+        type: String,
+        trim: true,
+    },
+    categoryDescription: {
+        type: String,
+        trim: true,
+    },
+    categoryDescriptionColor: {
+        type: String,
+        trim: true,
+    },
+    categories: [
+        {
+            categoryImage: {
+                type: String,
+                required: true,
+                trim: true,
+            },
+            categoryTitle: {
+                type: String,
+                required: true,
+                trim: true,
+            },
+            categoryUrl: {
+                type: String,
+                trim: true,
+            },
+        }
+    ],
+    categoryTitleBgColor: {
+        type: String,
+        trim: true,
+        default: '#004b97ff',
+    },
+    categoryTitleColor: {
+        type: String,
+        trim: true,
+        default: '#000000ff',
+    },
+    brandHeadingText: {
+        type: String,
+        required: true,
+        trim: true,
+    },
+
+    brandHeadingTextColor: {
+        type: String,
+        trim: true,
+    },
+    brandHeadingDescription: {
+        type: String,
+        trim: true,
+    },
+    brandHeadingDescriptionColor: {
+        type: String,
+        trim: true,
+    },
+
+    brands: [
+        {
+            brandImage: {
+                type: String,
+                required: true,
+                trim: true,
+            },
+            brandUrl: {
+                type: String,
+                trim: true,
+            },
+        }
+    ],
+    QnaSectionBgColor: {
+        type: String,
+        trim: true,
+    },
+    QnaHeadingText: {
+        type: String,
+        required: true,
+        trim: true,
+    },
+    QnaHeadingTextColor: {
+        type: String,
+        trim: true,
+    },
+    questions: [
+        {
+            type: String,
+            required: true,
+            trim: true,
+        }
+    ],
     answers: [
         {
             type: String,
@@ -26,6 +142,18 @@ const brandPagesSchema = new mongoose.Schema({
             trim: true,
         }
     ],
+
+    trustedByHeadingText: {
+        type: String,
+        required: true,
+        trim: true,
+    },
+
+    trustedByHeadingTextColor: {
+        type: String,
+        trim: true,
+    },
+
     carouselImages: [
         {
             type: String,

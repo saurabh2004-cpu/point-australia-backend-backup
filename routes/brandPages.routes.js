@@ -16,8 +16,11 @@ const router = Router();
 router.route('/create-brand-page').post(
     verifyAdmin,
     Imageupload.fields([
-        { name: "heroimage", maxCount: 1 },
-        { name: "carouselImages", }
+        { name: "brandImages", maxCount: 1 },
+        { name: "heroCarouselImages" },
+        { name: "categoryImages" },
+        { name: "brandLogos" },
+        { name: "carouselImages" }
     ]),
     createBrandPage
 );
@@ -26,10 +29,15 @@ router.route('/get-all-brand-pages').get(getAllBrandPages);
 
 router.route('/get-brand-page/:id').get(getBrandPageById);
 
-router.route('/update-brand-page/:id').put(verifyAdmin, Imageupload.fields([
-    { name: "heroimage", maxCount: 1 },
-    { name: "carouselImages", }
-]), updateBrandPage);
+router.route('/update-brand-page/:id').put(verifyAdmin,
+    Imageupload.fields([
+        { name: "brandImages", maxCount: 1 },
+        { name: "heroCarouselImages" },
+        { name: "categoryImages" },
+        { name: "brandLogos" },
+        { name: "carouselImages" }
+    ]),
+    updateBrandPage);
 
 router.route('/get-brand-page-by-brand-id/:brandId').get(getBrandPageByBrandId)
 

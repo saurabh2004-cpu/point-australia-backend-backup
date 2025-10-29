@@ -8,7 +8,8 @@ import {
     deleteProductGroup,
     getProductsOfProductGroup,
     removeProductFromProductGroup,
-    searchProductGroups
+    searchProductGroups,
+    getProductGroupsByFilters
 } from "../controllers/productGroups.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Imageupload, upload } from "../middlewares/multer.middleware.js";
@@ -19,7 +20,10 @@ const router = Router();
 
 router.route('/create-product-group').post(
     verifyAdmin,
-    Imageupload.single('productGroupThumbnail'),
+    Imageupload.fields([
+        { name: "productGroupThumbnail", maxCount: 1 },
+        { name: "images" }
+    ]),
     createProductGroup
 );
 
@@ -41,5 +45,7 @@ router.route('/get-products-of-product-group/:id').get(getProductsOfProductGroup
 router.route('/remove-product-from-product-group/:id/:productId').delete(removeProductFromProductGroup);
 
 router.route('/search-product-groups').get(searchProductGroups);
+
+router.route('/get-product-groups-by-filters').get(verifyAdmin, getProductGroupsByFilters);
 
 export default router
