@@ -22,7 +22,7 @@ export const createBrand = async (req, res) => {
             return res.json(new ApiResponse(400, null, "All fields are required"));
         }
 
-        
+
 
         // check if brand already exists
         const existing = await Brand.findOne({ slug });
@@ -44,6 +44,10 @@ export const createBrand = async (req, res) => {
 
 // ✅ Get all brands (with categories populated)
 export const getBrands = async (req, res) => {
+
+    // await Brand.deleteMany({});
+    // return res.json(new ApiResponse(200, null, "Brands deleted successfully"));
+
     try {
         const brands = await Brand.find().sort({ createdAt: -1 });
 
@@ -87,7 +91,7 @@ export const updateBrand = async (req, res) => {
             return res.json(new ApiResponse(404, null, "Brand not found"));
         }
 
-      
+
         const brand = await Brand.findByIdAndUpdate(
             req.params.id,
             {

@@ -140,6 +140,7 @@ const clearCart = async (req, res) => {
 
 const getCartByCustomerId = async (req, res) => {
     const { customerId } = req.params;
+
     try {
         const cart = await Cart.findOne({ customer: customerId })
             .populate({
@@ -156,6 +157,8 @@ const getCartByCustomerId = async (req, res) => {
         if (!cart) {
             return res.json(new ApiResponse(404, [], "Cart not found"));
         }
+
+        console.log("customers cart ", cart)
 
         const productsWithImageUrls = await Promise.all(
             cart.cartItems.map(async (p) => {

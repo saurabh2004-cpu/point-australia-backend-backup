@@ -2,7 +2,12 @@ import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 
 const salesrepSchema = new mongoose.Schema({
-    salesRepId: {
+    email: {
+        type: String,
+        required: true,
+        unique: true
+    },
+    name: {
         type: String,
         required: true
     },
@@ -13,7 +18,8 @@ const salesrepSchema = new mongoose.Schema({
     role: {
         type: String,
         required: true,
-        default: "Sales-Rep"
+        default: "Sales-Rep",
+        enum: ["Sales-Rep", "Master-Sales-Rep"]
     },
     customers: [{
         type: mongoose.Schema.Types.ObjectId,

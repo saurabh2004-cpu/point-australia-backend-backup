@@ -8,19 +8,26 @@ import jwt from "jsonwebtoken";
 import { generateAccessAndRefreshTokens } from '../utils/helper.js';
 
 // Create Sales Rep
+// CREATE SALES REP FUNCTION
 export const createSalesRep = async (req, res) => {
     try {
-        const { salesRepId, password, customers } = req.body;
+        const { email, name, password, customers, role } = req.body;
 
         // Validation
-        if (!salesRepId || !password) {
-            throw new ApiError(400, 'Sales Rep ID and password are required');
+        if (!email || !name || !password) {
+            throw new ApiError(400, 'Email, name, and password are required');
+        }
+
+        // Validate email format
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+            throw new ApiError(400, 'Invalid email format');
         }
 
         // Check if sales rep already exists
-        const existingSalesRep = await SalesRep.findOne({ salesRepId });
+        const existingSalesRep = await SalesRep.findOne({ email });
         if (existingSalesRep) {
-            throw new ApiError(400, 'Sales Rep ID already exists');
+            throw new ApiError(400, 'Sales representative with this email already exists');
         }
 
         // Hash password
@@ -34,10 +41,13 @@ export const createSalesRep = async (req, res) => {
             }
         }
 
+        // Create new sales rep
         const salesRep = new SalesRep({
-            salesRepId,
+            email,
+            name,
             password: hashedPassword,
-            customers: customers || []
+            customers: customers || [],
+            role
         });
 
         await salesRep.save();
@@ -55,6 +65,77 @@ export const createSalesRep = async (req, res) => {
             throw error;
         }
         throw new ApiError(error.statusCode || 500, error.message || "Failed to create sales representative");
+    }
+};
+
+// UPDATE SALES REP FUNCTION
+export const updateSalesRep = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        console.log("sales rep id", req.params);
+        const { email, name, password, customers, role } = req.body;
+
+        // Find existing sales rep by _id
+        const existingSalesRep = await SalesRep.findById(id);
+        if (!existingSalesRep) {
+            throw new ApiError(404, "Sales representative not found");
+        }
+
+        // Check if email is being changed and if it already exists
+        if (email && email !== existingSalesRep.email) {
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(email)) {
+                throw new ApiError(400, 'Invalid email format');
+            }
+
+            const salesRepWithSameEmail = await SalesRep.findOne({ email });
+            if (salesRepWithSameEmail) {
+                throw new ApiError(400, 'Sales representative with this email already exists');
+            }
+        }
+
+        // Check if all customers exist if provided
+        if (customers && customers.length > 0) {
+            const customersExist = await User.find({ _id: { $in: customers } });
+            if (customersExist.length !== customers.length) {
+                throw new ApiError(404, 'One or more customers not found');
+            }
+        }
+
+        // Prepare update data
+        const updateData = {};
+
+        if (email) updateData.email = email;
+        if (name) updateData.name = name;
+        if (customers !== undefined) updateData.customers = customers;
+        if (role !== undefined) updateData.role = role
+
+        // Hash new password if provided
+        if (password) {
+            updateData.password = await bcrypt.hash(password, 10);
+        }
+
+        // Update sales rep
+        const updatedSalesRep = await SalesRep.findByIdAndUpdate(
+            id,
+            updateData,
+            { new: true, runValidators: true }
+        ).select('-password');
+
+        if (!updatedSalesRep) {
+            throw new ApiError(404, "Sales representative not found");
+        }
+
+        return res.status(200).json(
+            new ApiResponse(200, updatedSalesRep, "Sales representative updated successfully")
+        );
+
+    } catch (error) {
+        if (error instanceof ApiError) {
+            throw error;
+        }
+        throw new ApiError(error.statusCode || 500, error.message || "Failed to update sales representative");
     }
 };
 
@@ -79,7 +160,7 @@ export const getSalesRepById = async (req, res) => {
     try {
         const { id } = req.params;
 
-        const salesRep = await SalesRep.findOne({ salesRepId: id })
+        const salesRep = await SalesRep.findById(id)
             .select('-password')
             .populate('customers');
 
@@ -96,63 +177,6 @@ export const getSalesRepById = async (req, res) => {
             throw error;
         }
         throw new ApiError(error.statusCode || 500, error.message || "Failed to retrieve sales representative");
-    }
-};
-
-// Update Sales Rep
-export const updateSalesRep = async (req, res) => {
-    try {
-        const { id } = req.params;
-
-        console.log("sales rep id", req.params);
-        const { salesRepId, password, customers } = req.body;
-
-        const existingSalesRep = await SalesRep.findOne({ salesRepId: id });
-        if (!existingSalesRep) {
-            throw new ApiError(404, "Sales representative not found");
-        }
-
-        // Check if salesRepId is being changed and if it already exists
-        if (salesRepId && salesRepId !== existingSalesRep.salesRepId) {
-            const salesRepWithSameId = await SalesRep.findOne({ salesRepId });
-            if (salesRepWithSameId) {
-                throw new ApiError(400, 'Sales Rep ID already exists');
-            }
-        }
-
-        // Check if all customers exist if provided
-        if (customers && customers.length > 0) {
-            const customersExist = await User.find({ _id: { $in: customers } });
-            if (customersExist.length !== customers.length) {
-                throw new ApiError(404, 'One or more customers not found');
-            }
-        }
-
-        const updateData = {
-            ...(salesRepId && { salesRepId }),
-            ...(customers && { customers })
-        };
-
-        // Hash new password if provided
-        if (password) {
-            updateData.password = await bcrypt.hash(password, 10);
-        }
-
-        const updatedSalesRep = await SalesRep.findOneAndUpdate(
-            { salesRepId: id },
-            updateData,
-            { new: true, runValidators: true }
-        ).select('-password');
-
-        return res.status(200).json(
-            new ApiResponse(200, updatedSalesRep, "Sales representative updated successfully")
-        );
-
-    } catch (error) {
-        if (error instanceof ApiError) {
-            throw error;
-        }
-        throw new ApiError(error.statusCode || 500, error.message || "Failed to update sales representative");
     }
 };
 
@@ -186,14 +210,14 @@ export const deleteSalesRep = async (req, res) => {
 // Login Sales Rep
 export const loginSalesRep = async (req, res) => {
     try {
-        const { salesRepId, password } = req.body;
+        const { email, password } = req.body;
 
-        if (!salesRepId || !password) {
+        if (!email || !password) {
             throw new ApiError(400, 'Sales Rep ID and password are required');
         }
 
         // Find sales rep by salesRepId
-        const salesRep = await SalesRep.findOne({ salesRepId })
+        const salesRep = await SalesRep.findOne({ email })
 
         if (!salesRep) {
             throw new ApiError(401, 'Invalid Sales Rep ID or password');
@@ -248,16 +272,17 @@ export const getSalesRepCustomers = async (req, res) => {
     try {
         const { id } = req.params;
 
-
-        const salesRep = await SalesRep.findOne({ salesRepId: id })
-            .populate('customers');
+        const salesRep = await SalesRep.findById(id).populate('customers');
 
         if (!salesRep) {
             throw new ApiError(404, "Sales representative not found");
         }
 
+        // Sort the customers array by createdAt in descending order (newest first)
+        salesRep.customers.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
         return res.status(200).json(
-            new ApiResponse(200, salesRep.customers, "Sales representative customers retrieved successfully")
+            new ApiResponse(200, salesRep, "Sales representative customers retrieved successfully")
         );
 
     } catch (error) {
@@ -271,47 +296,64 @@ export const getSalesRepCustomers = async (req, res) => {
 // Add Customer to Sales Rep
 export const addCustomerToSalesRep = async (req, res) => {
     try {
-        const { id } = req.params;
-        const { customerId } = req.body;
+        const { salesRepId, customerId } = req.params;
 
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            throw new ApiError(400, "Invalid sales representative ID");
+        console.log("Sales Rep ID:", salesRepId);
+        console.log("Customer ID:", customerId);
+
+        // 🧩 Validation
+        if (!mongoose.Types.ObjectId.isValid(salesRepId)) {
+            throw new ApiError(400, "Invalid Sales Representative ID");
+        }
+        if (!mongoose.Types.ObjectId.isValid(customerId)) {
+            throw new ApiError(400, "Invalid Customer ID");
         }
 
-        if (!customerId) {
-            throw new ApiError(400, "Customer ID is required");
-        }
-
-        // Check if customer exists
+        // ✅ Check if customer exists
         const customer = await User.findById(customerId);
-        if (!customer) {
-            throw new ApiError(404, "Customer not found");
+        if (!customer) throw new ApiError(404, "Customer not found");
+
+        // ✅ Check if target sales rep exists
+        const salesRep = await SalesRep.findById(salesRepId);
+        if (!salesRep) throw new ApiError(404, "Sales Representative not found");
+
+        // ✅ Check if the customer already belongs to ANY sales rep
+        const existingSalesRep = await SalesRep.findOne({ customers: customerId });
+
+        if (existingSalesRep) {
+            // If the customer is already under a different sales rep
+            if (existingSalesRep._id.toString() !== salesRepId) {
+                console.log(
+                    `Customer currently belongs to SalesRep ${existingSalesRep._id}, moving to ${salesRepId}`
+                );
+
+                // ❌ Remove customer from old sales rep
+                existingSalesRep.customers.pull(customerId);
+                await existingSalesRep.save();
+            } else {
+                // Customer already exists under the same rep
+                throw new ApiError(400, "Customer already assigned to this Sales Representative");
+            }
         }
 
-        const salesRep = await SalesRep.findById(id);
-        if (!salesRep) {
-            throw new ApiError(404, "Sales representative not found");
-        }
-
-        // Check if customer already exists in sales rep
-        if (salesRep.customers.includes(customerId)) {
-            throw new ApiError(400, "Customer already exists in this sales representative");
-        }
-
+        // ✅ Add customer to new sales rep
         salesRep.customers.push(customerId);
         await salesRep.save();
 
-        await salesRep.populate('customers', 'customerName name email phone customerId');
+        // ✅ Populate for response clarity
+        await salesRep.populate("customers", "name email phone");
 
-        return res.status(200).json(
-            new ApiResponse(200, salesRep, "Customer added to sales representative successfully")
-        );
+        return res
+            .status(200)
+            .json(new ApiResponse(200, salesRep, "Customer reassigned successfully"));
 
     } catch (error) {
-        if (error instanceof ApiError) {
-            throw error;
-        }
-        throw new ApiError(error.statusCode || 500, error.message || "Failed to add customer to sales representative");
+        console.error("Error adding customer to sales rep:", error);
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(
+            error.statusCode || 500,
+            error.message || "Failed to add customer to sales representative"
+        );
     }
 };
 
@@ -320,13 +362,11 @@ export const removeCustomerFromSalesRep = async (req, res) => {
     try {
         const { id, customerId } = req.params;
 
-
-
         if (!mongoose.Types.ObjectId.isValid(customerId)) {
             throw new ApiError(400, "Invalid customer ID");
         }
 
-        const salesRep = await SalesRep.findOne({ salesRepId: id });
+        const salesRep = await SalesRep.findById(id);
         if (!salesRep) {
             throw new ApiError(404, "Sales representative not found");
         }
@@ -390,5 +430,47 @@ export const getCurrentUser = async (req, res) => {
             .json(new ApiResponse(200, user, "User fetched successfully"));
     } catch (err) {
         throw new ApiError(500, err.message);
+    }
+};
+
+
+export const getSalesRepByCustomer = async (req, res) => {
+    try {
+        const { customerId } = req.params;
+
+        // ✅ Check if the customer exists
+        const customer = await User.findById(customerId);
+        if (!customer) {
+            throw new ApiError(404, "Customer not found");
+        }
+
+        // ✅ Find the SalesRep whose customers array contains this customer's ObjectId
+        const salesRep = await SalesRep.findOne({ customers: customerId }).populate(
+            "customers",
+            "name email phone"
+        );
+
+        if (!salesRep) {
+            throw new ApiError(404, "Sales representative not found for this customer");
+        }
+
+        return res
+            .status(200)
+            .json(
+                new ApiResponse(
+                    200,
+                    salesRep,
+                    "Sales representative retrieved successfully"
+                )
+            );
+    } catch (error) {
+        console.error("Error fetching sales rep for customer:", error);
+        if (error instanceof ApiError) {
+            throw error;
+        }
+        throw new ApiError(
+            error.statusCode || 500,
+            error.message || "Failed to retrieve sales representative"
+        );
     }
 };

@@ -9,6 +9,7 @@ import { generateAccessAndRefreshTokens, sendEMail } from "../utils/helper.js";
 import { Resend } from "resend";
 import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
+import SalesRep from "../models/salesRep.schema.js";
 
 
 const signup = async (req, res) => {
@@ -555,99 +556,374 @@ const updateUserDetails = async (req, res) => {
     }
 };
 
-// const exportUsersToCSV = async (req, res) => {
-//     try {
-//         // Fetch all users from the database
-//         const users = await User.find({}).sort({ internalId: 1 });
+// const importUsers = async (req, res) => {
+//     const file = req.file;
 
-//         if (!users || users.length === 0) {
-//             return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
+//     if (!file) {
+//         throw new ApiError(400, "No file uploaded");
+//     }
+
+//     try {
+//         const users = [];
+//         const processedCustomerIds = new Set();
+//         const importStats = {
+//             totalProcessed: 0,
+//             successful: 0,
+//             failed: 0,
+//             errors: []
+//         };
+
+//         // Read the file content to parse headers dynamically
+//         const fileContent = fs.readFileSync(file.path, 'utf8');
+//         const lines = fileContent.split('\n').filter(line => line.trim() !== '');
+
+//         // Get headers from the 3rd line (index 2)
+//         const headerLine = lines[2];
+//         const headers = [];
+//         let currentHeader = '';
+//         let inQuotes = false;
+
+//         // Parse CSV header line manually to handle quoted fields
+//         for (let i = 0; i < headerLine.length; i++) {
+//             const char = headerLine[i];
+
+//             if (char === '"') {
+//                 inQuotes = !inQuotes;
+//             } else if (char === ',' && !inQuotes) {
+//                 headers.push(currentHeader.trim());
+//                 currentHeader = '';
+//             } else {
+//                 currentHeader += char;
+//             }
+//         }
+//         headers.push(currentHeader.trim());
+
+//         console.log('CSV Headers:', headers);
+
+//         // Process data rows starting from line 4 (index 3)
+//         for (let i = 3; i < lines.length; i++) {
+//             try {
+//                 const line = lines[i];
+//                 if (!line.trim()) continue;
+
+//                 // Parse CSV line manually
+//                 const columns = [];
+//                 let currentColumn = '';
+//                 let inQuotes = false;
+
+//                 for (let j = 0; j < line.length; j++) {
+//                     const char = line[j];
+
+//                     if (char === '"') {
+//                         inQuotes = !inQuotes;
+//                     } else if (char === ',' && !inQuotes) {
+//                         columns.push(currentColumn.trim());
+//                         currentColumn = '';
+//                     } else {
+//                         currentColumn += char;
+//                     }
+//                 }
+//                 columns.push(currentColumn.trim());
+
+//                 // Create user object from columns and headers
+//                 const userData = {};
+//                 headers.forEach((header, index) => {
+//                     userData[header] = columns[index] || '';
+//                 });
+
+//                 // Filter out empty rows and skip if customer ID already processed
+//                 if (userData['ID']) {
+//                     const customerId = userData['ID'];
+
+//                     // Only process each customer ID once to avoid duplicates
+//                     if (!processedCustomerIds.has(customerId)) {
+//                         processedCustomerIds.add(customerId);
+//                         users.push(userData);
+//                     } else {
+//                         console.log(`Skipping duplicate customer ID: ${customerId}`);
+//                     }
+//                 }
+//             } catch (error) {
+//                 console.error(`Error parsing line ${i}:`, error.message);
+//                 continue;
+//             }
 //         }
 
-//         // Create CSV headers exactly matching the original format
-//         const csvHeaders = [
-//             'Text Field', 'Unique Customer ID', 'Customer Name', '', '', 'Dropdown Menu', 'Net Terms',
-//             '', '', '', '', '', '', '', '', '', '', '', '',
-//             'Contact name', 'Contact Email', 'Contact Phone', 'Primary Brand', 'Default Shipping Rate',
-//             'Text Field', 'Text Field', 'Tick Box'
-//         ];
+//         console.log(`CSV file successfully processed. Found ${users.length} unique customers.`);
 
-//         // Second row with actual column mappings
-//         const columnHeaders = [
-//             'Internal ID', 'ID', 'Name', 'Email', 'Phone', 'Category', 'Terms',
-//             'Shipping Address 1', 'Shipping Address 2', 'Shipping Address 3',
-//             'Shipping City', 'Shipping State/Province', 'Shipping Zip',
-//             'Billing Address 1', 'Billing Address 2', 'Billing Address 3',
-//             'Billing City', 'Billing State/Province', 'Billing Zip',
-//             'Name', 'Email', 'Phone', 'Default Invoice Brand', 'Default Shipping Method',
-//             'Order Approval', 'Comments', 'Inactive'
-//         ];
+//         // Process each user
+//         for (let i = 0; i < users.length; i++) {
+//             importStats.totalProcessed++;
+//             try {
+//                 const userData = users[i];
+//                 const customerId = userData['ID'];
 
-//         // Prepare CSV content
-//         let csvContent = '"Reason for multiple entries for same customer is due to contact(name,email, phone)"\n\n';
+//                 console.log(`\n=== Processing customer: ${customerId} ${userData['Contact Name']} ===`);
 
-//         // Add headers
-//         csvContent += csvHeaders.join(',') + '\n';
-//         csvContent += columnHeaders.join(',') + '\n';
+//                 // Validate required fields
+//                 const validationErrors = [];
 
-//         // Add user data
-//         users.forEach(user => {
-//             const row = [
-//                 user.internalId || '',
-//                 user.customerId || '',
-//                 user.customerName || '',
-//                 user.customerEmail || '',
-//                 user.CustomerPhoneNo || '',
-//                 user.category || '',
-//                 user.netTerms || '',
-//                 // Shipping Address fields
-//                 user.shippingAddresses.shippingAddressOne || '',
-//                 user.shippingAddresses.shippingAddressTwo || '',
-//                 user.shippingAddresses.shippingAddressThree || '',
-//                 user.shippingAddresses.shippingCity || '',
-//                 user.shippingAddresses.shippingState || '',
-//                 user.shippingAddresses.shippingZip || '',
-//                 // Billing Address fields
-//                 user.billingAddresses.billingAddressOne || '',
-//                 user.billingAddresses.billingAddressTwo || '',
-//                 user.billingAddresses.billingAddressThree || '',
-//                 user.billingAddresses.billingCity || '',
-//                 user.billingAddresses.billingState || '',
-//                 user.billingAddresses.billingZip || '',
-//                 user.contactName || '',
-//                 user.contactEmail || '',
-//                 user.contactPhone || '',
-//                 user.primaryBrand || '',
-//                 user.defaultShippingRate || '',
-//                 user.orderApproval || '',
-//                 user.comments || '',
-//                 user.inactive ? 'Yes' : 'No'
-//             ];
+//                 // if (!userData['Contact Name'] || userData['Contact Name'].trim() === '') {
+//                 //     validationErrors.push('Contact Name is required');
+//                 // }
 
-//             // Escape fields that might contain commas or quotes
-//             const escapedRow = row.map(field => {
-//                 if (typeof field === 'string' && (field.includes(',') || field.includes('"'))) {
-//                     return `"${field.replace(/"/g, '""')}"`;
+//                 if (!userData['Phone'] || userData['Phone'].trim() === '') {
+//                     validationErrors.push('Phone is required');
 //                 }
-//                 return field;
-//             });
 
-//             csvContent += escapedRow.join(',') + '\n';
-//         });
+//                 if (!userData['Email'] || userData['Email'].trim() === '') {
+//                     validationErrors.push('Email is required');
+//                 }
 
-//         // Set response headers for file download
-//         res.setHeader('Content-Type', 'text/csv');
-//         res.setHeader('Content-Disposition', 'attachment; filename=customer_export.csv');
+//                 if (validationErrors.length > 0) {
+//                     console.log(`❌ Validation failed for ${customerId}:`, validationErrors);
+//                     importStats.failed++;
+//                     importStats.errors.push({
+//                         customerId,
+//                         errors: validationErrors
+//                     });
+//                     continue;
+//                 }
 
-//         // Send the CSV content
-//         res.send(csvContent);
+//                 // Create shipping address object
+//                 const shippingAddress = {
+//                     shippingAddressOne: userData['Shipping Address 1'] || 'Not Provided',
+//                     shippingAddressTwo: userData['Shipping Address 2'] || '',
+//                     shippingAddressThree: userData['Shipping Address 3'] || '',
+//                     shippingCity: userData['Shipping City'] || 'Not Provided',
+//                     shippingState: userData['Shipping State/Province'] || 'Not Provided',
+//                     shippingZip: userData['Shipping Zip'] || 'Not Provided'
+//                 };
+
+//                 // Create billing address object
+//                 const billingAddress = {
+//                     billingAddressOne: userData['Billing Address 1'] || 'Not Provided',
+//                     billingAddressTwo: userData['Billing Address 2'] || '',
+//                     billingAddressThree: userData['Billing Address 3'] || '',
+//                     billingCity: userData['Billing City'] || 'Not Provided',
+//                     billingState: userData['Billing State/Province'] || 'Not Provided',
+//                     billingZip: userData['Billing Zip'] || 'Not Provided'
+//                 };
+
+//                 // Process pricing group discounts from dynamic columns
+//                 const markupDiscounts = [];
+
+//                 // Find all pricing group columns
+//                 for (let j = 1; j <= 50; j++) {
+//                     const pricingGroupHeader = `Customer - Group Pricing ${j} : Pricing Group`;
+//                     const priceLevelHeader = `Customer - Group Pricing ${j} : Price Level`;
+
+//                     const pricingGroupName = userData[pricingGroupHeader];
+//                     const priceLevelValue = userData[priceLevelHeader];
+
+//                     // Skip if no pricing group data
+//                     if (!pricingGroupName || !priceLevelValue || pricingGroupName.trim() === '' || priceLevelValue.trim() === '') {
+//                         continue;
+//                     }
+
+//                     console.log(`Found pricing group for ${customerId}: ${pricingGroupName} - ${priceLevelValue}`);
+
+//                     // Convert price level to percentage format
+//                     let percentageValue;
+//                     const priceLevel = parseFloat(priceLevelValue);
+
+//                     if (!isNaN(priceLevel)) {
+//                         // Convert decimal to percentage (0.1 becomes 10, -0.1 becomes -10)
+//                         const percentageNumber = priceLevel * 100;
+
+//                         // Format with + for positive, - for negative
+//                         if (priceLevel > 0) {
+//                             percentageValue = `+${percentageNumber}`;
+//                         } else if (priceLevel < 0) {
+//                             percentageValue = `${percentageNumber}`;
+//                         } else {
+//                             percentageValue = `+0`;
+//                         }
+
+//                         console.log(`Converted ${priceLevelValue} to percentage: ${percentageValue}`);
+//                     } else {
+//                         console.log(`❌ Invalid price level for ${pricingGroupName}: ${priceLevelValue}`);
+//                         continue;
+//                     }
+
+//                     markupDiscounts.push({
+//                         pricingGroupName: pricingGroupName.trim(),
+//                         percentage: percentageValue
+//                     });
+//                 }
+
+//                 console.log(`Total pricing groups found for ${customerId}: ${markupDiscounts.length}`);
+
+//                 // Check if user already exists
+//                 const existingUser = await User.findOne({ customerId: customerId });
+
+//                 // Clean and validate data
+//                 const cleanPhone = userData['Phone'].replace(/\D/g, '');
+//                 const cleanContactPhone = userData['Contact Phone'] ? userData['Contact Phone'].replace(/\D/g, '') : null;
+
+//                 if (!cleanPhone) {
+//                     console.log(`❌ Invalid phone number for ${customerId}`);
+//                     importStats.failed++;
+//                     importStats.errors.push({
+//                         customerId,
+//                         errors: ['Invalid phone number format']
+//                     });
+//                     continue;
+//                 }
+
+//                 if (existingUser) {
+//                     console.log(`Updating existing user: ${customerId}`);
+
+//                     try {
+//                         // Update existing user
+//                         existingUser.internalId = userData['Internal ID'] || '';
+//                         existingUser.customerId = customerId;
+//                         existingUser.customerName = userData['Name'] || '';
+//                         existingUser.contactName = userData['Contact Name'] || '';
+//                         existingUser.contactEmail = userData['Contact Email'] || '';
+//                         existingUser.customerEmail = userData['Email'] || '';
+//                         existingUser.CustomerPhoneNo = cleanPhone;
+
+//                         // Clean contact phone
+//                         if (cleanContactPhone) {
+//                             existingUser.contactPhone = parseInt(cleanContactPhone);
+//                         } else {
+//                             existingUser.contactPhone = null;
+//                         }
+
+//                         existingUser.category = userData['Category'] || '';
+
+//                         // Process net terms
+//                         if (userData['Terms']) {
+//                             const cleanTerms = userData['Terms'].replace(/\D/g, '');
+//                             existingUser.netTerms = cleanTerms ? cleanTerms : null;
+//                         } else {
+//                             existingUser.netTerms = null;
+//                         }
+
+//                         existingUser.shippingAddresses = [shippingAddress];
+//                         existingUser.billingAddresses = [billingAddress];
+//                         existingUser.primaryBrand = userData['Primary Brand'] || '';
+
+//                         // Process default shipping rate
+//                         let defaultShippingRate = null;
+//                         if (userData['Default Shipping Rate']) {
+//                             const shippingRate = userData['Default Shipping Rate'];
+//                             if (shippingRate.toLowerCase() === 'free') {
+//                                 defaultShippingRate = '0';
+//                             } else {
+//                                 const rateMatch = shippingRate.match(/(\d+\.?\d*)/);
+//                                 defaultShippingRate = rateMatch ? rateMatch[1] : null;
+//                             }
+//                         }
+//                         existingUser.defaultShippingRate = defaultShippingRate;
+
+//                         existingUser.orderApproval = userData['Order Approval'] || 'N/A';
+//                         existingUser.comments = userData['Comments'] || 'No comments';
+//                         existingUser.inactive = userData['Inactive'] === 'Yes' || userData['Inactive'] === 'true' || userData['Inactive'] === '1';
+
+//                         await existingUser.save({ validateBeforeSave: false });
+//                         console.log(`✓ User with ID ${customerId} updated.`);
+
+//                         // Process pricing group discounts for existing user
+//                         await processPricingGroupDiscounts(customerId, existingUser._id, markupDiscounts);
+
+//                         importStats.successful++;
+//                     } catch (updateError) {
+//                         console.error(`❌ Error updating user ${customerId}:`, updateError.message);
+//                         importStats.failed++;
+//                         importStats.errors.push({
+//                             customerId,
+//                             errors: [updateError.message]
+//                         });
+//                     }
+//                     continue;
+//                 }
+
+//                 console.log(`Creating new user: ${customerId}`);
+
+//                 // Process default shipping rate for new user
+//                 let defaultShippingRate = null;
+//                 if (userData['Default Shipping Rate']) {
+//                     const shippingRate = userData['Default Shipping Rate'];
+//                     if (shippingRate.toLowerCase() === 'free') {
+//                         defaultShippingRate = '0';
+//                     } else {
+//                         const rateMatch = shippingRate.match(/(\d+\.?\d*)/);
+//                         defaultShippingRate = rateMatch ? rateMatch[1] : null;
+//                     }
+//                 }
+
+//                 // Process net terms
+//                 let netTermsValue = null;
+//                 if (userData['Terms']) {
+//                     const cleanTerms = userData['Terms'].replace(/\D/g, '');
+//                     netTermsValue = cleanTerms ? cleanTerms : null;
+//                 }
+
+//                 // Create new user
+//                 const newUser = new User({
+//                     internalId: userData['Internal ID'] || '',
+//                     customerId: customerId,
+//                     customerName: userData['Name'] || '',
+//                     contactName: userData['Contact Name'] || '',
+//                     contactEmail: userData['Contact Email'] || '',
+//                     customerEmail: userData['Email'] || '',
+//                     CustomerPhoneNo: cleanPhone,
+//                     contactPhone: cleanContactPhone ? parseInt(cleanContactPhone) : null,
+//                     category: userData['Category'] || '',
+//                     netTerms: netTermsValue,
+//                     shippingAddresses: [shippingAddress],
+//                     billingAddresses: [billingAddress],
+//                     primaryBrand: userData['Primary Brand'] || '',
+//                     defaultShippingRate: defaultShippingRate,
+//                     orderApproval: userData['Order Approval'] || 'N/A',
+//                     comments: userData['Comments'] || 'No comments',
+//                     inactive: userData['Inactive'] === 'Yes' || userData['Inactive'] === 'true' || userData['Inactive'] === '1',
+//                     password: 'pass123',
+//                     masterPassword: 'master123',
+//                     refreshToken: "",
+//                     role: "CUSTOMER"
+//                 });
+
+//                 const savedUser = await newUser.save();
+//                 console.log(`✓ Successfully created user: ${userData.Name}`);
+
+//                 // Process pricing group discounts for new user
+//                 await processPricingGroupDiscounts(customerId, savedUser._id, markupDiscounts);
+
+//                 importStats.successful++;
+
+//             } catch (err) {
+//                 console.error(`❌ Error processing user ${users[i]?.ID}:`, err.message);
+//                 importStats.failed++;
+//                 importStats.errors.push({
+//                     customerId: users[i]?.ID,
+//                     errors: [err.message]
+//                 });
+//                 continue;
+//             }
+//         }
+
+//         // Clean up uploaded file
+//         fs.unlinkSync(file.path);
+
+//         res.json(new ApiResponse(200, {
+//             importedCount: importStats.successful,
+//             importStats: importStats
+//         }, `Users import completed. Successful: ${importStats.successful}, Failed: ${importStats.failed}`));
 
 //     } catch (error) {
-//         console.error("Error exporting users to CSV:", error.message);
-//         throw new ApiError(500, "Error exporting users to CSV");
+//         // Clean up uploaded file in case of error
+//         if (file && fs.existsSync(file.path)) {
+//             fs.unlinkSync(file.path);
+//         }
+//         console.error("Error in importUsers:", error.message);
+//         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
 //     }
 // };
 
+// Helper function to process pricing group discounts
 
 const importUsers = async (req, res) => {
     const file = req.file;
@@ -756,10 +1032,6 @@ const importUsers = async (req, res) => {
                 // Validate required fields
                 const validationErrors = [];
 
-                // if (!userData['Contact Name'] || userData['Contact Name'].trim() === '') {
-                //     validationErrors.push('Contact Name is required');
-                // }
-
                 if (!userData['Phone'] || userData['Phone'].trim() === '') {
                     validationErrors.push('Phone is required');
                 }
@@ -776,6 +1048,23 @@ const importUsers = async (req, res) => {
                         errors: validationErrors
                     });
                     continue;
+                }
+
+                // Process sales rep assignment
+                let salesRep = null;
+                const salesRepEmail = userData['sales manager'];
+
+                if (salesRepEmail && salesRepEmail.trim() !== '') {
+                    try {
+                        salesRep = await SalesRep.findOne({ email: salesRepEmail.trim() });
+                        if (salesRep) {
+                            console.log(`✓ Found sales rep: ${salesRep.name} (${salesRep.email})`);
+                        } else {
+                            console.log(`⚠️ Sales rep not found with email: ${salesRepEmail}`);
+                        }
+                    } catch (error) {
+                        console.error(`❌ Error finding sales rep ${salesRepEmail}:`, error.message);
+                    }
                 }
 
                 // Create shipping address object
@@ -915,11 +1204,27 @@ const importUsers = async (req, res) => {
                         existingUser.comments = userData['Comments'] || 'No comments';
                         existingUser.inactive = userData['Inactive'] === 'Yes' || userData['Inactive'] === 'true' || userData['Inactive'] === '1';
 
-                        await existingUser.save({ validateBeforeSave: false });
+                        const updatedUser = await existingUser.save({ validateBeforeSave: false });
                         console.log(`✓ User with ID ${customerId} updated.`);
 
                         // Process pricing group discounts for existing user
                         await processPricingGroupDiscounts(customerId, existingUser._id, markupDiscounts);
+
+                        // Add customer to sales rep if sales rep exists
+                        if (salesRep) {
+                            try {
+                                // Check if customer is already assigned to this sales rep
+                                if (!salesRep.customers.includes(updatedUser._id)) {
+                                    salesRep.customers.push(updatedUser._id);
+                                    await salesRep.save();
+                                    console.log(`✓ Customer ${customerId} added to sales rep ${salesRep.name}`);
+                                } else {
+                                    console.log(`✓ Customer ${customerId} already assigned to sales rep ${salesRep.name}`);
+                                }
+                            } catch (salesRepError) {
+                                console.error(`❌ Error adding customer to sales rep:`, salesRepError.message);
+                            }
+                        }
 
                         importStats.successful++;
                     } catch (updateError) {
@@ -985,6 +1290,22 @@ const importUsers = async (req, res) => {
                 // Process pricing group discounts for new user
                 await processPricingGroupDiscounts(customerId, savedUser._id, markupDiscounts);
 
+                // Add customer to sales rep if sales rep exists
+                if (salesRep) {
+                    try {
+                        // Check if customer is already assigned to this sales rep
+                        if (!salesRep.customers.includes(savedUser._id)) {
+                            salesRep.customers.push(savedUser._id);
+                            await salesRep.save();
+                            console.log(`✓ Customer ${customerId} added to sales rep ${salesRep.name}`);
+                        } else {
+                            console.log(`✓ Customer ${customerId} already assigned to sales rep ${salesRep.name}`);
+                        }
+                    } catch (salesRepError) {
+                        console.error(`❌ Error adding customer to sales rep:`, salesRepError.message);
+                    }
+                }
+
                 importStats.successful++;
 
             } catch (err) {
@@ -1016,7 +1337,6 @@ const importUsers = async (req, res) => {
     }
 };
 
-// Helper function to process pricing group discounts
 const processPricingGroupDiscounts = async (customerId, userId, markupDiscounts) => {
     try {
         console.log(`Processing ${markupDiscounts.length} pricing group discounts for customer ${customerId}`);

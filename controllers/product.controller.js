@@ -18,6 +18,8 @@ import { getProductImagesPaths, getSignedImageUrl } from "../utils/helper.js";
 import { getExtensionFromMime } from "../utils/helper.js";
 import Tax from "../models/tax.schema.js";
 import { compare } from "bcrypt";
+import CSVProcessor from "../utils/csvProcessor.js";
+import os from 'os';
 
 
 
@@ -230,6 +232,7 @@ const createProduct = async (req, res) => {
 
 // Get all products with pagination and filtering
 const getAllProducts = async (req, res) => {
+
     try {
         // Get query parameters with defaults
         const page = parseInt(req.query.page) || 1
@@ -318,8 +321,8 @@ const getAllProducts = async (req, res) => {
 };
 
 const getAllProductsDashboard = async (req, res) => {
-
-    console.log("getAllProductsDashboard")
+    // await Product.deleteMany({});
+    // return res.status(200).json(new ApiResponse(200, null, "Products deleted successfully"));
     try {
         // Get sorting parameters (optional)
         const sortBy = req.query.sortBy || 'createdAt'
@@ -786,6 +789,373 @@ const parsePackTypes = async (typesOfPacksString) => {
 };
 
 // Import products from CSV (Simplified version for reference structure)
+// const importProducts = async (req, res) => {
+//     const file = req.file;
+
+//     if (!file) {
+//         throw new ApiError(400, "No file uploaded");
+//     }
+
+//     try {
+//         const results = [];
+//         const importStats = {
+//             totalRows: 0,
+//             processed: 0,
+//             created: 0,
+//             updated: 0,
+//             skipped: 0,
+//             errors: 0,
+//             errorDetails: []
+//         };
+
+//         // Read the CSV file manually to handle the specific format
+//         const fileContent = fs.readFileSync(file.path, 'utf8');
+//         console.log("Raw file content:", fileContent); // DEBUG
+
+//         const lines = fileContent.split('\n').filter(line => line.trim() !== '');
+//         console.log("All lines:", lines); // DEBUG
+//         console.log("Total lines:", lines.length); // DEBUG
+
+//         // Skip the first two header rows
+//         const dataRows = lines.slice(2);
+//         console.log("Data rows to process:", dataRows); // DEBUG
+//         console.log("Number of data rows:", dataRows.length); // DEBUG
+
+//         for (const [index, row] of dataRows.entries()) {
+//             try {
+//                 console.log(`Processing row ${index + 3}: "${row}"`); // DEBUG
+
+//                 // Parse CSV row manually (since your CSV has quoted fields with commas)
+//                 const columns = [];
+//                 let currentColumn = '';
+//                 let inQuotes = false;
+
+//                 for (let i = 0; i < row.length; i++) {
+//                     const char = row[i];
+
+//                     if (char === '"') {
+//                         inQuotes = !inQuotes;
+//                     } else if (char === ',' && !inQuotes) {
+//                         columns.push(currentColumn.trim());
+//                         currentColumn = '';
+//                     } else {
+//                         currentColumn += char;
+//                     }
+//                 }
+//                 columns.push(currentColumn.trim());
+
+//                 console.log("Parsed columns:", columns); // DEBUG
+//                 console.log("Number of columns:", columns.length); // DEBUG
+
+//                 // Skip empty rows or header rows
+//                 if (columns.length < 5 || !columns[2] || columns[2] === 'Name') {
+//                     console.log(`Skipping row ${index + 3} - insufficient columns or header row`);
+//                     continue;
+//                 }
+
+//                 // CORRECTED COLUMN MAPPING
+//                 // const sequence = columns[0];
+//                 // const internalId = columns[1];
+//                 // const sku = columns[2];
+//                 // const productName = columns[3];
+//                 // const eachPrice = columns[4];
+//                 // const type = columns[5];
+//                 // const primaryUnitsType = columns[6];
+//                 // const sellingUOMUnit = columns[7];
+//                 // const stockLevel = columns[8];
+//                 // const typesOfPacks = columns[9];
+//                 // const excludedUnitsOnStore = columns[10];
+//                 // const pricingGroupName = columns[11];
+//                 // const displayInWebsite = columns[12];
+//                 // const inactive = columns[13];
+//                 // const commerceLevel1 = columns[14];
+//                 // const commerceLevel2 = columns[15];
+//                 // const commerceLevel3 = columns[16];
+//                 // const commerceLevel4 = columns[17];
+//                 // const storeDescription = columns[18];
+//                 // const pageTitle = columns[19];
+//                 // const eachBarcodes = columns[20];
+//                 // const packBarcodes = columns[21];
+//                 // const taxable = columns[22];
+//                 // const comparePrice = columns[23];
+
+//                 const internalId = columns[0];
+//                 const sku = columns[1];
+//                 const productName = columns[2];
+//                 const eachPrice = columns[3];
+//                 const type = columns[4];
+//                 const primaryUnitsType = columns[5];
+//                 const sellingUOMUnit = columns[6];
+//                 const stockLevel = columns[7];
+//                 const typesOfPacks = columns[8];
+//                 const excludedUnitsOnStore = columns[9];
+//                 const pricingGroupName = columns[10];
+//                 const displayInWebsite = columns[11];
+//                 const inactive = columns[12];
+//                 const commerceLevel1 = columns[13];
+//                 const commerceLevel2 = columns[14];
+//                 const commerceLevel3 = columns[15];
+//                 const commerceLevel4 = columns[16];
+//                 const storeDescription = columns[17];
+//                 const pageTitle = columns[18];
+//                 const eachBarcodes = columns[19];
+//                 const packBarcodes = columns[20];
+//                 const taxable = columns[21];
+//                 const comparePrice = columns[22];
+
+//                 // console.log("sequence", sequence);
+//                 console.log("sku", sku);
+//                 console.log("productName", productName);
+//                 console.log("comparePrice", comparePrice);
+
+//                 importStats.totalRows++;
+
+//                 // Skip empty rows
+//                 if (!sku || !productName) {
+//                     console.log(`Skipping row ${index + 3} - missing SKU or product name`);
+//                     importStats.skipped++;
+//                     continue;
+//                 }
+
+//                 // Clean values
+//                 const cleanSku = sku.trim().toUpperCase();
+//                 const cleanProductName = productName.trim();
+//                 const cleanEachPrice = parseFloat(eachPrice?.toString().replace(/[^\d.]/g, "")) || 0;
+//                 const cleanStockLevel = parseInt(stockLevel) || 0;
+//                 const cleanInactive = inactive?.toLowerCase() === "yes";
+//                 const cleanDisplayInWebsite = displayInWebsite?.toLowerCase() === "yes";
+//                 const cleanTaxable = taxable?.toLowerCase() === "taxable";
+
+//                 // Generate path from product name (as per schema)
+//                 const cleanPath = cleanProductName
+//                     .toLowerCase()
+//                     .replace(/[^a-z0-9]+/g, '-')
+//                     .replace(/(^-|-$)/g, '');
+
+//                 console.log(`Processing: ${cleanSku} - ${cleanProductName}`);
+
+//                 // --- FIND OR CREATE REFERENCES ---
+
+//                 // Pricing group
+//                 let pricingGroupDoc = null;
+//                 if (pricingGroupName) {
+//                     pricingGroupDoc = await PricingGroups.findOne({
+//                         name: { $regex: new RegExp(pricingGroupName.trim(), "i") }
+//                     });
+
+//                     if (!pricingGroupDoc) {
+//                         pricingGroupDoc = await PricingGroups.create({
+//                             name: pricingGroupName.trim(),
+//                             slug: pricingGroupName.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+//                         });
+//                         console.log(`Created new pricing group: ${pricingGroupName}`);
+//                     }
+//                 }
+
+//                 // Brand (Commerce Category - Level 1)
+//                 let brandDoc = null;
+//                 if (commerceLevel1) {
+//                     brandDoc = await Brand.findOne({
+//                         name: { $regex: new RegExp(commerceLevel1.trim(), "i") }
+//                     });
+
+//                     if (!brandDoc) {
+//                         brandDoc = await Brand.create({
+//                             name: commerceLevel1.trim(),
+//                             slug: commerceLevel1.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+//                         });
+//                         console.log(`Created new brand: ${commerceLevel1}`);
+//                     }
+//                 }
+
+//                 // Category (Commerce Category - Level 2)
+//                 let categoryDoc = null;
+//                 if (commerceLevel2) {
+//                     categoryDoc = await Category.findOne({
+//                         name: { $regex: new RegExp(commerceLevel2.trim(), "i") }
+//                     });
+
+//                     if (!categoryDoc) {
+//                         categoryDoc = await Category.create({
+//                             name: commerceLevel2.trim(),
+//                             slug: commerceLevel2.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+//                         });
+//                         console.log(`Created new category: ${commerceLevel2}`);
+//                     }
+//                 }
+
+//                 // SubCategory (Commerce Category - Level 3)
+//                 let subCategoryDoc = null;
+//                 if (commerceLevel3) {
+//                     subCategoryDoc = await SubCategory.findOne({
+//                         name: { $regex: new RegExp(commerceLevel3.trim(), "i") }
+//                     });
+
+//                     if (!subCategoryDoc) {
+//                         subCategoryDoc = await SubCategory.create({
+//                             name: commerceLevel3.trim(),
+//                             slug: commerceLevel3.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+//                         });
+//                         console.log(`Created new subcategory: ${commerceLevel3}`);
+//                     }
+//                 }
+
+//                 // SubCategoryTwo (Commerce Category - Level 4)
+//                 let subCategoryTwoDoc = null;
+//                 if (commerceLevel4) {
+//                     subCategoryTwoDoc = await SubCategoryTwo.findOne({
+//                         name: { $regex: new RegExp(commerceLevel4.trim(), "i") }
+//                     });
+
+//                     if (!subCategoryTwoDoc) {
+//                         subCategoryTwoDoc = await SubCategoryTwo.create({
+//                             name: commerceLevel4.trim(),
+//                             slug: commerceLevel4.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+//                         });
+//                         console.log(`Created new subcategory two: ${commerceLevel4}`);
+//                     }
+//                 }
+
+//                 // Enhanced Types of packs parsing - Handle multiple pack types
+//                 let packsTypeDocs = [];
+//                 if (typesOfPacks) {
+//                     console.log(`Processing pack types: ${typesOfPacks}`);
+//                     packsTypeDocs = await parsePackTypes(typesOfPacks);
+//                 }
+
+//                 // Excluded units
+//                 const excludedUnitsDocs = [];
+//                 if (excludedUnitsOnStore) {
+//                     const units = excludedUnitsOnStore.split(",").map(u => u.trim()).filter(u => u);
+//                     for (const unitName of units) {
+//                         const unitDoc = await PacksType.findOne({
+//                             name: { $regex: new RegExp(unitName, "i") }
+//                         });
+
+//                         if (!unitDoc) {
+//                             const newUnitDoc = await PacksType.create({
+//                                 name: unitName,
+//                                 quantity: unitName
+//                             });
+//                             excludedUnitsDocs.push(newUnitDoc._id);
+//                             console.log(`Created new packs type for excluded unit: ${unitName}`);
+//                         } else {
+//                             excludedUnitsDocs.push(unitDoc._id);
+//                         }
+//                     }
+//                 }
+
+//                 // --- UPSERT PRODUCT ---
+//                 const existingProduct = await Product.findOne({ sku: cleanSku });
+
+//                 // Get the images paths from AWS S3
+//                 const imagePaths = await getProductImagesPaths(cleanSku);
+//                 console.log("imagePaths", imagePaths);
+
+//                 // Clean compare price - handle empty strings and convert to number
+//                 let cleanComparePrice = null;
+//                 if (comparePrice && comparePrice.trim() !== '') {
+//                     cleanComparePrice = parseFloat(comparePrice.toString().replace(/[^\d.]/g, "")) || null;
+//                 }
+
+//                 // Calculate tax percentages based on taxable status
+//                 const taxPercentages = cleanTaxable ? 10 : 0;
+
+//                 if (existingProduct) {
+//                     // Update existing product
+//                     existingProduct.internalId = internalId || '';
+//                     existingProduct.ProductName = cleanProductName;
+//                     existingProduct.eachPrice = cleanEachPrice;
+//                     existingProduct.type = type || "Inventory Item";
+//                     existingProduct.primaryUnitsType = primaryUnitsType || '';
+//                     existingProduct.pricingGroup = pricingGroupDoc?._id;
+//                     existingProduct.sellingUOMUnit = sellingUOMUnit || '';
+//                     existingProduct.stockLevel = cleanStockLevel;
+//                     existingProduct.typesOfPacks = packsTypeDocs.map(doc => doc._id);
+//                     existingProduct.excludedUnitsOnStore = excludedUnitsDocs;
+//                     existingProduct.displayInWebsite = cleanDisplayInWebsite;
+//                     existingProduct.inactive = cleanInactive;
+//                     existingProduct.commerceCategoriesOne = brandDoc?._id;
+//                     existingProduct.commerceCategoriesTwo = categoryDoc?._id;
+//                     existingProduct.commerceCategoriesThree = subCategoryDoc?._id;
+//                     existingProduct.commerceCategoriesFour = subCategoryTwoDoc?._id;
+//                     existingProduct.storeDescription = storeDescription || '';
+//                     existingProduct.pageTitle = pageTitle || '';
+//                     existingProduct.eachBarcodes = eachBarcodes || '';
+//                     existingProduct.packBarcodes = packBarcodes || '';
+//                     existingProduct.images = imagePaths;
+//                     existingProduct.path = cleanPath;
+//                     existingProduct.taxable = cleanTaxable;
+//                     existingProduct.taxPercentages = taxPercentages;
+//                     // existingProduct.sequence = sequence ? parseInt(sequence) : null;
+//                     existingProduct.comparePrice = cleanComparePrice;
+
+//                     await existingProduct.save();
+//                     importStats.updated++;
+//                     console.log(`✓ Updated: ${cleanSku}`);
+//                 } else {
+//                     // Create new product
+//                     const newProduct = await Product.create({
+//                         internalId: internalId || '',
+//                         sku: cleanSku,
+//                         ProductName: cleanProductName,
+//                         eachPrice: cleanEachPrice,
+//                         type: type || "Inventory Item",
+//                         primaryUnitsType: primaryUnitsType || '',
+//                         pricingGroup: pricingGroupDoc?._id,
+//                         sellingUOMUnit: sellingUOMUnit || '',
+//                         stockLevel: cleanStockLevel,
+//                         typesOfPacks: packsTypeDocs.map(doc => doc._id),
+//                         excludedUnitsOnStore: excludedUnitsDocs,
+//                         displayInWebsite: cleanDisplayInWebsite,
+//                         inactive: cleanInactive,
+//                         commerceCategoriesOne: brandDoc?._id,
+//                         commerceCategoriesTwo: categoryDoc?._id,
+//                         commerceCategoriesThree: subCategoryDoc?._id,
+//                         commerceCategoriesFour: subCategoryTwoDoc?._id,
+//                         storeDescription: storeDescription || '',
+//                         pageTitle: pageTitle || '',
+//                         eachBarcodes: eachBarcodes || '',
+//                         packBarcodes: packBarcodes || '',
+//                         images: imagePaths,
+//                         path: cleanPath,
+//                         taxable: cleanTaxable,
+//                         taxPercentages: taxPercentages,
+//                         // sequence: sequence ? parseInt(sequence) : null,
+//                         comparePrice: cleanComparePrice
+//                     });
+
+//                     importStats.created++;
+//                     console.log(`✓ Created: ${cleanSku}`);
+//                 }
+
+//                 importStats.processed++;
+
+//             } catch (error) {
+//                 console.error(`❌ Error in row ${index + 3}:`, error.message);
+//                 importStats.errors++;
+//                 importStats.errorDetails.push({
+//                     row: index + 3,
+//                     error: error.message
+//                 });
+//             }
+//         }
+
+//         // Clean up uploaded file
+//         fs.unlinkSync(file.path);
+
+//         console.log("=== IMPORT FINISHED ===", importStats);
+//         res.status(200).json(new ApiResponse(200, { importStats }, "Import completed"));
+
+//     } catch (error) {
+//         // Clean up uploaded file in case of error
+//         if (file && fs.existsSync(file.path)) {
+//             fs.unlinkSync(file.path);
+//         }
+//         throw new ApiError(error.statusCode || 500, error.message);
+//     }
+// };
+
 const importProducts = async (req, res) => {
     const file = req.file;
 
@@ -794,331 +1164,23 @@ const importProducts = async (req, res) => {
     }
 
     try {
-        const results = [];
-        const importStats = {
-            totalRows: 0,
-            processed: 0,
-            created: 0,
-            updated: 0,
-            skipped: 0,
-            errors: 0,
-            errorDetails: []
-        };
+        console.log(`Starting parallel CSV import for: ${file.originalname}`);
 
-        // Read the CSV file manually to handle the specific format
-        const fileContent = fs.readFileSync(file.path, 'utf8');
-        console.log("Raw file content:", fileContent); // DEBUG
+        // Use optimal worker count based on CPU cores
+        const numWorkers = os.cpus().length - 1;
+        const processor = new CSVProcessor(numWorkers);
 
-        const lines = fileContent.split('\n').filter(line => line.trim() !== '');
-        console.log("All lines:", lines); // DEBUG
-        console.log("Total lines:", lines.length); // DEBUG
-
-        // Skip the first two header rows
-        const dataRows = lines.slice(2);
-        console.log("Data rows to process:", dataRows); // DEBUG
-        console.log("Number of data rows:", dataRows.length); // DEBUG
-
-        for (const [index, row] of dataRows.entries()) {
-            try {
-                console.log(`Processing row ${index + 3}: "${row}"`); // DEBUG
-
-                // Parse CSV row manually (since your CSV has quoted fields with commas)
-                const columns = [];
-                let currentColumn = '';
-                let inQuotes = false;
-
-                for (let i = 0; i < row.length; i++) {
-                    const char = row[i];
-
-                    if (char === '"') {
-                        inQuotes = !inQuotes;
-                    } else if (char === ',' && !inQuotes) {
-                        columns.push(currentColumn.trim());
-                        currentColumn = '';
-                    } else {
-                        currentColumn += char;
-                    }
-                }
-                columns.push(currentColumn.trim());
-
-                console.log("Parsed columns:", columns); // DEBUG
-                console.log("Number of columns:", columns.length); // DEBUG
-
-                // Skip empty rows or header rows
-                if (columns.length < 5 || !columns[2] || columns[2] === 'Name') {
-                    console.log(`Skipping row ${index + 3} - insufficient columns or header row`);
-                    continue;
-                }
-
-                // CORRECTED COLUMN MAPPING
-                const sequence = columns[0];
-                const internalId = columns[1];
-                const sku = columns[2];
-                const productName = columns[3];
-                const eachPrice = columns[4];
-                const type = columns[5];
-                const primaryUnitsType = columns[6];
-                const sellingUOMUnit = columns[7];
-                const stockLevel = columns[8];
-                const typesOfPacks = columns[9];
-                const excludedUnitsOnStore = columns[10];
-                const pricingGroupName = columns[11];
-                const displayInWebsite = columns[12];
-                const inactive = columns[13];
-                const commerceLevel1 = columns[14];
-                const commerceLevel2 = columns[15];
-                const commerceLevel3 = columns[16];
-                const commerceLevel4 = columns[17];
-                const storeDescription = columns[18];
-                const pageTitle = columns[19];
-                const eachBarcodes = columns[20];
-                const packBarcodes = columns[21];
-                const taxable = columns[22];
-                const comparePrice = columns[23];
-
-                console.log("sequence", sequence);
-                console.log("sku", sku);
-                console.log("productName", productName);
-                console.log("comparePrice", comparePrice);
-
-                importStats.totalRows++;
-
-                // Skip empty rows
-                if (!sku || !productName) {
-                    console.log(`Skipping row ${index + 3} - missing SKU or product name`);
-                    importStats.skipped++;
-                    continue;
-                }
-
-                // Clean values
-                const cleanSku = sku.trim().toUpperCase();
-                const cleanProductName = productName.trim();
-                const cleanEachPrice = parseFloat(eachPrice?.toString().replace(/[^\d.]/g, "")) || 0;
-                const cleanStockLevel = parseInt(stockLevel) || 0;
-                const cleanInactive = inactive?.toLowerCase() === "yes";
-                const cleanDisplayInWebsite = displayInWebsite?.toLowerCase() === "yes";
-                const cleanTaxable = taxable?.toLowerCase() === "taxable";
-
-                // Generate path from product name (as per schema)
-                const cleanPath = cleanProductName
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, '-')
-                    .replace(/(^-|-$)/g, '');
-
-                console.log(`Processing: ${cleanSku} - ${cleanProductName}`);
-
-                // --- FIND OR CREATE REFERENCES ---
-
-                // Pricing group
-                let pricingGroupDoc = null;
-                if (pricingGroupName) {
-                    pricingGroupDoc = await PricingGroups.findOne({
-                        name: { $regex: new RegExp(pricingGroupName.trim(), "i") }
-                    });
-
-                    if (!pricingGroupDoc) {
-                        pricingGroupDoc = await PricingGroups.create({
-                            name: pricingGroupName.trim(),
-                            slug: pricingGroupName.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                        });
-                        console.log(`Created new pricing group: ${pricingGroupName}`);
-                    }
-                }
-
-                // Brand (Commerce Category - Level 1)
-                let brandDoc = null;
-                if (commerceLevel1) {
-                    brandDoc = await Brand.findOne({
-                        name: { $regex: new RegExp(commerceLevel1.trim(), "i") }
-                    });
-
-                    if (!brandDoc) {
-                        brandDoc = await Brand.create({
-                            name: commerceLevel1.trim(),
-                            slug: commerceLevel1.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                        });
-                        console.log(`Created new brand: ${commerceLevel1}`);
-                    }
-                }
-
-                // Category (Commerce Category - Level 2)
-                let categoryDoc = null;
-                if (commerceLevel2) {
-                    categoryDoc = await Category.findOne({
-                        name: { $regex: new RegExp(commerceLevel2.trim(), "i") }
-                    });
-
-                    if (!categoryDoc) {
-                        categoryDoc = await Category.create({
-                            name: commerceLevel2.trim(),
-                            slug: commerceLevel2.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                        });
-                        console.log(`Created new category: ${commerceLevel2}`);
-                    }
-                }
-
-                // SubCategory (Commerce Category - Level 3)
-                let subCategoryDoc = null;
-                if (commerceLevel3) {
-                    subCategoryDoc = await SubCategory.findOne({
-                        name: { $regex: new RegExp(commerceLevel3.trim(), "i") }
-                    });
-
-                    if (!subCategoryDoc) {
-                        subCategoryDoc = await SubCategory.create({
-                            name: commerceLevel3.trim(),
-                            slug: commerceLevel3.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                        });
-                        console.log(`Created new subcategory: ${commerceLevel3}`);
-                    }
-                }
-
-                // SubCategoryTwo (Commerce Category - Level 4)
-                let subCategoryTwoDoc = null;
-                if (commerceLevel4) {
-                    subCategoryTwoDoc = await SubCategoryTwo.findOne({
-                        name: { $regex: new RegExp(commerceLevel4.trim(), "i") }
-                    });
-
-                    if (!subCategoryTwoDoc) {
-                        subCategoryTwoDoc = await SubCategoryTwo.create({
-                            name: commerceLevel4.trim(),
-                            slug: commerceLevel4.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                        });
-                        console.log(`Created new subcategory two: ${commerceLevel4}`);
-                    }
-                }
-
-                // Enhanced Types of packs parsing - Handle multiple pack types
-                let packsTypeDocs = [];
-                if (typesOfPacks) {
-                    console.log(`Processing pack types: ${typesOfPacks}`);
-                    packsTypeDocs = await parsePackTypes(typesOfPacks);
-                }
-
-                // Excluded units
-                const excludedUnitsDocs = [];
-                if (excludedUnitsOnStore) {
-                    const units = excludedUnitsOnStore.split(",").map(u => u.trim()).filter(u => u);
-                    for (const unitName of units) {
-                        const unitDoc = await PacksType.findOne({
-                            name: { $regex: new RegExp(unitName, "i") }
-                        });
-
-                        if (!unitDoc) {
-                            const newUnitDoc = await PacksType.create({
-                                name: unitName,
-                                quantity: unitName
-                            });
-                            excludedUnitsDocs.push(newUnitDoc._id);
-                            console.log(`Created new packs type for excluded unit: ${unitName}`);
-                        } else {
-                            excludedUnitsDocs.push(unitDoc._id);
-                        }
-                    }
-                }
-
-                // --- UPSERT PRODUCT ---
-                const existingProduct = await Product.findOne({ sku: cleanSku });
-
-                // Get the images paths from AWS S3
-                const imagePaths = await getProductImagesPaths(cleanSku);
-                console.log("imagePaths", imagePaths);
-
-                // Clean compare price - handle empty strings and convert to number
-                let cleanComparePrice = null;
-                if (comparePrice && comparePrice.trim() !== '') {
-                    cleanComparePrice = parseFloat(comparePrice.toString().replace(/[^\d.]/g, "")) || null;
-                }
-
-                // Calculate tax percentages based on taxable status
-                const taxPercentages = cleanTaxable ? 10 : 0;
-
-                if (existingProduct) {
-                    // Update existing product
-                    existingProduct.internalId = internalId || '';
-                    existingProduct.ProductName = cleanProductName;
-                    existingProduct.eachPrice = cleanEachPrice;
-                    existingProduct.type = type || "Inventory Item";
-                    existingProduct.primaryUnitsType = primaryUnitsType || '';
-                    existingProduct.pricingGroup = pricingGroupDoc?._id;
-                    existingProduct.sellingUOMUnit = sellingUOMUnit || '';
-                    existingProduct.stockLevel = cleanStockLevel;
-                    existingProduct.typesOfPacks = packsTypeDocs.map(doc => doc._id);
-                    existingProduct.excludedUnitsOnStore = excludedUnitsDocs;
-                    existingProduct.displayInWebsite = cleanDisplayInWebsite;
-                    existingProduct.inactive = cleanInactive;
-                    existingProduct.commerceCategoriesOne = brandDoc?._id;
-                    existingProduct.commerceCategoriesTwo = categoryDoc?._id;
-                    existingProduct.commerceCategoriesThree = subCategoryDoc?._id;
-                    existingProduct.commerceCategoriesFour = subCategoryTwoDoc?._id;
-                    existingProduct.storeDescription = storeDescription || '';
-                    existingProduct.pageTitle = pageTitle || '';
-                    existingProduct.eachBarcodes = eachBarcodes || '';
-                    existingProduct.packBarcodes = packBarcodes || '';
-                    existingProduct.images = imagePaths;
-                    existingProduct.path = cleanPath;
-                    existingProduct.taxable = cleanTaxable;
-                    existingProduct.taxPercentages = taxPercentages;
-                    existingProduct.sequence = sequence ? parseInt(sequence) : null;
-                    existingProduct.comparePrice = cleanComparePrice;
-
-                    await existingProduct.save();
-                    importStats.updated++;
-                    console.log(`✓ Updated: ${cleanSku}`);
-                } else {
-                    // Create new product
-                    const newProduct = await Product.create({
-                        internalId: internalId || '',
-                        sku: cleanSku,
-                        ProductName: cleanProductName,
-                        eachPrice: cleanEachPrice,
-                        type: type || "Inventory Item",
-                        primaryUnitsType: primaryUnitsType || '',
-                        pricingGroup: pricingGroupDoc?._id,
-                        sellingUOMUnit: sellingUOMUnit || '',
-                        stockLevel: cleanStockLevel,
-                        typesOfPacks: packsTypeDocs.map(doc => doc._id),
-                        excludedUnitsOnStore: excludedUnitsDocs,
-                        displayInWebsite: cleanDisplayInWebsite,
-                        inactive: cleanInactive,
-                        commerceCategoriesOne: brandDoc?._id,
-                        commerceCategoriesTwo: categoryDoc?._id,
-                        commerceCategoriesThree: subCategoryDoc?._id,
-                        commerceCategoriesFour: subCategoryTwoDoc?._id,
-                        storeDescription: storeDescription || '',
-                        pageTitle: pageTitle || '',
-                        eachBarcodes: eachBarcodes || '',
-                        packBarcodes: packBarcodes || '',
-                        images: imagePaths,
-                        path: cleanPath,
-                        taxable: cleanTaxable,
-                        taxPercentages: taxPercentages,
-                        sequence: sequence ? parseInt(sequence) : null,
-                        comparePrice: cleanComparePrice
-                    });
-
-                    importStats.created++;
-                    console.log(`✓ Created: ${cleanSku}`);
-                }
-
-                importStats.processed++;
-
-            } catch (error) {
-                console.error(`❌ Error in row ${index + 3}:`, error.message);
-                importStats.errors++;
-                importStats.errorDetails.push({
-                    row: index + 3,
-                    error: error.message
-                });
-            }
-        }
+        const importStats = await processor.processFile(file.path);
 
         // Clean up uploaded file
         fs.unlinkSync(file.path);
 
-        console.log("=== IMPORT FINISHED ===", importStats);
-        res.status(200).json(new ApiResponse(200, { importStats }, "Import completed"));
+        console.log("=== PARALLEL IMPORT FINISHED ===", importStats);
+
+        res.status(200).json(new ApiResponse(200, {
+            importStats,
+            message: `Processed ${importStats.totalRows} rows using ${numWorkers} workers`
+        }, "Import completed successfully"));
 
     } catch (error) {
         // Clean up uploaded file in case of error
@@ -1128,6 +1190,7 @@ const importProducts = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message);
     }
 };
+
 
 // const importProducts = async (req, res) => {
 //     const file = req.file;

@@ -74,7 +74,7 @@ router.route('/update-user-details/:id').put(verifyAdmin, updateUserDetails);
 
 router.route('/create-single-user').post(verifyAdmin, createSingleUser);
 
-router.route('/get-all-users').get(verifyAdmin, getAllUsers);
+router.route('/get-all-users').get( getAllUsers);
 
 router.route('/chnage-user-password/:id').patch(verifyAdmin, changeUsersPassword);
 

@@ -34,7 +34,8 @@ const createCategory = async (req, res) => {
 }
 
 const getCategories = async (req, res) => {
-
+    // await Category.deleteMany({});
+    // return res.json(new ApiResponse(200, null, "Categories deleted successfully"));
     try {
         const categories = await Category.find()
             .populate("brand", "name")
