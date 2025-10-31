@@ -11,7 +11,12 @@ const wishlistSchema = new mongoose.Schema({
             product: {
                 type: mongoose.Schema.Types.ObjectId,
                 ref: "Product",
-                required: true,
+                default: null
+            },
+            productGroup: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "ProductGroup",
+                default: null
             },
             packQuentity: {
                 type: Number,

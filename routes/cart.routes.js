@@ -13,7 +13,7 @@ const router = Router();
 
 router.route('/add-to-cart').post(addToCart);
 
-router.route('/remove-from-cart/:customerId/:productId').put(removeFromCart);
+router.route('/remove-from-cart/:customerId').put(removeFromCart);
 
 router.route('/update-quantity-in-cart').post(updateQuantityInCart);
 

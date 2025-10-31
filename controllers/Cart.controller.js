@@ -4,11 +4,32 @@ import ApiResponse from "../utils/apiResponse.js";
 import Product from "../models/products.schema.js";
 
 const addToCart = async (req, res) => {
-    const { productId, quantity, customerId, packQuentity, unitsQuantity, totalQuantity, packType, amount, discountType, discountPercentages } = req.body;
+    const {
+        productId,
+        productGroupId,
+        quantity,
+        customerId,
+        packQuentity,
+        unitsQuantity,
+        totalQuantity,
+        packType,
+        amount,
+        discountType,
+        discountPercentages
+    } = req.body;
 
     console.log("req.body", req.body);
 
     try {
+        // Validate that either productId or productGroupId is provided, but not both
+        if (!productId && !productGroupId) {
+            throw new ApiError(400, "Either productId or productGroupId is required");
+        }
+
+        if (productId && productGroupId) {
+            throw new ApiError(400, "Cannot provide both productId and productGroupId");
+        }
+
         let cart = await Cart.findOne({ customer: customerId });
 
         if (!cart) {
@@ -17,107 +38,181 @@ const addToCart = async (req, res) => {
                 customer: customerId,
                 cartItems: [
                     {
-                        product: productId,
-                        quantity,
+                        product: productId || null,
+                        productGroup: productGroupId || null,
+                        quantity: quantity || 1,
                         packQuentity,
                         unitsQuantity,
                         totalQuantity,
                         packType,
                         amount,
-                        discountType,
-                        discountPercentages
+                        discountType: discountType || "",
+                        discountPercentages: discountPercentages || 0
                     }
                 ]
             });
 
             await newCart.save();
 
-            // Populate product details before returning
-            await newCart.populate('cartItems.product');
+            // Populate both product and product group details before returning
+            await newCart.populate([
+                { path: 'cartItems.product', model: 'Product' },
+                { path: 'cartItems.productGroup', model: 'ProductGroup' }
+            ]);
 
-            return res.json(new ApiResponse(200, newCart, "Product added to cart successfully"));
+            return res.json(new ApiResponse(200, newCart, "Item added to cart successfully"));
         } else {
-            // Check if product already exists in cart
-            const cartItem = cart.cartItems.find(item => item.product.toString() === productId);
+            // Check if item already exists in cart based on productId OR productGroupId
+            const cartItem = cart.cartItems.find(item => {
+                if (productId) {
+                    return item.product && item.product.toString() === productId;
+                } else if (productGroupId) {
+                    return item.productGroup && item.productGroup.toString() === productGroupId;
+                }
+                return false;
+            });
 
             if (cartItem) {
                 // Update existing cart item
-                cartItem.quantity += quantity;
+                cartItem.quantity += (quantity || 1);
                 cartItem.packQuentity = packQuentity;
                 cartItem.unitsQuantity = unitsQuantity;
                 cartItem.totalQuantity = totalQuantity;
                 cartItem.packType = packType;
                 cartItem.amount = amount;
-                cartItem.discountType = discountType;
-                cartItem.discountPercentages = discountPercentages;
+                cartItem.discountType = discountType || "";
+                cartItem.discountPercentages = discountPercentages || 0;
 
                 await cart.save();
 
-                // Populate product details before returning
-                await cart.populate('cartItems.product');
+                // Populate both product and product group details before returning
+                await cart.populate([
+                    { path: 'cartItems.product', model: 'Product' },
+                    { path: 'cartItems.productGroup', model: 'ProductGroup' }
+                ]);
 
-                return res.json(new ApiResponse(200, cart, "Product quantity updated in cart successfully"));
+                return res.json(new ApiResponse(200, cart, "Item quantity updated in cart successfully"));
             } else {
                 // Add new item to existing cart
                 cart.cartItems.push({
-                    product: productId,
-                    quantity,
+                    product: productId || null,
+                    productGroup: productGroupId || null,
+                    quantity: quantity || 1,
                     packQuentity,
                     unitsQuantity,
                     totalQuantity,
                     packType,
                     amount,
-                    discountType,
-                    discountPercentages
+                    discountType: discountType || "",
+                    discountPercentages: discountPercentages || 0
                 });
 
                 await cart.save();
 
-                // Populate product details before returning
-                await cart.populate('cartItems.product');
+                // Populate both product and product group details before returning
+                await cart.populate([
+                    { path: 'cartItems.product', model: 'Product' },
+                    { path: 'cartItems.productGroup', model: 'ProductGroup' }
+                ]);
 
-                return res.json(new ApiResponse(200, cart, "Product added to cart successfully"));
+                return res.json(new ApiResponse(200, cart, "Item added to cart successfully"));
             }
         }
     } catch (error) {
+        console.error("Error adding to cart:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
 
 const removeFromCart = async (req, res) => {
-    const { customerId, productId } = req.params;
+    const { customerId } = req.params;
+    const { productId, productGroupId } = req.body;
 
-    console.log("Cart ID:", customerId);
+    console.log("Customer ID:", customerId);
     console.log("Product ID to remove:", productId);
+    console.log("Product Group ID to remove:", productGroupId);
+
     try {
+        // Validate that either productId or productGroupId is provided, but not both
+        if (!productId && !productGroupId) {
+            throw new ApiError(400, "Either productId or productGroupId is required");
+        }
+
+        if (productId && productGroupId) {
+            throw new ApiError(400, "Cannot provide both productId and productGroupId");
+        }
+
         const cart = await Cart.findOne({ customer: customerId });
         if (!cart) {
             throw new ApiError(404, "Cart not found");
         }
-        const updatedCart = await Cart.findOneAndUpdate({ customer: customerId }, { $pull: { cartItems: { product: productId } } }, { new: true });
-        if (!updatedCart) {
-            throw new ApiError(404, "Product not found in cart");
+
+        let updateQuery;
+        if (productId) {
+            updateQuery = { $pull: { cartItems: { product: productId } } };
+        } else {
+            updateQuery = { $pull: { cartItems: { productGroup: productGroupId } } };
         }
-        return res.json(new ApiResponse(200, updatedCart, "Product removed from cart successfully"));
+
+        const updatedCart = await Cart.findOneAndUpdate(
+            { customer: customerId },
+            updateQuery,
+            { new: true }
+        ).populate([
+            { path: 'cartItems.product', model: 'Product' },
+            { path: 'cartItems.productGroup', model: 'ProductGroup' }
+        ]);
+
+        if (!updatedCart) {
+            throw new ApiError(404, "Item not found in cart");
+        }
+
+        return res.json(new ApiResponse(200, updatedCart, "Item removed from cart successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
 
 const updateQuantityInCart = async (req, res) => {
-    const { productId, quantity, customerId } = req.body;
+    const { productId, productGroupId, quantity, customerId } = req.body;
+
     try {
+        // Validate that either productId or productGroupId is provided, but not both
+        if (!productId && !productGroupId) {
+            throw new ApiError(400, "Either productId or productGroupId is required");
+        }
+
+        if (productId && productGroupId) {
+            throw new ApiError(400, "Cannot provide both productId and productGroupId");
+        }
+
         const cart = await Cart.findOne({ customer: customerId });
         if (!cart) {
             throw new ApiError(404, "Cart not found");
         }
-        const cartItem = cart.cartItems.find(item => item.product.toString() === productId);
+
+        const cartItem = cart.cartItems.find(item => {
+            if (productId) {
+                return item.product && item.product.toString() === productId;
+            } else {
+                return item.productGroup && item.productGroup.toString() === productGroupId;
+            }
+        });
+
         if (!cartItem) {
-            throw new ApiError(404, "Product not found in cart");
+            throw new ApiError(404, "Item not found in cart");
         }
+
         cartItem.quantity = quantity;
         await cart.save();
-        return res.json(new ApiResponse(200, cart, "Product quantity updated in cart successfully"));
+
+        // Populate both product and product group details before returning
+        await cart.populate([
+            { path: 'cartItems.product', model: 'Product' },
+            { path: 'cartItems.productGroup', model: 'ProductGroup' }
+        ]);
+
+        return res.json(new ApiResponse(200, cart, "Item quantity updated in cart successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
@@ -128,10 +223,17 @@ const clearCart = async (req, res) => {
 
     console.log("Customer ID:", customerId);
     try {
-        const cart = await Cart.findOneAndDelete({ customer: customerId });
+        // Instead of deleting the cart, clear the cartItems array
+        const cart = await Cart.findOneAndUpdate(
+            { customer: customerId },
+            { $set: { cartItems: [] } },
+            { new: true }
+        );
+
         if (!cart) {
             throw new ApiError(404, "Cart not found");
         }
+
         return res.json(new ApiResponse(200, cart, "Cart cleared successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
@@ -143,42 +245,122 @@ const getCartByCustomerId = async (req, res) => {
 
     try {
         const cart = await Cart.findOne({ customer: customerId })
-            .populate({
-                path: 'cartItems.product',
-                populate: [
-                    { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
-                    { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
-                    { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
-                    { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
-                    { path: 'typesOfPacks', model: 'PacksType', select: 'name quantity _id' }
-                ]
-            })
+            .populate([
+                {
+                    path: 'cartItems.product',
+                    model: 'Product',
+                    populate: [
+                        { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+                        { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+                        { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+                        { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+                        { path: 'typesOfPacks', model: 'PacksType', select: 'name quantity _id' }
+                    ]
+                },
+                {
+                    path: 'cartItems.productGroup',
+                    model: 'ProductGroup',
+                    populate: [
+                        { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+                        { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+                        { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+                        { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+                        {
+                            path: 'products',
+                            model: 'Product',
+                            select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit'
+                        }
+                    ]
+                }
+            ]);
 
         if (!cart) {
-            return res.json(new ApiResponse(404, [], "Cart not found"));
+            return res.json(new ApiResponse(200, { cartItems: [] }, "Cart is empty"));
         }
 
-        console.log("customers cart ", cart)
+        console.log("customers cart ", cart);
 
-        const productsWithImageUrls = await Promise.all(
-            cart.cartItems.map(async (p) => {
-                const obj = p.toObject();
+        // Process cart items with safe image handling for both products and product groups
+        const processedCartItems = await Promise.all(
+            cart.cartItems.map(async (item) => {
+                const itemObj = item.toObject();
 
-                if (Array.isArray(p.product.images)) {
-                    const sku1Images = p.product.images.filter(img => img.includes("_1"));
-                    if (sku1Images.length > 0) {
-                        obj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                // Process product images
+                if (item.product && item.product._id) {
+                    const product = item.product;
+
+                    // Safe image processing for products
+                    if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                        const sku1Images = product.images.filter(img => img && img.includes("_1"));
+                        if (sku1Images.length > 0) {
+                            itemObj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                        } else {
+                            // Use the first available image if no _1 image found
+                            itemObj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                        }
                     } else {
-                        obj.product.images = [];
+                        // Set default image if no images available
+                        itemObj.product.images = null;
                     }
                 }
 
-                return obj;
+                // Process product group images
+                if (item.productGroup && item.productGroup._id) {
+                    const productGroup = item.productGroup;
+
+                    // Process product group thumbnail
+                    if (productGroup.thumbnail) {
+                        itemObj.productGroup.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroup.thumbnail}`;
+                    } else {
+                        itemObj.productGroup.thumbnail = null;
+                    }
+
+                    // Process product group images array
+                    if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
+                        itemObj.productGroup.images = productGroup.images.map(img =>
+                            `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
+                        );
+                    } else {
+                        itemObj.productGroup.images = [];
+                    }
+
+                    // Process images for products within the product group
+                    if (productGroup.products && Array.isArray(productGroup.products)) {
+                        itemObj.productGroup.products = productGroup.products.map(product => {
+                            const productObj = { ...product.toObject ? product.toObject() : product };
+
+                            // Safe image processing for products in group
+                            if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                                const sku1Images = product.images.filter(img => img && img.includes("_1"));
+                                if (sku1Images.length > 0) {
+                                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                                } else {
+                                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                                }
+                            } else {
+                                productObj.images = null;
+                            }
+
+                            return productObj;
+                        });
+                    }
+                }
+
+                return itemObj;
             })
         );
 
-        return res.json(new ApiResponse(200, productsWithImageUrls, "Cart retrieved successfully"));
+        // const response = {
+        //     _id: cart._id,
+        //     customer: cart.customer,
+        //     cartItems: processedCartItems,
+        //     createdAt: cart.createdAt,
+        //     updatedAt: cart.updatedAt
+        // };
+
+        return res.json(new ApiResponse(200, processedCartItems, "Cart retrieved successfully"));
     } catch (error) {
+        console.error("Error fetching cart:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
@@ -194,7 +376,11 @@ const removeOutOfStockItems = async (req, res) => {
             });
         }
 
-        const cart = await Cart.findOne({ customer: customerId });
+        const cart = await Cart.findOne({ customer: customerId })
+            .populate([
+                { path: 'cartItems.product', model: 'Product' },
+                { path: 'cartItems.productGroup', model: 'ProductGroup' }
+            ]);
 
         if (!cart) {
             return res.status(404).json({
@@ -204,21 +390,55 @@ const removeOutOfStockItems = async (req, res) => {
         }
 
         const itemsBeforeRemoval = cart.cartItems.length;
-        const outOfStockProducts = [];
+        const outOfStockItems = [];
         const itemsToKeep = [];
 
-        // Check each cart item's product stock level in real-time
+        // Check each cart item's stock level in real-time
         for (const item of cart.cartItems) {
-            const product = await Product.findById(item.product).select('stockLevel ProductName sku');
+            let isInStock = false;
 
-            if (product && product.stockLevel > 0) {
+            if (item.product && item.product._id) {
+                // Check individual product stock
+                const product = await Product.findById(item.product._id).select('stockLevel ProductName sku');
+                if (product && product.stockLevel > 0) {
+                    isInStock = true;
+                } else {
+                    outOfStockItems.push({
+                        itemId: item.product._id,
+                        name: product?.ProductName || 'Unknown Product',
+                        sku: product?.sku || 'N/A',
+                        type: 'product'
+                    });
+                }
+            } else if (item.productGroup && item.productGroup._id) {
+                // Check product group stock (minimum stock of all products in group)
+                const productGroup = await ProductGroup.findById(item.productGroup._id)
+                    .populate('products', 'stockLevel ProductName sku');
+
+                if (productGroup && productGroup.products && productGroup.products.length > 0) {
+                    const minStock = Math.min(...productGroup.products.map(p => p.stockLevel || 0));
+                    if (minStock > 0) {
+                        isInStock = true;
+                    } else {
+                        outOfStockItems.push({
+                            itemId: item.productGroup._id,
+                            name: productGroup?.name || 'Unknown Product Group',
+                            sku: productGroup?.slug || 'N/A',
+                            type: 'productGroup'
+                        });
+                    }
+                } else {
+                    outOfStockItems.push({
+                        itemId: item.productGroup._id,
+                        name: productGroup?.name || 'Unknown Product Group',
+                        sku: productGroup?.slug || 'N/A',
+                        type: 'productGroup'
+                    });
+                }
+            }
+
+            if (isInStock) {
                 itemsToKeep.push(item);
-            } else {
-                outOfStockProducts.push({
-                    productId: item.product,
-                    productName: product?.ProductName || 'Unknown',
-                    sku: product?.sku || 'N/A'
-                });
             }
         }
 
@@ -235,12 +455,12 @@ const removeOutOfStockItems = async (req, res) => {
                 customer: cart.customer,
                 cartItems: cart.cartItems,
                 removedCount,
-                removedProducts: outOfStockProducts
+                removedItems: outOfStockItems
             }
         });
 
     } catch (error) {
-        console.error('Error removing out-of-stock items (realtime):', error);
+        console.error('Error removing out-of-stock items:', error);
         return res.status(500).json({
             statusCode: 500,
             message: "An error occurred while removing out-of-stock items",
@@ -257,71 +477,106 @@ const getPaginatedCartByCustomerId = async (req, res) => {
 
     try {
         const cart = await Cart.findOne({ customer: customerId })
-            .populate({
-                path: 'cartItems.product',
-                populate: [
-                    { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
-                    { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
-                    { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
-                    { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
-                    { path: 'typesOfPacks', model: 'PacksType', select: 'name quantity _id' }
-                ]
-            });
+            .populate([
+                {
+                    path: 'cartItems.product',
+                    model: 'Product',
+                    populate: [
+                        { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+                        { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+                        { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+                        { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+                        { path: 'typesOfPacks', model: 'PacksType', select: 'name quantity _id' }
+                    ]
+                },
+                {
+                    path: 'cartItems.productGroup',
+                    model: 'ProductGroup',
+                    populate: [
+                        { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+                        { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+                        { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+                        { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+                        {
+                            path: 'products',
+                            model: 'Product',
+                            select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit taxable taxPercentages'
+                        }
+                    ]
+                }
+            ]);
 
         if (!cart) {
-            throw new ApiError(404, "Cart not found");
+            return res.json(new ApiResponse(200, { items: [], totals: {}, pagination: {} }, "Cart is empty"));
         }
 
         // Get total items count
         const totalItems = cart.cartItems.length;
         const totalPages = Math.ceil(totalItems / limit);
 
-        // Calculate total amount for ALL cart items (not just paginated ones)
-        const totalAmount = cart.cartItems.reduce((sum, item) => {
-            const itemTotal = item.packQuentity * item.unitsQuantity * item.amount;
-            return sum + itemTotal;
-        }, 0);
+        // Calculate totals for ALL cart items
+        let totalAmount = 0;
+        let totalTax = 0;
+        let totalQuantity = 0;
 
-        // Calculate total tax for ALL cart items
-        const totalTax = cart.cartItems.reduce((sum, item) => {
-            if (!item.product.taxable || !item.product.taxPercentages) {
-                return sum;
+        cart.cartItems.forEach(item => {
+            const itemQuantity = item.packQuentity * item.unitsQuantity;
+            const itemSubtotal = itemQuantity * item.amount;
+
+            totalAmount += itemSubtotal;
+            totalQuantity += itemQuantity;
+
+            // Calculate tax for products (product groups don't have direct tax)
+            if (item.product && item.product._id && item.product.taxable && item.product.taxPercentages) {
+                const productSubtotal = itemQuantity * item.product.eachPrice;
+                totalTax += (productSubtotal * item.product.taxPercentages) / 100;
             }
-            const itemSubtotal = item.packQuentity * item.unitsQuantity * item.product.eachPrice;
-            return sum + ((itemSubtotal * item.product.taxPercentages) / 100);
-        }, 0);
+        });
 
-        // Calculate grand total (subtotal + tax)
         const grandTotal = totalAmount + totalTax;
-
-        // Calculate total quantity for ALL cart items
-        const totalQuantity = cart.cartItems.reduce((sum, item) => {
-            return sum + (item.packQuentity * item.unitsQuantity);
-        }, 0);
 
         // Paginate cart items
         const paginatedItems = cart.cartItems.slice(skip, skip + limit);
 
         // Process images for paginated items
-        const productsWithImageUrls = await Promise.all(
-            paginatedItems.map(async (p) => {
-                const obj = p.toObject();
+        const processedItems = await Promise.all(
+            paginatedItems.map(async (item) => {
+                const itemObj = item.toObject();
 
-                if (Array.isArray(p.product.images)) {
-                    const sku1Images = p.product.images.filter(img => img.includes("_1"));
-                    if (sku1Images.length > 0) {
-                        obj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                // Process product images
+                if (item.product && item.product._id) {
+                    const product = item.product;
+                    if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                        const sku1Images = product.images.filter(img => img && img.includes("_1"));
+                        if (sku1Images.length > 0) {
+                            itemObj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                        } else {
+                            itemObj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                        }
                     } else {
-                        obj.product.images = [];
+                        itemObj.product.images = null;
                     }
                 }
 
-                return obj;
+                // Process product group images
+                if (item.productGroup && item.productGroup._id) {
+                    const productGroup = item.productGroup;
+                    if (productGroup.thumbnail) {
+                        itemObj.productGroup.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroup.thumbnail}`;
+                    }
+                    if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
+                        itemObj.productGroup.images = productGroup.images.map(img =>
+                            `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
+                        );
+                    }
+                }
+
+                return itemObj;
             })
         );
 
         const responseData = {
-            items: productsWithImageUrls,
+            items: processedItems,
             totals: {
                 subtotal: totalAmount,
                 tax: totalTax,
@@ -340,11 +595,10 @@ const getPaginatedCartByCustomerId = async (req, res) => {
 
         return res.json(new ApiResponse(200, responseData, "Cart retrieved successfully"));
     } catch (error) {
+        console.error("Error fetching paginated cart:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
-
-
 
 const getAllUsersWithCartItems = async (req, res) => {
     try {
@@ -352,9 +606,11 @@ const getAllUsersWithCartItems = async (req, res) => {
         const cartsWithItems = await Cart.find({
             'cartItems.0': { $exists: true } // This ensures cartItems array is not empty
         })
-            .populate({
-                path: 'customer',
-            })
+            .populate('customer')
+            .populate([
+                { path: 'cartItems.product', model: 'Product' },
+                { path: 'cartItems.productGroup', model: 'ProductGroup' }
+            ])
             .lean()
             .sort({ createdAt: -1 });
 
@@ -366,10 +622,13 @@ const getAllUsersWithCartItems = async (req, res) => {
                 totalCartItems: cart.cartItems.length,
                 cartItems: cart.cartItems.map(item => ({
                     productId: item.product,
+                    productGroupId: item.productGroup,
                     packQuantity: item.packQuentity,
                     packType: item.packType,
                     unitsQuantity: item.unitsQuantity,
-                    totalQuantity: item.totalQuantity
+                    totalQuantity: item.totalQuantity,
+                    amount: item.amount,
+                    itemType: item.product ? 'product' : 'productGroup'
                 }))
             };
         });
@@ -388,6 +647,7 @@ const getAllUsersWithCartItems = async (req, res) => {
         ));
 
     } catch (error) {
+        console.error("Error fetching users with cart items:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };

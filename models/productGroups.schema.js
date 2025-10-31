@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 import mongooseAggregatePaginate from "mongoose-aggregate-paginate-v2";
 
 const productGroupSchema = new mongoose.Schema({
+    sku: {
+        type: String,
+        required: true,
+        trim: true,
+        unique: true,
+    },
     name: {
         type: String,
         required: true,
@@ -107,7 +113,7 @@ const productGroupSchema = new mongoose.Schema({
         type: Number,
         default: null
     }
-}, { 
+}, {
     timestamps: true,
     toJSON: { virtuals: true },
     toObject: { virtuals: true }

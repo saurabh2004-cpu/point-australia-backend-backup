@@ -5,7 +5,7 @@ import Product from "../models/products.schema.js";
 import { exportPricingGroupDiscounts } from "./pricingGroupsDiscounts.controller.js";
 import { s3 } from '../app.js';
 import { getExtensionFromMime } from "../utils/helper.js";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import PricingGroups from "../models/pricingGroups.schema.js";
 import Brand from "../models/brand.schema.js";
 import Category from "../models/category.schema.js";
@@ -17,6 +17,7 @@ import Tax from "../models/tax.schema.js";
 const createProductGroup = async (req, res, next) => {
     try {
         const {
+            sku,
             name,
             slug,
             products,
@@ -39,7 +40,7 @@ const createProductGroup = async (req, res, next) => {
         console.log("Files received:", req.files);
 
         // Validate required fields
-        if ([name, slug].some((field) => !field || field.trim() === "")) {
+        if ([name, slug, sku].some((field) => !field || field.trim() === "")) {
             throw new ApiError(400, "Name and slug are required");
         }
 
@@ -130,9 +131,9 @@ const createProductGroup = async (req, res, next) => {
         // Handle image uploads
         const imageUrls = [];
 
-        // Upload thumbnail to S3
+        // Upload thumbnail to S3 as sku_1
         const thumbnailExt = getExtensionFromMime(thumbnailFile.mimetype);
-        const thumbnailKey = `product-group-images/${slug.trim()}_thumbnail.${thumbnailExt}`;
+        const thumbnailKey = `product-group-images/${sku}_1.${thumbnailExt}`;
 
         const thumbnailCommand = new PutObjectCommand({
             Bucket: process.env.S3_BUCKET_NAME,
@@ -142,30 +143,33 @@ const createProductGroup = async (req, res, next) => {
         });
 
         await s3.send(thumbnailCommand);
-        const thumbnailUrl = `${slug.trim()}_thumbnail.${thumbnailExt}`;
 
-        // Upload additional images if provided
-        if (req.files.images && Array.isArray(req.files.images)) {
+        // Store just the filename for thumbnail (sku_1)
+        const thumbnailFilename = `${sku}_1.${thumbnailExt}`;
+
+        // Upload additional images if provided (starting from sku_2)
+        if (req.files.images && Array.isArray(req.files.images) && req.files.images.length > 0) {
             const imageFiles = req.files.images;
 
             for (let i = 0; i < imageFiles.length; i++) {
                 const file = imageFiles[i];
                 const imageExt = getExtensionFromMime(file.mimetype);
-                const key = `product-group-images/${slug.trim()}_${i + 1}.${imageExt}`;
+                // Start from sku_2, sku_3, etc.
+                const imageNumber = i + 2;
+                const imageKey = `product-group-images/${sku}_${imageNumber}.${imageExt}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
-                    Key: key,
+                    Key: imageKey,
                     Body: file.buffer,
                     ContentType: file.mimetype,
                 });
 
                 await s3.send(command);
-                file.buffer = null;
 
-                const fileUrl = `${slug.trim()}_${i + 1}.${imageExt}`;
-                console.log("Image uploaded to S3:", fileUrl);
-                imageUrls.push(fileUrl);
+                const imageFilename = `${sku}_${imageNumber}.${imageExt}`;
+                console.log("Additional image uploaded to S3:", imageFilename);
+                imageUrls.push(imageFilename);
             }
         }
 
@@ -183,14 +187,15 @@ const createProductGroup = async (req, res, next) => {
 
         // Create product group with all fields
         const productGroupData = {
+            sku: sku.trim(),
             name: name.trim(),
             slug: slug.trim(),
             products: productsArray,
             price: parseFloat(price),
             eachPrice: parseFloat(eachPrice),
             comparePrice: comparePrice ? parseFloat(comparePrice) : null,
-            thumbnail: thumbnailUrl,
-            images: imageUrls,
+            thumbnail: thumbnailFilename, // Store sku_1 as thumbnail
+            images: imageUrls, // Store sku_2, sku_3, etc. as side images
             commerceCategoriesOne: commerceCategoriesOne && commerceCategoriesOne.trim() !== '' ? commerceCategoriesOne : null,
             commerceCategoriesTwo: commerceCategoriesTwo && commerceCategoriesTwo.trim() !== '' ? commerceCategoriesTwo : null,
             commerceCategoriesThree: commerceCategoriesThree && commerceCategoriesThree.trim() !== '' ? commerceCategoriesThree : null,
@@ -242,6 +247,7 @@ const updateProductGroup = async (req, res, next) => {
     try {
         const { id } = req.params;
         const {
+            sku,
             name,
             slug,
             products,
@@ -264,7 +270,7 @@ const updateProductGroup = async (req, res, next) => {
         console.log("Files received:", req.files);
 
         // Validate required fields
-        if ([name, slug].some((field) => !field || field.trim() === "")) {
+        if ([name, slug, sku].some((field) => !field || field.trim() === "")) {
             throw new ApiError(400, "Name and slug are required");
         }
 
@@ -367,10 +373,10 @@ const updateProductGroup = async (req, res, next) => {
         if (req.files && req.files.productGroupThumbnail) {
             const thumbnailFile = req.files.productGroupThumbnail[0];
             const thumbnailExt = getExtensionFromMime(thumbnailFile.mimetype);
-            const thumbnailKey = `product-group-images/${slug.trim()}_thumbnail.${thumbnailExt}`;
+            const thumbnailKey = `product-group-images/${sku}_thumbnail.${thumbnailExt}`;
 
             // Delete old thumbnail from S3 if it exists and has different name
-            if (productGroup.thumbnail && productGroup.thumbnail !== `${slug.trim()}_thumbnail.${thumbnailExt}`) {
+            if (productGroup.thumbnail && productGroup.thumbnail !== `${sku}_thumbnail.${thumbnailExt}`) {
                 const oldThumbnailKey = `product-group-images/${productGroup.thumbnail}`;
                 try {
                     const deleteCommand = new DeleteObjectCommand({
@@ -392,7 +398,7 @@ const updateProductGroup = async (req, res, next) => {
             });
 
             await s3.send(thumbnailCommand);
-            thumbnailUrl = `${slug.trim()}_thumbnail.${thumbnailExt}`;
+            thumbnailUrl = `${sku}_thumbnail.${thumbnailExt}`;
 
             // Update thumbnail in images array (if it exists there)
             if (imageUrls.length > 0) {
@@ -440,7 +446,7 @@ const updateProductGroup = async (req, res, next) => {
             for (let i = 0; i < imageFiles.length; i++) {
                 const file = imageFiles[i];
                 const imageExt = getExtensionFromMime(file.mimetype);
-                const key = `product-group-images/${slug.trim()}_${i + 1}.${imageExt}`;
+                const key = `product-group-images/${sku}_${i + 1}.${imageExt}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -452,7 +458,7 @@ const updateProductGroup = async (req, res, next) => {
                 await s3.send(command);
                 file.buffer = null;
 
-                const fileUrl = `${slug.trim()}_${i + 1}.${imageExt}`;
+                const fileUrl = `${sku}_${i + 1}.${imageExt}`;
                 console.log("Image uploaded to S3:", fileUrl);
                 newImageUrls.push(fileUrl);
             }
@@ -473,6 +479,7 @@ const updateProductGroup = async (req, res, next) => {
         }
 
         // Update all fields
+        productGroup.sku = sku.trim();
         productGroup.name = name.trim();
         productGroup.slug = slug.trim();
         productGroup.products = productsArray;
@@ -524,54 +531,65 @@ const updateProductGroup = async (req, res, next) => {
     }
 };
 
-// Helper function to add full S3 URLs to product group
-const addS3UrlsToProductGroup = async (productGroup) => {
-    const productGroupObj = productGroup.toObject ? productGroup.toObject() : { ...productGroup };
+// Helper function to add S3 URLs to product group with sku_1 as thumbnail and others as side images
+const addS3UrlsToProductGroup = (productGroup) => {
+    try {
+        // Create a plain JavaScript object from the mongoose document
+        const productGroupObj = productGroup.toObject ? productGroup.toObject() : { ...productGroup };
 
-    // Add full S3 URL for thumbnail
-    if (productGroupObj.thumbnail) {
-        productGroupObj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroupObj.thumbnail}`;
-    }
+        // Build base S3 URL
+        const baseS3Url = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com`;
 
-    // Add full S3 URLs for product group images array
-    if (productGroupObj.images && Array.isArray(productGroupObj.images)) {
-        productGroupObj.images = productGroupObj.images.map(
-            (img) =>
-                `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
-        );
-    }
-
-    // Populate products and add their images with full S3 URLs
-    if (productGroupObj.products && productGroupObj.products.length > 0) {
-        const populatedProducts = await Product.find({
-            _id: { $in: productGroupObj.products }
-        }).populate('pricingGroup', 'name slug')
-            .populate('commerceCategoriesOne', 'name slug')
-            .populate('commerceCategoriesTwo', 'name slug')
-            .populate('commerceCategoriesThree', 'name slug')
-            .populate('typesOfPacks')
-            .populate('commerceCategoriesFour')
-            .populate('badge');
-
-        productGroupObj.products = populatedProducts.map(product => {
-            const productObj = product.toObject ? product.toObject() : { ...product };
-
-            // Add full S3 URLs for product images
-            if (productObj.images && productObj.images.length > 0) {
-                productObj.images = productObj.images.map(
-                    (img) =>
-                        `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
-                );
+        // Handle thumbnail URL (sku_1)
+        if (productGroupObj.thumbnail) {
+            // Check if it's already a full URL
+            if (productGroupObj.thumbnail.startsWith('http')) {
+                productGroupObj.thumbnailUrl = productGroupObj.thumbnail;
             } else {
-                productObj.images = [];
+                // If it's just a filename, construct the full URL
+                productGroupObj.thumbnailUrl = `${baseS3Url}/product-group-images/${productGroupObj.thumbnail}`;
             }
+        } else {
+            productGroupObj.thumbnailUrl = null;
+        }
 
-            return productObj;
+        // Handle images array URLs (sku_2, sku_3, etc.)
+        productGroupObj.imageUrls = [];
+
+        // If images array exists and has items
+        if (productGroupObj.images && Array.isArray(productGroupObj.images) && productGroupObj.images.length > 0) {
+            productGroupObj.images.forEach(image => {
+                if (image && image.trim() !== '') {
+                    // Check if it's already a full URL
+                    if (image.startsWith('http')) {
+                        productGroupObj.imageUrls.push(image);
+                    } else {
+                        // If it's just a filename, construct the full URL
+                        productGroupObj.imageUrls.push(`${baseS3Url}/product-group-images/${image}`);
+                    }
+                }
+            });
+        }
+
+        // If no additional images but we have a thumbnail, use only the thumbnail
+        // Don't duplicate the thumbnail in imageUrls array
+        // The thumbnail is sku_1 and side images start from sku_2
+
+        console.log("Generated URLs for product group:", {
+            sku: productGroupObj.sku,
+            thumbnail: productGroupObj.thumbnail,
+            thumbnailUrl: productGroupObj.thumbnailUrl,
+            sideImages: productGroupObj.images,
+            sideImageUrls: productGroupObj.imageUrls
         });
-    }
 
-    return productGroupObj;
-}
+        return productGroupObj;
+    } catch (error) {
+        console.error("Error adding S3 URLs to product group:", error);
+        // Return the original product group
+        return productGroup.toObject ? productGroup.toObject() : { ...productGroup };
+    }
+};
 
 const getProductGroupById = async (req, res, next) => {
     try {
@@ -770,6 +788,12 @@ const searchProductGroups = async (req, res) => {
                             $regex: searchTerm,
                             $options: 'i'
                         }
+                    },
+                    {
+                        sku: {
+                            $regex: searchTerm,
+                            $options: 'i'
+                        }
                     }
                 ]
             });
@@ -792,16 +816,21 @@ const searchProductGroups = async (req, res) => {
         // Add price range filter
         const priceConditions = [];
         if (minPrice) {
-            priceConditions.push({ price: { $gte: parseFloat(minPrice) } });
+            priceConditions.push({ eachPrice: { $gte: parseFloat(minPrice) } });
         }
         if (maxPrice) {
-            priceConditions.push({ price: { $lte: parseFloat(maxPrice) } });
+            priceConditions.push({ eachPrice: { $lte: parseFloat(maxPrice) } });
         }
         if (priceConditions.length > 0) {
             matchConditions.push({
                 $and: priceConditions
             });
         }
+
+        // Add display in website filter
+        matchConditions.push({
+            displayInWebsite: true
+        });
 
         const aggregationPipeline = [
             {
@@ -858,11 +887,15 @@ const searchProductGroups = async (req, res) => {
             },
             {
                 $project: {
+                    sku: 1,
                     _id: 1,
                     name: 1,
                     slug: 1,
                     price: 1,
+                    eachPrice: 1,
+                    comparePrice: 1,
                     thumbnail: 1,
+                    images: 1,
                     productsCount: 1,
                     products: {
                         $map: {
@@ -873,6 +906,7 @@ const searchProductGroups = async (req, res) => {
                                 sku: '$$product.sku',
                                 ProductName: '$$product.ProductName',
                                 eachPrice: '$$product.eachPrice',
+                                stockLevel: '$$product.stockLevel',
                                 images: '$$product.images'
                             }
                         }
@@ -917,26 +951,34 @@ const searchProductGroups = async (req, res) => {
             }
         );
 
-        // Alternative approach if aggregatePaginate is not available
-        // const totalCount = await ProductGroup.aggregate([
-        //     ...aggregationPipeline,
-        //     { $count: 'totalCount' }
-        // ]);
-
-        // const productGroups = await ProductGroup.aggregate([
-        //     ...aggregationPipeline,
-        //     { $skip: skip },
-        //     { $limit: limitNumber }
-        // ]);
-
-        // Process thumbnail images with S3 URLs
+        // Process thumbnail images with S3 URLs - FIXED: Use correct folder name
         const productGroupsWithImageUrls = await Promise.all(
             result.docs.map(async (productGroup) => {
                 const obj = { ...productGroup };
 
-                // Process product group thumbnail
-                if (obj.thumbnail) {
-                    obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group/${obj.thumbnail}`;
+                // Process product group thumbnail - FIXED: Use correct folder name
+                if (obj.thumbnail && typeof obj.thumbnail === 'string') {
+                    // Check if it's already a full URL
+                    if (obj.thumbnail.startsWith('http')) {
+                        // Already a full URL, keep as is
+                    } else {
+                        // Construct full URL with correct folder
+                        obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${obj.thumbnail}`;
+                    }
+                }
+
+                // Process additional images
+                if (obj.images && Array.isArray(obj.images)) {
+                    obj.images = obj.images.map(image => {
+                        if (image && typeof image === 'string') {
+                            if (image.startsWith('http')) {
+                                return image;
+                            } else {
+                                return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${image}`;
+                            }
+                        }
+                        return image;
+                    });
                 }
 
                 // Process product images within the group
@@ -945,12 +987,20 @@ const searchProductGroups = async (req, res) => {
                         obj.products.map(async (product) => {
                             const productObj = { ...product };
 
-                            // Process product images - take the first image
+                            // Process product images
                             if (productObj.images && Array.isArray(productObj.images) && productObj.images.length > 0) {
-                                const firstImage = productObj.images[0];
-                                productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${firstImage}`;
+                                productObj.images = productObj.images.map(img => {
+                                    if (img && typeof img === 'string') {
+                                        if (img.startsWith('http')) {
+                                            return img;
+                                        } else {
+                                            return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`;
+                                        }
+                                    }
+                                    return img;
+                                });
                             } else {
-                                productObj.images = null;
+                                productObj.images = [];
                             }
 
                             return productObj;
@@ -1158,6 +1208,7 @@ const getProductGroupsByFilters = async (req, res) => {
         // Format response
         const response = {
             productGroups: productGroupsWithImageUrls.map(productGroup => ({
+                sku: productGroup.sku,
                 _id: productGroup._id,
                 name: productGroup.name,
                 slug: productGroup.slug,
@@ -1204,6 +1255,98 @@ const getProductGroupsByFilters = async (req, res) => {
 };
 
 
+// For checking only product groups bulk stock
+const checkProductGroupsBulkStock = async (req, res) => {
+    const { ids } = req.body;
+
+    try {
+        // Validate input
+        if (!ids || !Array.isArray(ids) || ids.length === 0) {
+            return res.json(new ApiResponse(400, null, "Product Group IDs array is required"));
+        }
+
+        // Fetch all product groups with populated products
+        const productGroups = await ProductGroup.find({ _id: { $in: ids } }).populate('products');
+
+        if (!productGroups || productGroups.length === 0) {
+            return res.json(new ApiResponse(404, null, "No product groups found"));
+        }
+
+        // Separate product groups into in-stock and out-of-stock
+        const inStock = [];
+        const outOfStock = [];
+
+        productGroups.forEach(group => {
+            // Check if all products in the group have sufficient stock
+            let allProductsInStock = true;
+            let minStockLevel = Infinity;
+            const productStockDetails = [];
+
+            group.products.forEach(product => {
+                const productStock = product.stockLevel || 0;
+                productStockDetails.push({
+                    _id: product._id,
+                    sku: product.sku,
+                    ProductName: product.ProductName,
+                    stockLevel: productStock
+                });
+
+                if (productStock <= 0) {
+                    allProductsInStock = false;
+                }
+                if (productStock < minStockLevel) {
+                    minStockLevel = productStock;
+                }
+            });
+
+            const groupStockInfo = {
+                _id: group._id,
+                sku: group.sku,
+                name: group.name,
+                stockLevel: minStockLevel,
+                type: 'productGroup',
+                products: productStockDetails,
+                allProductsInStock: allProductsInStock
+            };
+
+            if (!allProductsInStock) {
+                outOfStock.push(groupStockInfo);
+            } else {
+                inStock.push(groupStockInfo);
+            }
+        });
+
+        // Check if any requested IDs weren't found
+        const foundIds = productGroups.map(g => g._id.toString());
+        const notFound = ids.filter(id => !foundIds.includes(id.toString()));
+
+        const responseData = {
+            inStock,
+            outOfStock,
+            notFound: notFound.length > 0 ? notFound : [],
+            summary: {
+                total: ids.length,
+                inStockCount: inStock.length,
+                outOfStockCount: outOfStock.length,
+                notFoundCount: notFound.length
+            }
+        };
+
+        res.json(new ApiResponse(
+            200,
+            responseData,
+            outOfStock.length > 0
+                ? `${outOfStock.length} product group(s) out of stock`
+                : "All product groups in stock"
+        ));
+
+    } catch (error) {
+        console.error("Error checking bulk product group stock status:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
 export {
     createProductGroup,
     updateProductGroup,
@@ -1214,5 +1357,6 @@ export {
     getProductsOfProductGroup,
     removeProductFromProductGroup,
     searchProductGroups,
-    getProductGroupsByFilters
+    getProductGroupsByFilters,
+    checkProductGroupsBulkStock
 }
