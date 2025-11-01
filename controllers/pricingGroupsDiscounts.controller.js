@@ -115,7 +115,7 @@ const createPricingGroupsDiscount = async (req, res) => {
                 if (!user) return null;
 
                 // Check if this pricing group already exists in user's markupDiscount
-                const existingMarkupIndex = user.markupDiscount.findIndex(
+                const existingMarkupIndex = user?.markupDiscount?.findIndex(
                     item => item.pricingGroup && item.pricingGroup.toString() === pricingGroupId
                 );
 
@@ -498,9 +498,18 @@ const updateCustomersPercentage = async (req, res) => {
     const { customerId, pricingGroupDiscountId } = req.params;
     const { percentage } = req.body;
 
-    // Validate percentage format
-    const percentageValue = parseFloat(percentage.toString().replace(/[+-]/g, ''));
-    if (isNaN(percentageValue) || percentageValue <= 0 || percentageValue > 100) {
+    // Validate percentage format - allow both positive and negative percentages
+    const percentageStr = percentage.toString().trim();
+
+    // Check if it matches format like +10, -10, 10, +5.5, -5.5
+    const percentageRegex = /^[+-]?\d+(\.\d+)?$/;
+    if (!percentageRegex.test(percentageStr.replace(/[+-]/, ''))) {
+        return res.json(new ApiResponse(400, null, "Invalid percentage format. Must be a number with optional + or - sign"));
+    }
+
+    // Extract the numeric value for validation
+    const numericValue = parseFloat(percentageStr.replace(/[+-]/, ''));
+    if (isNaN(numericValue) || numericValue < 0 || numericValue > 100) {
         return res.json(new ApiResponse(400, null, "Invalid percentage value. Must be between 0 and 100"));
     }
 
@@ -520,7 +529,7 @@ const updateCustomersPercentage = async (req, res) => {
                 "customers.user": customerId
             },
             {
-                $set: { "customers.$.percentage": percentage }
+                $set: { "customers.$.percentage": percentageStr }
             },
             {
                 new: true
@@ -538,33 +547,36 @@ const updateCustomersPercentage = async (req, res) => {
             return res.json(new ApiResponse(404, null, "User not found"));
         }
 
+        // FIX: Ensure markupDiscount is an array (handle null case)
+        const currentMarkupDiscount = Array.isArray(user.markupDiscount) ? user.markupDiscount : [];
+
         // Check if this pricing group already exists in user's markupDiscount
-        const existingMarkupIndex = user.markupDiscount.findIndex(
-            item => item.pricingGroup && item.pricingGroup.toString() === pricingGroupId.toString()
+        const existingMarkupIndex = currentMarkupDiscount.findIndex(
+            item => item && item.pricingGroup && item.pricingGroup.toString() === pricingGroupId.toString()
         );
 
         let updatedMarkupDiscount;
 
         if (existingMarkupIndex > -1) {
             // Update existing entry
-            updatedMarkupDiscount = [...user.markupDiscount];
+            updatedMarkupDiscount = [...currentMarkupDiscount];
             updatedMarkupDiscount[existingMarkupIndex] = {
                 pricingGroup: pricingGroupId,
-                percentage: percentage
+                percentage: percentageStr
             };
         } else {
             // Add new entry
             updatedMarkupDiscount = [
-                ...user.markupDiscount,
+                ...currentMarkupDiscount,
                 {
                     pricingGroup: pricingGroupId,
-                    percentage: percentage
+                    percentage: percentageStr
                 }
             ];
         }
 
         // Update the user
-        await User.findByIdAndUpdate(
+        const updatedUser = await User.findByIdAndUpdate(
             customerId,
             {
                 $set: { markupDiscount: updatedMarkupDiscount }
@@ -572,9 +584,15 @@ const updateCustomersPercentage = async (req, res) => {
             { new: true }
         );
 
-        console.log(`Updated user ${customerId} with markupDiscount for pricing group ${pricingGroupId}: ${percentage}`);
+        console.log(`Updated user ${customerId} with markupDiscount for pricing group ${pricingGroupId}: ${percentageStr}`);
 
-        return res.json(new ApiResponse(200, updatedDiscount, "Pricing group discount updated successfully"));
+        return res.json(new ApiResponse(200, {
+            pricingGroupDiscount: updatedDiscount,
+            user: {
+                _id: updatedUser._id,
+                markupDiscount: updatedUser.markupDiscount
+            }
+        }, "Pricing group discount updated successfully"));
     } catch (error) {
         console.error('Update customer percentage error:', error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
@@ -741,11 +759,16 @@ const importPricingGroupDiscounts = async (req, res) => {
 
                     console.log(`Processing Pricing Group: ${pricingGroupName} - ${priceLevelStr}`);
 
-                    // Convert the price level to percentage value
-                    // CSV contains decimal values like 0.1 (10%) or -0.1 (-10%)
-                    const priceLevelValue = parseFloat(priceLevelStr);
+                    // CORRECTED: Parse percentage value directly from string like "5%", "10%", "20%"
+                    let percentageValue;
 
-                    if (isNaN(priceLevelValue)) {
+                    // Remove any percentage signs and trim whitespace
+                    const cleanPriceLevel = priceLevelStr.replace('%', '').trim();
+
+                    // Parse as float
+                    percentageValue = parseFloat(cleanPriceLevel);
+
+                    if (isNaN(percentageValue)) {
                         console.log(`❌ Invalid price level for ${pricingGroupName}: ${priceLevelStr}`);
                         importStats.skippedDiscounts++;
                         importStats.errorDetails.push({
@@ -757,10 +780,7 @@ const importPricingGroupDiscounts = async (req, res) => {
                         continue;
                     }
 
-                    // Convert decimal to percentage (0.1 becomes 10, -0.1 becomes -10)
-                    const percentageValue = priceLevelValue * 100;
-
-                    // Format as string with + or - sign
+                    // CORRECTED: Format percentage with + or - sign
                     let percentage;
                     if (percentageValue > 0) {
                         percentage = `+${percentageValue}`;
@@ -770,7 +790,7 @@ const importPricingGroupDiscounts = async (req, res) => {
                         percentage = `+0`; // Zero case
                     }
 
-                    console.log(`Converted ${priceLevelValue} to percentage: ${percentage}`);
+                    console.log(`Converted "${priceLevelStr}" to percentage: ${percentage}`);
 
                     // Find or create the pricing group
                     let pricingGroupDoc = await PricingGroups.findOne({
@@ -887,7 +907,7 @@ const importPricingGroupDiscounts = async (req, res) => {
                             customerId: customerId,
                             userId: customerDoc._id,
                             percentage: percentage,
-                            originalPriceLevel: priceLevelValue,
+                            originalPriceLevel: priceLevelStr,
                             action: isNewDiscount ? 'created' : 'updated',
                             timestamp: new Date()
                         };

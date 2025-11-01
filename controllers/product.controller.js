@@ -230,7 +230,7 @@ const createProduct = async (req, res) => {
     }
 };
 
-// Get all products with pagination and filtering
+// Get all products with pagination and filtering frontend
 const getAllProducts = async (req, res) => {
 
     try {
@@ -340,6 +340,7 @@ const getAllProductsDashboard = async (req, res) => {
                 { path: "commerceCategoriesTwo" },
                 { path: "commerceCategoriesThree" },
                 { path: "typesOfPacks" },
+                { path: "badge" }
             ])
             .sort(sortOptions)
 
@@ -1165,21 +1166,24 @@ const importProducts = async (req, res) => {
 
     try {
         console.log(`Starting parallel CSV import for: ${file.originalname}`);
+        console.log(`File size: ${file.size} bytes`);
 
-        // Use optimal worker count based on CPU cores
-        const numWorkers = os.cpus().length - 1;
-        const processor = new CSVProcessor(numWorkers);
-
+        const processor = new CSVProcessor();
         const importStats = await processor.processFile(file.path);
 
         // Clean up uploaded file
         fs.unlinkSync(file.path);
 
-        console.log("=== PARALLEL IMPORT FINISHED ===", importStats);
+        console.log("=== FINAL IMPORT SUMMARY ===");
+        console.log(`Total Processed: ${importStats.totalProcessed}`);
+        console.log(`Products Created: ${importStats.totalCreated}`);
+        console.log(`Products Updated: ${importStats.totalUpdated}`);
+        console.log(`Rows Skipped: ${importStats.totalSkipped}`);
+        console.log(`Errors: ${importStats.totalErrors}`);
 
         res.status(200).json(new ApiResponse(200, {
             importStats,
-            message: `Processed ${importStats.totalRows} rows using ${numWorkers} workers`
+            message: `Import completed: ${importStats.totalCreated} created, ${importStats.totalUpdated} updated, ${importStats.totalErrors} errors`
         }, "Import completed successfully"));
 
     } catch (error) {
@@ -1187,6 +1191,7 @@ const importProducts = async (req, res) => {
         if (file && fs.existsSync(file.path)) {
             fs.unlinkSync(file.path);
         }
+        console.error("Import failed:", error);
         throw new ApiError(error.statusCode || 500, error.message);
     }
 };
@@ -1532,7 +1537,8 @@ const exportProductsCSV = async (req, res) => {
         // Create CSV header rows (exactly matching the import format)
         const headerRow1 = ',,SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
-        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        // const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
 
 
 
@@ -1542,7 +1548,7 @@ const exportProductsCSV = async (req, res) => {
         // Add product rows
         for (const product of products) {
             const row = [
-                product.sequence || '',
+                // product.sequence || '',
                 product.internalId || '',
                 product.sku || '',
                 product.ProductName || '',
@@ -1634,7 +1640,8 @@ const exportProductsByCategories = async (req, res) => {
         // Create CSV header rows (exactly matching the import format)
         const headerRow1 = ',,SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
-        const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        // const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
 
         // Prepare CSV content
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -1642,7 +1649,7 @@ const exportProductsByCategories = async (req, res) => {
         // Add product rows
         for (const product of products) {
             const row = [
-                product.sequence || '',
+                // product.sequence || '',
                 product.internalId || '',
                 product.sku || '',
                 product.ProductName || '',

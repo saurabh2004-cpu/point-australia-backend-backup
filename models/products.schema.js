@@ -10,14 +10,14 @@ const productSchema = new mongoose.Schema(
         },
         sku: {
             type: String,
-            required: true,
+            // required: true,
             unique: true,
             trim: true,
             uppercase: true
         },
         ProductName: {
             type: String,
-            required: true,
+            // required: true,
             trim: true
         },
 
