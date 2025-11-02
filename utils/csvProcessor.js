@@ -15,17 +15,23 @@ export class CSVProcessor {
 
     splitCSV(filePath) {
         console.log("=== STARTING PROCESS FILE ===");
-        console.log("Current file directory (__dirname):", __dirname);
-        console.log("Current working directory:", process.cwd());
-
+        
         const fileData = fs.readFileSync(filePath, "utf8");
         const lines = fileData.split(/\r?\n/);
         console.log("Total lines in file:", lines.length);
 
-        // Skip header rows (first 3 lines)
-        const header = lines[0];
-        const dataRows = lines.slice(3).filter(row => row.trim() && !row.startsWith(',,,'));
-        console.log("Data rows after filtering:", dataRows.length);
+        // More robust filtering for data rows
+        const dataRows = lines.slice(3) // Skip header rows
+            .filter(row => {
+                const trimmed = row.trim();
+                // Skip empty rows and rows that are mostly commas (empty CSV rows)
+                return trimmed && 
+                       !trimmed.startsWith(',,,') && 
+                       trimmed.split(',').filter(col => col.trim()).length >= 3; // At least 3 non-empty columns
+            });
+        
+        console.log("Valid data rows after filtering:", dataRows.length);
+        console.log("Rows skipped during filtering:", lines.length - 3 - dataRows.length);
 
         const workersCount = this.numWorkers;
         const chunkSize = Math.ceil(dataRows.length / workersCount);
@@ -36,7 +42,7 @@ export class CSVProcessor {
         }
 
         console.log(`Split ${dataRows.length} rows into ${chunks.length} chunks`);
-        return { header, chunks };
+        return { header: lines[0], chunks };
     }
 
     async processFile(filePath) {
@@ -129,13 +135,6 @@ export class CSVProcessor {
         console.log(`Rows skipped: ${totals.totalSkipped}`);
         console.log(`Errors: ${totals.totalErrors}`);
         
-        if (totals.errors.length > 0) {
-            console.log("=== ERROR DETAILS ===");
-            totals.errors.forEach(err => {
-                console.log(`Chunk ${err.chunk}, Row ${err.row || 'N/A'}, SKU: ${err.sku || 'N/A'}, Error: ${err.error}`);
-            });
-        }
-
         return totals;
     }
 }

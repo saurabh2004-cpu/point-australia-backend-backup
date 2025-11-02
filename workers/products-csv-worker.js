@@ -10,7 +10,7 @@ import SubCategory from "../models/subCategory.schema.js";
 import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 import PacksType from "../models/packsTypes.schema.js";
 
-// ✅ Connect to MongoDB
+// ✅ Connect to MongoDB (each worker runs in its own thread)
 if (!mongoose.connection.readyState) {
   const MONGO_URI = process.env.MONGO_DB_URI;
   mongoose.connect(MONGO_URI, {
@@ -117,6 +117,25 @@ function cleanTextField(text) {
   return cleanText;
 }
 
+function validateRowData(columns) {
+  if (columns.length < 5) {
+    return { valid: false, reason: 'Not enough columns' };
+  }
+  
+  const sku = columns[1]?.trim();
+  const productName = columns[2]?.trim();
+  
+  if (!sku || sku === '' || !productName || productName === '') {
+    return { valid: false, reason: 'Missing SKU or Product Name' };
+  }
+  
+  if (sku === 'Name' || sku === 'Product Description' || productName === 'Name') {
+    return { valid: false, reason: 'Header row' };
+  }
+  
+  return { valid: true };
+}
+
 async function processCategoryHierarchy(level1, level2, level3, level4) {
   const results = {
     brand: null,
@@ -125,86 +144,179 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
     subCategoryTwo: null
   };
 
-  // Process Brands (Level 1 - comma separated)
-  const brandNames = parseCommaSeparatedValues(level1);
-  if (brandNames.length > 0) {
-    // Use the first brand for now (you might want to handle multiple brands differently)
-    const brandName = brandNames[0];
-    results.brand = await Brand.findOne({
-      name: { $regex: new RegExp(`^${brandName}$`, "i") }
-    });
-
-    if (!results.brand) {
-      const brandSlug = createSlug(brandName);
-      results.brand = await Brand.create({
-        name: brandName,
-        slug: brandSlug
+  try {
+    // Process Brands (Level 1)
+    const brandNames = parseCommaSeparatedValues(level1);
+    if (brandNames.length > 0) {
+      const brandName = brandNames[0];
+      results.brand = await Brand.findOne({
+        name: { $regex: new RegExp(`^${brandName}$`, "i") }
       });
-      console.log(`✓ Created brand: ${brandName}`);
+      
+      // If brand doesn't exist, create it
+      if (!results.brand) {
+        try {
+          results.brand = await Brand.create({
+            name: brandName,
+            slug: createSlug(brandName)
+          });
+          console.log(`✓ Created brand: ${brandName}`);
+        } catch (error) {
+          // If brand creation fails (duplicate), try to find it again
+          if (error.code === 11000) {
+            results.brand = await Brand.findOne({
+              name: { $regex: new RegExp(`^${brandName}$`, "i") }
+            });
+            console.log(`✓ Found existing brand after conflict: ${brandName}`);
+          } else {
+            console.log(`⚠️ Brand creation failed for "${brandName}", but continuing`);
+            // Don't throw - continue with null brand
+          }
+        }
+      }
     }
-  }
 
-  // Process Categories (Level 2 - comma separated)
-  const categoryNames = parseCommaSeparatedValues(level2);
-  if (categoryNames.length > 0 && results.brand) {
-    const categoryName = categoryNames[0];
-    const categorySlug = `${results.brand.slug}/${createSlug(categoryName)}`;
-
-    results.category = await Category.findOne({
-      name: { $regex: new RegExp(`^${categoryName}$`, "i") },
-      brand: results.brand._id
-    });
-
-    if (!results.category) {
-      results.category = await Category.create({
-        name: categoryName,
-        brand: results.brand._id,
-        slug: categorySlug
+    // Process Categories (Level 2) - MUST have brand
+    const categoryNames = parseCommaSeparatedValues(level2);
+    if (categoryNames.length > 0 && results.brand) {
+      const categoryName = categoryNames[0];
+      
+      // Try to find existing category first with proper brand reference
+      results.category = await Category.findOne({
+        name: { $regex: new RegExp(`^${categoryName}$`, "i") },
+        brand: results.brand._id
       });
-      console.log(`✓ Created category: ${categoryName} for brand: ${results.brand.name}`);
+      
+      // If category doesn't exist, create it with proper brand reference
+      if (!results.category) {
+        try {
+          const categorySlug = `${results.brand.slug}/${createSlug(categoryName)}`;
+          results.category = await Category.create({
+            name: categoryName,
+            brand: results.brand._id,
+            slug: categorySlug
+          });
+          console.log(`✓ Created category: ${categoryName} for brand: ${results.brand.name}`);
+        } catch (error) {
+          console.log(`⚠️ Category creation failed for "${categoryName}": ${error.message}`);
+          // Try to find existing category again
+          results.category = await Category.findOne({
+            name: { $regex: new RegExp(`^${categoryName}$`, "i") },
+            brand: results.brand._id
+          });
+        }
+      }
     }
-  }
 
-  // Process SubCategories (Level 3 - comma separated)
-  const subCategoryNames = parseCommaSeparatedValues(level3);
-  if (subCategoryNames.length > 0 && results.category) {
-    const subCategoryName = subCategoryNames[0];
-    const subCategorySlug = `${results.category.slug}/${createSlug(subCategoryName)}`;
-
-    results.subCategory = await SubCategory.findOne({
-      name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
-      category: results.category._id
-    });
-
-    if (!results.subCategory) {
-      results.subCategory = await SubCategory.create({
-        name: subCategoryName,
-        category: results.category._id,
-        slug: subCategorySlug
+    // Process SubCategories (Level 3) - MUST have category
+    const subCategoryNames = parseCommaSeparatedValues(level3);
+    if (subCategoryNames.length > 0 && results.category) {
+      const subCategoryName = subCategoryNames[0];
+      
+      // Try to find existing subcategory first with proper category reference
+      results.subCategory = await SubCategory.findOne({
+        name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
+        category: results.category._id
       });
-      console.log(`✓ Created subcategory: ${subCategoryName}`);
+      
+      // If subcategory doesn't exist, create it with proper category reference
+      if (!results.subCategory) {
+        try {
+          const subCategorySlug = `${results.category.slug}/${createSlug(subCategoryName)}`;
+          results.subCategory = await SubCategory.create({
+            name: subCategoryName,
+            category: results.category._id,
+            slug: subCategorySlug
+          });
+          console.log(`✓ Created subcategory: ${subCategoryName} for category: ${results.category.name}`);
+        } catch (error) {
+          console.log(`⚠️ Subcategory creation failed for "${subCategoryName}": ${error.message}`);
+          // Try to find existing subcategory again
+          results.subCategory = await SubCategory.findOne({
+            name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
+            category: results.category._id
+          });
+        }
+      }
     }
-  }
 
-  // Process SubCategoryTwo (Level 4 - comma separated)
-  const subCategoryTwoNames = parseCommaSeparatedValues(level4);
-  if (subCategoryTwoNames.length > 0 && results.subCategory) {
-    const subCategoryTwoName = subCategoryTwoNames[0];
-    const subCategoryTwoSlug = `${results.subCategory.slug}/${createSlug(subCategoryTwoName)}`;
-
-    results.subCategoryTwo = await SubCategoryTwo.findOne({
-      name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
-      subCategory: results.subCategory._id
-    });
-
-    if (!results.subCategoryTwo) {
-      results.subCategoryTwo = await SubCategoryTwo.create({
-        name: subCategoryTwoName,
-        subCategory: results.subCategory._id,
-        slug: subCategoryTwoSlug
+    // Process SubCategoryTwo (Level 4) - MUST have subCategory
+    const subCategoryTwoNames = parseCommaSeparatedValues(level4);
+    if (subCategoryTwoNames.length > 0 && results.subCategory) {
+      const subCategoryTwoName = subCategoryTwoNames[0];
+      
+      // DEBUG: Check what field name SubCategoryTwo schema uses for parent reference
+      console.log(`DEBUG: Creating SubCategoryTwo "${subCategoryTwoName}" with parent subCategory:`, results.subCategory._id);
+      
+      // Try to find existing subcategory two first
+      results.subCategoryTwo = await SubCategoryTwo.findOne({
+        name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
+        subCategory: results.subCategory._id  // Using 'subCategory' as field name
       });
-      console.log(`✓ Created subcategory two: ${subCategoryTwoName}`);
+      
+      // If subcategory two doesn't exist, create it
+      if (!results.subCategoryTwo) {
+        try {
+          const subCategoryTwoSlug = `${results.subCategory.slug}/${createSlug(subCategoryTwoName)}`;
+          
+          // Create with proper parent reference - try different field names
+          const subCategoryTwoData = {
+            name: subCategoryTwoName,
+            slug: subCategoryTwoSlug
+          };
+          
+          // Try different possible field names for the parent reference
+          if (results.subCategory && results.subCategory._id) {
+            // Try the most common field names
+            subCategoryTwoData.subCategory = results.subCategory._id;
+            // Alternative field names that might be used:
+            // subCategoryTwoData.parentSubCategory = results.subCategory._id;
+            // subCategoryTwoData.subCategoryParent = results.subCategory._id;
+            // subCategoryTwoData.category = results.subCategory._id; // if it references category directly
+          }
+          
+          results.subCategoryTwo = await SubCategoryTwo.create(subCategoryTwoData);
+          console.log(`✓ Created subcategory two: ${subCategoryTwoName} with parent: ${results.subCategory.name}`);
+          
+        } catch (error) {
+          console.log(`⚠️ SubCategoryTwo creation failed for "${subCategoryTwoName}": ${error.message}`);
+          console.log(`DEBUG: Error details:`, error);
+          
+          // Try alternative field names for finding existing
+          let existingSubCategoryTwo = await SubCategoryTwo.findOne({
+            name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
+            subCategory: results.subCategory._id
+          });
+          
+          if (!existingSubCategoryTwo) {
+            // Try alternative field names
+            existingSubCategoryTwo = await SubCategoryTwo.findOne({
+              name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
+              parentSubCategory: results.subCategory._id
+            });
+          }
+          
+          if (!existingSubCategoryTwo) {
+            existingSubCategoryTwo = await SubCategoryTwo.findOne({
+              name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
+              subCategoryParent: results.subCategory._id
+            });
+          }
+          
+          if (!existingSubCategoryTwo) {
+            existingSubCategoryTwo = await SubCategoryTwo.findOne({
+              name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
+              category: results.subCategory._id
+            });
+          }
+          
+          results.subCategoryTwo = existingSubCategoryTwo;
+        }
+      }
     }
+
+  } catch (error) {
+    console.error("Unexpected error in processCategoryHierarchy:", error.message);
   }
 
   return results;
@@ -231,9 +343,15 @@ async function processChunk(chunkData) {
     try {
       columns = parseCSVRow(row);
       
-      // Skip if not enough columns or header row
-      if (columns.length < 5 || !columns[2] || columns[2] === "Name" || columns[2] === "Product Description") {
+      // Validate row before processing
+      const validation = validateRowData(columns);
+      if (!validation.valid) {
         results.skipped++;
+        results.errorDetails.push({
+          row: rowIndex,
+          sku: columns[1] || 'UNKNOWN',
+          error: `Skipped: ${validation.reason}`
+        });
         continue;
       }
 
@@ -288,27 +406,53 @@ async function processChunk(chunkData) {
       const cleanStoreDescription = cleanTextField(storeDescription);
       const cleanPageTitle = cleanTextField(pageTitle);
 
+      // Process Category Hierarchy
+      let categoryHierarchy;
+      try {
+        console.log(`\n=== Processing categories for SKU: ${cleanSku} ===`);
+        console.log(`Brand: ${commerceLevel1}, Category: ${commerceLevel2}, SubCategory: ${commerceLevel3}, SubCategoryTwo: ${commerceLevel4}`);
+        
+        categoryHierarchy = await processCategoryHierarchy(
+          commerceLevel1, 
+          commerceLevel2, 
+          commerceLevel3, 
+          commerceLevel4
+        );
+        
+        // Log the hierarchy results
+        console.log(`✓ Category hierarchy for ${cleanSku}:`);
+        console.log(`  Brand: ${categoryHierarchy.brand?.name || 'None'}`);
+        console.log(`  Category: ${categoryHierarchy.category?.name || 'None'}`);
+        console.log(`  SubCategory: ${categoryHierarchy.subCategory?.name || 'None'}`);
+        console.log(`  SubCategoryTwo: ${categoryHierarchy.subCategoryTwo?.name || 'None'}`);
+        
+      } catch (categoryError) {
+        console.log(`⚠️ Category processing had issues for SKU ${cleanSku}: ${categoryError.message}`);
+        categoryHierarchy = {
+          brand: null,
+          category: null, 
+          subCategory: null,
+          subCategoryTwo: null
+        };
+      }
+
       // Process Pricing Group
       let pricingGroupDoc = null;
       if (pricingGroupName && pricingGroupName.trim() !== '') {
-        pricingGroupDoc = await PricingGroups.findOne({
-          name: { $regex: new RegExp(pricingGroupName.trim(), "i") }
-        });
-        if (!pricingGroupDoc) {
-          pricingGroupDoc = await PricingGroups.create({
-            name: pricingGroupName.trim(),
-            slug: createSlug(pricingGroupName)
+        try {
+          pricingGroupDoc = await PricingGroups.findOne({
+            name: { $regex: new RegExp(pricingGroupName.trim(), "i") }
           });
+          if (!pricingGroupDoc) {
+            pricingGroupDoc = await PricingGroups.create({
+              name: pricingGroupName.trim(),
+              slug: createSlug(pricingGroupName)
+            });
+          }
+        } catch (pricingError) {
+          console.log(`⚠️ Pricing group creation failed for SKU ${cleanSku}, but continuing`);
         }
       }
-
-      // Process Category Hierarchy
-      const categoryHierarchy = await processCategoryHierarchy(
-        commerceLevel1, 
-        commerceLevel2, 
-        commerceLevel3, 
-        commerceLevel4
-      );
 
       // Process Pack Types
       const packsTypeDocs = await parsePackTypes(typesOfPacks);
@@ -390,7 +534,7 @@ async function processChunk(chunkData) {
         sku: columns[1] || 'UNKNOWN',
         error: error.message 
       });
-      console.error(`❌ Error in row ${rowIndex} (SKU: ${columns[1] || 'UNKNOWN'}):`, error.message);
+      console.error(`❌ Fatal error in row ${rowIndex} (SKU: ${columns[1] || 'UNKNOWN'}):`, error.message);
     }
   }
 

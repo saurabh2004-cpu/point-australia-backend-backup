@@ -1181,9 +1181,16 @@ const importProducts = async (req, res) => {
         console.log(`Rows Skipped: ${importStats.totalSkipped}`);
         console.log(`Errors: ${importStats.totalErrors}`);
 
+        if (importStats.errors && importStats.errors.length > 0) {
+            console.log("=== ERROR DETAILS ===");
+            importStats.errors.forEach(err => {
+                console.log(`Chunk ${err.chunk}, Row ${err.row || 'N/A'}, SKU: ${err.sku || 'N/A'}, Error: ${err.error}`);
+            });
+        }
+
         res.status(200).json(new ApiResponse(200, {
             importStats,
-            message: `Import completed: ${importStats.totalCreated} created, ${importStats.totalUpdated} updated, ${importStats.totalErrors} errors`
+            message: `Import completed: ${importStats.totalCreated} created, ${importStats.totalUpdated} updated, ${importStats.totalErrors} errors, ${importStats.totalSkipped} skipped`
         }, "Import completed successfully"));
 
     } catch (error) {
@@ -1195,6 +1202,7 @@ const importProducts = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message);
     }
 };
+
 
 
 // const importProducts = async (req, res) => {

@@ -3,6 +3,9 @@ import User from '../models/user.schema.js'
 import { s3 } from '../app.js'
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import dotenv from 'dotenv'
+
+dotenv.config()
 
 const generateAccessAndRefreshTokens = async (userId) => {
     try {
@@ -306,7 +309,7 @@ const getExtensionFromMime = (mimetype) => {
     }
 };
 
-const resend = new Resend(process.env.RESEND_API_KEY || 're_MnLGECL2_HJeMX1vRjye5wFXehLLCsKke');
+const resend = new Resend(process.env.RESEND_API_KEY || 're_CcZzBCbT_GpNifNA4ue4N3d4k3G1SKDQ5');
 
 
 const htmlTemplate = `

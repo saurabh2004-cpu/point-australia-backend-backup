@@ -1444,6 +1444,85 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
     }
 };
 
+const exportSalesOrdersByDocumentNumber = async (req, res) => {
+    try {
+        const { documentNumber } = req.query;
+
+        if (!documentNumber) {
+            throw new ApiError(400, "Document number is required");
+        }
+
+        // Find all sales orders with the specified document number
+        const salesOrders = await SalesOrder.find({ documentNumber }).sort({ date: -1 });
+
+        if (salesOrders.length === 0) {
+            return res.json(new ApiResponse(404, null, `No sales orders found with document number: ${documentNumber}`));
+        }
+
+        // Create the exact same header structure as the import CSV
+        const headerRow1 = ',Order number,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
+        const headerRow2 = ',,,,,,,,,,,';
+        const headerRow3 = 'Date,Document Number,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
+
+        // Prepare CSV content with the exact same structure
+        let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
+
+        // Add data rows
+        for (const order of salesOrders) {
+            // Handle address formatting - extract line one from address objects
+            const shippingAddressLineOne = order.shippingAddress?.line1 ||
+                order.shippingAddress?.addressLine1 ||
+                order.shippingAddress?.street ||
+                '';
+
+            const billingAddressLineOne = order.billingAddress?.line1 ||
+                order.billingAddress?.addressLine1 ||
+                order.billingAddress?.street ||
+                '';
+
+            const row = [
+                order.date,
+                order.documentNumber || '',
+                order.customerName || '',
+                order.salesChannel || '',
+                order.trackingNumber || '',
+                shippingAddressLineOne,
+                billingAddressLineOne,
+                order.customerPO || '',
+                order.itemSku || '',
+                // Convert pack quantity back to descriptive format
+                order.packQuantity === 1 || order.packQuantity === '1' ? 'Each' : `Pack of ${order.packQuantity}`,
+                order.unitsQuantity || '',
+                order.finalAmount ? `${order.finalAmount} ` : (order.amount ? `${order.amount} ` : '0.00 ') // Add space after amount like in CSV
+            ];
+
+            // Escape fields that contain commas by wrapping in quotes
+            const escapedRow = row.map(field => {
+                const fieldString = String(field || '');
+                if (fieldString.includes(',') || fieldString.includes('"') || fieldString.includes('\n')) {
+                    return `"${fieldString.replace(/"/g, '""')}"`;
+                }
+                return fieldString;
+            });
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
+
+        // Set response headers for file download
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', `attachment; filename=sales-orders-${documentNumber}.csv`);
+
+        // Send the CSV content
+        res.send(csvContent);
+
+    } catch (error) {
+        console.error('Error exporting sales orders by document number:', error);
+        if (error instanceof ApiError) {
+            throw error;
+        }
+        throw new ApiError(500, 'Failed to export sales orders');
+    }
+};
 
 
 
@@ -1465,5 +1544,6 @@ export {
     getSalesOrdersByDocumentNumber,
     getSalesOrderByDateFrame,
     exportSalesOrdersByDateFrame,
-    createBulkSalesOrder
+    createBulkSalesOrder,
+    exportSalesOrdersByDocumentNumber
 };
