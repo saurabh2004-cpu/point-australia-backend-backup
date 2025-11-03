@@ -1868,9 +1868,7 @@ const changeUsersPassword = async (req, res) => {
 
         if (!user) throw new ApiError(404, "User not found")
 
-        const hashedPassword = await bcrypt.hash(newPassword, 10)
-
-        user.password = hashedPassword
+        user.password = newPassword
         await user.save()
         res.json(new ApiResponse(200, user, "Password changed successfully"))
 
@@ -1925,7 +1923,7 @@ const sendPasswordResetEmail = async (req, res) => {
         user.refreshToken = refreshToken;
         await user.save({ validateBeforeSave: false });
 
-        const resetLink = `http://localhost:5173/reset-password?accessToken=${accessToken}`;
+        const resetLink = `http://localhost:3002/reset-password?accessToken=${accessToken}`;
 
         const response = await sendEMail(email, "Password Reset", resetLink)
 

@@ -47,6 +47,7 @@ import bulkDiscountsRoutes from './routes/bulkDiscounts.routes.js'
 import salesRepRoutes from './routes/salesRep.routes.js'
 import productGroupRoutes from './routes/productGroup.routes.js'
 import metaDataRoutes from './routes/metaData.routes.js'
+import contactUsDataRoutes from './routes/contactUsData.routes.js'
 import { S3Client } from '@aws-sdk/client-s3'
 
 
@@ -107,6 +108,8 @@ app.use('/api/v1/sales-rep', salesRepRoutes)
 app.use('/api/v1/product-group', productGroupRoutes)
 
 app.use('/api/v1/meta-data', metaDataRoutes);
+
+app.use('/api/v1/contact-us-data', contactUsDataRoutes);
 
 
 

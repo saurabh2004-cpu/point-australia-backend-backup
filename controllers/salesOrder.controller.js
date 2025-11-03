@@ -660,6 +660,7 @@ const getProductsBySalesOrderNumber = async (req, res) => {
             },
             {
                 $project: {
+                    customerName: 1,
                     documentNumber: 1,
                     date: 1,
                     itemSku: 1,

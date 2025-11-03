@@ -18,7 +18,6 @@ const addToCart = async (req, res) => {
         discountPercentages
     } = req.body;
 
-    console.log("req.body", req.body);
 
     try {
         // Validate that either productId or productGroupId is provided, but not both
@@ -268,20 +267,96 @@ const getCartByCustomerId = async (req, res) => {
                         {
                             path: 'products',
                             model: 'Product',
-                            select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit'
+                            select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit taxable taxPercentages'
                         }
                     ]
                 }
             ]);
 
         if (!cart) {
-            return res.json(new ApiResponse(200, { cartItems: [] }, "Cart is empty"));
+            return res.json(new ApiResponse(200, {
+                items: [],
+                totals: {},
+                brandWiseTotals: {}
+            }, "Cart is empty"));
         }
 
         console.log("customers cart ", cart);
 
+        // Calculate totals for ALL cart items and brand-wise totals
+        let totalAmount = 0;
+        let totalTax = 0;
+        let totalQuantity = 0;
+        const brandWiseTotals = {};
+
+        cart.cartItems.forEach(item => {
+            const itemQuantity = item.packQuentity * item.unitsQuantity;
+            const itemSubtotal = itemQuantity * item.amount;
+
+            totalAmount += itemSubtotal;
+            totalQuantity += itemQuantity;
+
+            // Determine brand information
+            let brand = null;
+            let brandId = null;
+            let brandName = "Unknown Brand";
+
+            // For products
+            if (item.product && item.product._id) {
+                if (item.product.commerceCategoriesOne && item.product.commerceCategoriesOne._id) {
+                    brand = item.product.commerceCategoriesOne;
+                    brandId = brand._id.toString();
+                    brandName = brand.name || "Unknown Brand";
+                }
+
+                // Calculate tax for products - FIXED: Use item.amount instead of item.product.eachPrice
+                if (item.product.taxable && item.product.taxPercentages) {
+                    const productSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    totalTax += (productSubtotal * item.product.taxPercentages) / 100;
+                }
+            }
+            // For product groups
+            else if (item.productGroup && item.productGroup._id) {
+                if (item.productGroup.commerceCategoriesOne && item.productGroup.commerceCategoriesOne._id) {
+                    brand = item.productGroup.commerceCategoriesOne;
+                    brandId = brand._id.toString();
+                    brandName = brand.name || "Unknown Brand";
+                }
+
+                // Calculate tax for product groups - FIXED: Use item.amount instead of item.productGroup.eachPrice
+                if (item.productGroup.taxable && item.productGroup.taxPercentages) {
+                    const productGroupSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    totalTax += (productGroupSubtotal * item.productGroup.taxPercentages) / 100;
+                }
+            }
+
+            // Initialize brand in brandWiseTotals if not exists
+            if (!brandWiseTotals[brandId]) {
+                brandWiseTotals[brandId] = {
+                    brandId: brandId,
+                    brandName: brandName,
+                    totalAmount: 0,
+                    totalQuantity: 0,
+                    totalItems: 0
+                };
+            }
+
+            // Update brand-wise totals
+            brandWiseTotals[brandId].totalAmount += itemSubtotal;
+            brandWiseTotals[brandId].totalQuantity += itemQuantity;
+            brandWiseTotals[brandId].totalItems += 1;
+        });
+
+        const grandTotal = totalAmount + totalTax;
+
+        // Convert brandWiseTotals object to array for easier consumption
+        const brandWiseTotalsArray = Object.values(brandWiseTotals).map(brand => ({
+            ...brand,
+            totalAmount: parseFloat(brand.totalAmount.toFixed(2))
+        }));
+
         // Process cart items with safe image handling for both products and product groups
-        const processedCartItems = await Promise.all(
+        const processedItems = await Promise.all(
             cart.cartItems.map(async (item) => {
                 const itemObj = item.toObject();
 
@@ -350,15 +425,19 @@ const getCartByCustomerId = async (req, res) => {
             })
         );
 
-        // const response = {
-        //     _id: cart._id,
-        //     customer: cart.customer,
-        //     cartItems: processedCartItems,
-        //     createdAt: cart.createdAt,
-        //     updatedAt: cart.updatedAt
-        // };
+        const responseData = {
+            items: processedItems,
+            totals: {
+                subtotal: parseFloat(totalAmount.toFixed(2)),
+                tax: parseFloat(totalTax.toFixed(2)),
+                grandTotal: parseFloat(grandTotal.toFixed(2)),
+                totalQuantity: totalQuantity,
+                totalItems: cart.cartItems.length
+            },
+            brandWiseTotals: brandWiseTotalsArray
+        };
 
-        return res.json(new ApiResponse(200, processedCartItems, "Cart retrieved successfully"));
+        return res.json(new ApiResponse(200, responseData, "Cart retrieved successfully"));
     } catch (error) {
         console.error("Error fetching cart:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
@@ -507,17 +586,23 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             ]);
 
         if (!cart) {
-            return res.json(new ApiResponse(200, { items: [], totals: {}, pagination: {} }, "Cart is empty"));
+            return res.json(new ApiResponse(200, {
+                items: [],
+                totals: {},
+                brandWiseTotals: {},
+                pagination: {}
+            }, "Cart is empty"));
         }
 
         // Get total items count
         const totalItems = cart.cartItems.length;
         const totalPages = Math.ceil(totalItems / limit);
 
-        // Calculate totals for ALL cart items
+        // Calculate totals for ALL cart items and brand-wise totals
         let totalAmount = 0;
         let totalTax = 0;
         let totalQuantity = 0;
+        const brandWiseTotals = {};
 
         cart.cartItems.forEach(item => {
             const itemQuantity = item.packQuentity * item.unitsQuantity;
@@ -526,14 +611,64 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             totalAmount += itemSubtotal;
             totalQuantity += itemQuantity;
 
-            // Calculate tax for products (product groups don't have direct tax)
-            if (item.product && item.product._id && item.product.taxable && item.product.taxPercentages) {
-                const productSubtotal = itemQuantity * item.product.eachPrice;
-                totalTax += (productSubtotal * item.product.taxPercentages) / 100;
+            // Determine brand information
+            let brand = null;
+            let brandId = null;
+            let brandName = "Unknown Brand";
+
+            // For products
+            if (item.product && item.product._id) {
+                if (item.product.commerceCategoriesOne && item.product.commerceCategoriesOne._id) {
+                    brand = item.product.commerceCategoriesOne;
+                    brandId = brand._id.toString();
+                    brandName = brand.name || "Unknown Brand";
+                }
+
+                // Calculate tax for products - FIXED: Use item.amount instead of item.product.eachPrice
+                if (item.product.taxable && item.product.taxPercentages) {
+                    const productSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    totalTax += (productSubtotal * item.product.taxPercentages) / 100;
+                }
             }
+            // For product groups
+            else if (item.productGroup && item.productGroup._id) {
+                if (item.productGroup.commerceCategoriesOne && item.productGroup.commerceCategoriesOne._id) {
+                    brand = item.productGroup.commerceCategoriesOne;
+                    brandId = brand._id.toString();
+                    brandName = brand.name || "Unknown Brand";
+                }
+
+                // Calculate tax for product groups - FIXED: Use item.amount instead of item.productGroup.eachPrice
+                if (item.productGroup.taxable && item.productGroup.taxPercentages) {
+                    const productGroupSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    totalTax += (productGroupSubtotal * item.productGroup.taxPercentages) / 100;
+                }
+            }
+
+            // Initialize brand in brandWiseTotals if not exists
+            if (!brandWiseTotals[brandId]) {
+                brandWiseTotals[brandId] = {
+                    brandId: brandId,
+                    brandName: brandName,
+                    totalAmount: 0,
+                    totalQuantity: 0,
+                    totalItems: 0
+                };
+            }
+
+            // Update brand-wise totals
+            brandWiseTotals[brandId].totalAmount += itemSubtotal;
+            brandWiseTotals[brandId].totalQuantity += itemQuantity;
+            brandWiseTotals[brandId].totalItems += 1;
         });
 
         const grandTotal = totalAmount + totalTax;
+
+        // Convert brandWiseTotals object to array for easier consumption
+        const brandWiseTotalsArray = Object.values(brandWiseTotals).map(brand => ({
+            ...brand,
+            totalAmount: parseFloat(brand.totalAmount.toFixed(2))
+        }));
 
         // Paginate cart items
         const paginatedItems = cart.cartItems.slice(skip, skip + limit);
@@ -578,12 +713,13 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         const responseData = {
             items: processedItems,
             totals: {
-                subtotal: totalAmount,
-                tax: totalTax,
-                grandTotal: grandTotal,
+                subtotal: parseFloat(totalAmount.toFixed(2)),
+                tax: parseFloat(totalTax.toFixed(2)),
+                grandTotal: parseFloat(grandTotal.toFixed(2)),
                 totalQuantity: totalQuantity,
                 totalItems: totalItems
             },
+            brandWiseTotals: brandWiseTotalsArray,
             pagination: {
                 currentPage: page,
                 totalPages: totalPages,

@@ -73,8 +73,6 @@ const userSignup = async (req, res) => {
         const newNumber = (parseInt(numberPart, 10) + 1).toString().padStart(numberPart.length, '0');
         const newCustomerId = prefix + newNumber;
 
-        console.log("new customerId", newCustomerId);
-
 
         const user = await User.create({
             customerName,
@@ -324,7 +322,7 @@ const sendPasswordResetEmail = async (req, res) => {
         user.refreshToken = refreshToken;
         await user.save({ validateBeforeSave: false });
 
-        const resetLink = `http://localhost:3001/reset-password?accessToken=${accessToken}`;
+        const resetLink = `http://localhost:3002/reset-password?accessToken=${accessToken}`;
 
         const response = await sendEMail(email, "Password Reset", resetLink)
 
