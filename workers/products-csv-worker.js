@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "worker_threads";
 import mongoose from "mongoose";
 import slugify from "slugify";
+import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
 
 import Product from "../models/products.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
@@ -9,6 +10,15 @@ import Category from "../models/category.schema.js";
 import SubCategory from "../models/subCategory.schema.js";
 import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 import PacksType from "../models/packsTypes.schema.js";
+
+// ✅ AWS S3 Configuration
+const s3 = new S3Client({
+  region: process.env.AWS_REGION,
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+  },
+});
 
 // ✅ Connect to MongoDB (each worker runs in its own thread)
 if (!mongoose.connection.readyState) {
@@ -21,6 +31,35 @@ if (!mongoose.connection.readyState) {
   }).catch(err => {
     console.error("Worker DB connection error:", err);
   });
+}
+
+// ✅ Get Product Images Paths from S3
+const getProductImagesPaths = async (sku) => {
+  try {
+    const prefix = `product-images/${sku}_`;
+
+    const command = new ListObjectsV2Command({
+      Bucket: process.env.S3_BUCKET_NAME,
+      Prefix: prefix,
+    });
+
+    const response = await s3.send(command);
+    const objects = response.Contents || [];
+
+    // Extract just the filenames (remove the folder prefix)
+    const imagePaths = objects.map(obj => obj.Key.replace("product-images/", ""));
+    
+    console.log(`Found ${imagePaths.length} images for SKU: ${sku}`);
+    if (imagePaths.length > 0) {
+      console.log(`Images for ${sku}:`, imagePaths);
+    }
+    
+    return imagePaths;
+  } catch (err) {
+    console.error(`Error listing images for SKU ${sku}:`, err);
+    // Return empty array instead of throwing to avoid stopping the import
+    return [];
+  }
 }
 
 // Helper function to handle comma-separated values
@@ -479,9 +518,13 @@ async function processChunk(chunkData) {
 
       const taxPercentages = cleanTaxable ? 10 : 0;
 
+      // ✅ Get Product Images from S3
+      console.log(`🔍 Fetching images for SKU: ${cleanSku}`);
+      const imagePaths = await getProductImagesPaths(cleanSku);
+      console.log(`📸 Found ${imagePaths.length} images for ${cleanSku}:`, imagePaths);
+
       // Check if product exists
       const existingProduct = await Product.findOne({ sku: cleanSku });
-      const imagePaths = [];
 
       const productData = {
         internalId: internalId || "",
@@ -505,7 +548,7 @@ async function processChunk(chunkData) {
         pageTitle: cleanPageTitle,
         eachBarcodes: eachBarcodes || "",
         packBarcodes: packBarcodes || "",
-        images: imagePaths,
+        images: imagePaths, // ✅ Now using the S3 image paths
         path: cleanPath,
         taxable: cleanTaxable,
         taxPercentages: taxPercentages,
@@ -517,12 +560,12 @@ async function processChunk(chunkData) {
         Object.assign(existingProduct, productData);
         await existingProduct.save();
         results.updated++;
-        console.log(`✓ Updated product: ${cleanSku} - ${cleanProductName}`);
+        console.log(`✓ Updated product: ${cleanSku} - ${cleanProductName} with ${imagePaths.length} images`);
       } else {
         // Create new product
         await Product.create(productData);
         results.created++;
-        console.log(`✓ Created product: ${cleanSku} - ${cleanProductName}`);
+        console.log(`✓ Created product: ${cleanSku} - ${cleanProductName} with ${imagePaths.length} images`);
       }
 
       results.processed++;

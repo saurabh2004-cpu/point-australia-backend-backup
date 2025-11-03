@@ -282,7 +282,6 @@ const getProductImagesPaths = async (sku) => {
 
         const keys = objects.map(obj => obj.Key.replace("product-images/", ""));
 
-        console.log("Keys:", keys);
         return keys;
     } catch (err) {
         console.error("Error listing images:", err);

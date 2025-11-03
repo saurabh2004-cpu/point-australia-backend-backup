@@ -14,13 +14,11 @@ const verifyAdmin = async (req, res, next) => {
 
         const decodedToken = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET)
 
-        console.log("decodedToken from adminMiddleware", decodedToken);
 
         const admin = await Admin.findById(decodedToken?._id).select("-password -refreshToken")
 
-        console.log("adminMiddleware", admin);
 
-        if (!admin ) {
+        if (!admin) {
             throw new error(401, "Unauthorized request or user is not an admin")
         }
 
