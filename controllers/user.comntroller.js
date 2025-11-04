@@ -1,9 +1,8 @@
 import bcrypt from "bcrypt";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
-import { generateAccessAndRefreshTokens, sendEMail } from "../utils/helper.js";
+import { buildRegistrationHtmlTemplate, generateAccessAndRefreshTokens, sendEMail, sendMail } from "../utils/helper.js";
 import User from "../models/user.schema.js";
-import NetTerms from "../models/netTerms.schema.js";
 
 
 
@@ -103,26 +102,10 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User creation failed"));
         }
 
-        console.log("new user", user);
-
-        // const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
-
-        // user.refreshToken = refreshToken;
-        // await user.save({ validateBeforeSave: false });
-
-        // if (!accessToken || !refreshToken) {
-        //     return res.json(new ApiResponse(400, null, "Error generating tokens"));
-        // }
-
-        // const cookieOptions = {
-        //     httpOnly: true,
-        //     sameSite: "lax", // works on HTTP
-        //     path: "/",
-        // };
+        const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail);
+        await sendMail('Registration Successful', user.customerEmail, htmlTemplate);
 
         return res
-            // .cookie("accessToken", accessToken, cookieOptions)
-            // .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User registered successfully"))
 
     } catch (err) {
@@ -296,6 +279,19 @@ const updateContactPhoneAndStoreName = async (req, res) => {
         if (!user) {
             throw new ApiError(404, "User not found");
         }
+
+        const existingUserWithPhone = await User.findOne({
+            $or: [
+                { CustomerPhoneNo: contactPhone },
+                { contactPhone: contactPhone }],
+            _id: { $ne: user._id }
+        });
+
+        if (existingUserWithPhone) {
+            return res.json(new ApiResponse(400, null, "Phone number already in use by another user"));
+        }
+
+
         user.contactPhone = contactPhone;
         user.storeName = storeName;
         await user.save();
@@ -363,6 +359,38 @@ const changePassword = async (req, res) => {
     }
 }
 
+const changeEmailAddresses = async (req, res) => {
+    const { contactEmail, customerEmail } = req.body;
+    try {
+        const user = await User.findById(req.user._id);
+
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+
+        const existingUserWithEmail = await User.findOne({
+            $or: [
+                { contactEmail: contactEmail },
+                { customerEmail: customerEmail }],
+            _id: { $ne: user._id }
+        });
+
+        if (existingUserWithEmail) {
+            return res.json(new ApiResponse(400, null, "Email address already in use by another user"));
+        }
+
+        user.contactEmail = contactEmail;
+        user.customerEmail = customerEmail;
+        await user.save({ validateBeforeSave: false });
+
+        return res
+            .status(200)
+            .json(new ApiResponse(200, user, "Email address changed successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+};
+
 
 
 export {
@@ -374,7 +402,8 @@ export {
     refreshAccessToken,
     changeCurrentPassword,
     sendPasswordResetEmail,
-    changePassword
+    changePassword,
+    changeEmailAddresses
 }
 
 

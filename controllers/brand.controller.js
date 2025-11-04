@@ -346,6 +346,124 @@ export const getBrandBySlug = async (req, res) => {
     }
 }
 
+export const getNavigationDataAggregation = async (req, res) => {
+    try {
+        const brands = await Brand.aggregate([
+            {
+                $lookup: {
+                    from: "categories",
+                    localField: "_id",
+                    foreignField: "brand",
+                    as: "categories",
+                    pipeline: [
+                        {
+                            $lookup: {
+                                from: "subcategories",
+                                localField: "_id",
+                                foreignField: "category",
+                                as: "subcategories",
+                                pipeline: [
+                                    {
+                                        $lookup: {
+                                            from: "subcategorytwos",
+                                            localField: "_id",
+                                            foreignField: "subCategory",
+                                            as: "subcategoriesTwo"
+                                        }
+                                    },
+                                    {
+                                        $project: {
+                                            _id: 0,
+                                            id: "$_id",
+                                            label: "$name",
+                                            slug: 1,
+                                            link: { $concat: ["/", "$slug"] },
+                                            subcategoriesTwo: {
+                                                $map: {
+                                                    input: "$subcategoriesTwo",
+                                                    as: "subTwo",
+                                                    in: {
+                                                        id: "$$subTwo._id",
+                                                        label: "$$subTwo.name",
+                                                        slug: "$$subTwo.slug",
+                                                        link: { $concat: ["/", "$$subTwo.slug"] }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            $addFields: {
+                                // Calculate column based on position in array
+                                column: { $add: [{ $mod: [{ $indexOfArray: ["$categories", "$$ROOT"] }, 5] }, 1] }
+                            }
+                        },
+                        {
+                            $project: {
+                                _id: 0,
+                                id: "$_id",
+                                label: "$name",
+                                slug: 1,
+                                link: { $concat: ["/", "$slug"] },
+                                column: 1,
+                                subcategories: 1
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                $project: {
+                    _id: 1,
+                    name: 1,
+                    slug: 1,
+                    categories: 1
+                }
+            }
+        ]);
 
+        // Transform to match frontend structure
+        const navigationItems = [
+            { label: "HOME", index: 0, link: '/' }
+        ];
 
+        brands.forEach((brand, idx) => {
+            navigationItems.push({
+                label: brand.name.toUpperCase(),
+                index: idx + 1,
+                brandId: brand._id,
+                brandSlug: brand.slug,
+                brandRoute: `/brand/${brand.slug}`,
+                hasDropdown: true,
+                categories: brand.categories.map(cat => ({
+                    ...cat,
+                    brandId: brand._id,
+                    brandSlug: brand.slug,
+                    subcategories: cat.subcategories?.map(sub => ({
+                        ...sub,
+                        brandId: brand._id,
+                        brandSlug: brand.slug
+                    }))
+                }))
+            });
+        });
+
+        res.status(200).json({
+            statusCode: 200,
+            message: "Navigation data fetched successfully",
+            data: navigationItems,
+            brands: brands // Keep brands separate for other uses
+        });
+    } catch (error) {
+        console.error("Error fetching navigation data:", error);
+        res.status(500).json({
+            statusCode: 500,
+            message: "Error fetching navigation data",
+            error: error.message
+        });
+    }
+};
 

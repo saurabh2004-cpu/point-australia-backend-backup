@@ -61,7 +61,7 @@ export const createMetaData = async (req, res) => {
         // Check if meta data already exists for this page
         const existingMetaData = await MetaData.findOne({ page });
         if (existingMetaData) {
-            return res.json(ApiResponse.error(new ApiError('Meta data already exists for this page', 400)));
+            return res.json(new ApiError('Meta data already exists for this page', 400));
         }
 
         const metaData = new MetaData({

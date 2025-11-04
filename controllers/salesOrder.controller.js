@@ -10,6 +10,8 @@ import NetTerms from '../models/netTerms.schema.js';
 import { create } from 'domain';
 import mongoose from 'mongoose';
 import ProductGroup from '../models/productGroups.schema.js';
+import { buildBulkSalesOrderCreatedHtmlTemplate, sendMail } from '../utils/helper.js';
+import Cart from '../models/Cart.schema.js';
 
 
 const addDays = (date, days) => {
@@ -74,10 +76,9 @@ const createSalesOrder = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Error creating sales order"));
         }
 
-        console.log("saved order", savedOrder)
 
 
-        // In your createSalesOrder function, modify the NetTerms creation:
+        // In createSalesOrder function, modify the NetTerms creation:
         const netTermDate = savedOrder.date;
         // const netTermsDays = customer.netTerms ? parseInt(customer.netTerms.replace(/\D/g, '')) : 0;
         const netTermsDays = parseInt(customer.netTerms?.replace(/\D/g, '')) || 0;
@@ -109,6 +110,141 @@ const createSalesOrder = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
+
+const AddProductToSalesOrder = async (req, res) => {
+    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, packType, amount, comments, discountType, discountPercentages, finalAmount } = req.body
+
+    console.log("create sales order date")
+    console.log("req.body", req.body)
+    try {
+        if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
+            return res.json(new ApiResponse(400, null, "All Fields are required"));
+        }
+
+        const product = await Product.findOne({ sku: itemSku });
+        if (!product) {
+            return res.json(new ApiResponse(400, null, "Product not found"));
+        }
+
+        const customer = await User.findOne({ customerName: customerName });
+        if (!customer) {
+            return res.json(new ApiResponse(400, null, "Customer not found"));
+        }
+
+        // Check if the product already exists in this sales order
+        const existingSalesOrder = await SalesOrder.findOne({
+            documentNumber: documentNumber,
+            itemSku: itemSku
+        });
+
+        let savedOrder;
+        let oldQuantity = 0;
+
+        if (existingSalesOrder) {
+            // Product already exists in this order - UPDATE it
+            console.log("Existing sales order found, updating...");
+
+            // Store old quantity to adjust stock level
+            oldQuantity = existingSalesOrder.packQuantity * existingSalesOrder.unitsQuantity;
+
+            // Update the existing order
+            existingSalesOrder.packType = packType;
+            existingSalesOrder.packQuantity = packQuantity;
+            existingSalesOrder.unitsQuantity = unitsQuantity;
+            existingSalesOrder.amount = amount;
+            existingSalesOrder.finalAmount = finalAmount || amount;
+            existingSalesOrder.discountType = discountType || null;
+            existingSalesOrder.discountPercentages = discountPercentages || 0;
+            existingSalesOrder.comments = comments || '';
+            existingSalesOrder.trackingNumber = trackingNumber ?? '';
+            existingSalesOrder.shippingAddress = shippingAddress;
+            existingSalesOrder.billingAddress = billingAddress;
+            existingSalesOrder.customerPO = customerPO;
+
+            savedOrder = await existingSalesOrder.save();
+
+            console.log("Updated existing order", savedOrder);
+
+            // Adjust stock: Add back old quantity, subtract new quantity
+            const newQuantity = packQuantity * unitsQuantity;
+            const stockAdjustment = oldQuantity - newQuantity;
+            product.stockLevel += stockAdjustment;
+            await product.save();
+
+            return res.json(new ApiResponse(200, savedOrder, "Sales order updated successfully"));
+
+        } else {
+            // Product doesn't exist in this order - CREATE new entry
+            console.log("Creating new sales order entry...");
+
+            const salesOrder = new SalesOrder({
+                date: date ? date : new Date().toISOString().split('T')[0],
+                documentNumber: documentNumber,
+                customerName,
+                salesChannel,
+                trackingNumber: trackingNumber ?? '',
+                shippingAddress,
+                billingAddress,
+                customerPO,
+                itemSku,
+                packQuantity,
+                packType,
+                unitsQuantity,
+                amount,
+                finalAmount: finalAmount || amount,
+                discountType: discountType || null,
+                discountPercentages: discountPercentages || 0,
+                comments: comments || ''
+            });
+
+            savedOrder = await salesOrder.save();
+
+            if (!savedOrder) {
+                return res.json(new ApiResponse(400, null, "Error creating sales order"));
+            }
+
+            console.log("Saved new order", savedOrder);
+
+            // Check if NetTerms already exists for this document number
+            const existingNetTerms = await NetTerms.findOne({
+                salesOrderId: savedOrder._id
+            });
+
+            if (!existingNetTerms) {
+                // Create NetTerms only for the first item in the order
+                const netTermDate = savedOrder.date;
+                const netTermsDays = parseInt(customer.netTerms?.replace(/\D/g, '')) || 0;
+                const dueDate = AddDays(netTermDate, netTermsDays);
+
+                console.log("due date", dueDate);
+
+                const netterms = await NetTerms.create({
+                    salesOrderId: savedOrder._id,
+                    customerId: customer._id,
+                    netTerms: customer.netTerms,
+                    dueDate: dueDate
+                });
+
+                console.log("Created net terms", netterms);
+
+                if (!netterms) {
+                    return res.json(new ApiResponse(400, null, "Error creating net terms"));
+                }
+            }
+
+            // Deduct stock for new order
+            product.stockLevel -= unitsQuantity * packQuantity;
+            await product.save();
+
+            return res.json(new ApiResponse(200, savedOrder, "Sales order created successfully"));
+        }
+
+    } catch (error) {
+        console.error("Error in createSalesOrder:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 
 const createBulkSalesOrder = async (req, res) => {
     const {
@@ -393,8 +529,33 @@ const createBulkSalesOrder = async (req, res) => {
             // Don't fail the entire request if cart clearing fails
         }
 
+
+
         await session.commitTransaction();
         console.log("Bulk sales order creation completed successfully");
+
+        await sendMail(
+            'Bulk Sales Orders Created',
+            customerDoc.customerEmail,
+            buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
+                documentNumber,
+                customerName,
+                salesChannel,
+                date,
+                trackingNumber,
+                customerPO,
+                shippingAddress,
+                billingAddress,
+                comments,
+                summary: {
+                    individualProducts: items.filter(item => !item.productGroup).length,
+                    productGroups: items.filter(item => item.productGroup).length,
+                    totalOrders: savedOrders.length
+                }
+            })
+        );
+
+
 
         const responseData = {
             orders: savedOrders,
@@ -1164,33 +1325,83 @@ const getRecentPurchasesByCustomer = async (req, res) => {
         if (sortBy === "productName") {
             sortStage = { "product.ProductName": sortOrder === "asc" ? 1 : -1 };
         } else if (sortBy === "price") {
-            sortStage = { amount: sortOrder === "asc" ? 1 : -1 };
+            sortStage = { totalAmount: sortOrder === "asc" ? 1 : -1 };
         } else if (sortBy === "date") {
             sortStage = { date: sortOrder === "asc" ? 1 : -1 };
         }
 
-        // 🔹 Aggregate pipeline for unique purchases
+        // 🔹 Aggregate pipeline for unique purchases with calculated total amounts
         const pipeline = [
             { $match: matchStage },
             {
+                $addFields: {
+                    // Calculate total for each line item
+                    itemTotalAmount: {
+                        $multiply: [
+                            "$amount",
+                            { $toDouble: { $ifNull: ["$packQuantity", "0"] } },
+                            { $toDouble: { $ifNull: ["$unitsQuantity", "0"] } }
+                        ]
+                    },
+                    itemTotalFinalAmount: {
+                        $multiply: [
+                            "$finalAmount",
+                            { $toDouble: { $ifNull: ["$packQuantity", "0"] } },
+                            { $toDouble: { $ifNull: ["$unitsQuantity", "0"] } }
+                        ]
+                    }
+                }
+            },
+            {
                 $group: {
                     _id: "$documentNumber",
-                    doc: { $first: "$$ROOT" }, // pick one entry per documentNumber
+                    documentNumber: { $first: "$documentNumber" },
+                    date: { $first: "$date" },
+                    customerName: { $first: "$customerName" },
+                    salesChannel: { $first: "$salesChannel" },
+                    trackingNumber: { $first: "$trackingNumber" },
+                    shippingAddress: { $first: "$shippingAddress" },
+                    billingAddress: { $first: "$billingAddress" },
+                    customerPO: { $first: "$customerPO" },
+                    createdAt: { $first: "$createdAt" },
+                    // Sum all calculated amounts for this documentNumber
+                    totalAmount: { $sum: "$itemTotalAmount" },
+                    totalFinalAmount: { $sum: "$itemTotalFinalAmount" },
+                    // Collect all items in this order
+                    items: {
+                        $push: {
+                            itemSku: "$itemSku",
+                            packQuantity: "$packQuantity",
+                            packType: "$packType",
+                            unitsQuantity: "$unitsQuantity",
+                            amount: "$amount",
+                            finalAmount: "$finalAmount",
+                            itemTotalAmount: "$itemTotalAmount",
+                            itemTotalFinalAmount: "$itemTotalFinalAmount",
+                            discountType: "$discountType",
+                            discountPercentages: "$discountPercentages"
+                        }
+                    },
+                    // Keep first item info for backward compatibility
+                    itemSku: { $first: "$itemSku" },
+                    packQuantity: { $first: "$packQuantity" },
+                    unitsQuantity: { $first: "$unitsQuantity" },
+                    itemCount: { $sum: 1 } // Count number of items in order
                 },
             },
-            { $replaceRoot: { newRoot: "$doc" } },
             { $sort: sortStage },
             { $skip: skip },
             { $limit: limit },
             {
                 $project: {
+                    _id: 0,
                     documentNumber: 1,
                     date: 1,
                     itemSku: 1,
                     packQuantity: 1,
                     unitsQuantity: 1,
-                    amount: 1,
-                    finalAmount: 1,
+                    amount: "$totalAmount", // Use calculated total amount
+                    finalAmount: "$totalFinalAmount", // Use calculated total final amount
                     createdAt: 1,
                     customerName: 1,
                     salesChannel: 1,
@@ -1198,7 +1409,8 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     shippingAddress: 1,
                     billingAddress: 1,
                     customerPO: 1,
-
+                    items: 1, // Include all items with their calculated totals
+                    itemCount: 1 // Number of items in this order
                 },
             },
         ];
@@ -1235,7 +1447,7 @@ const getRecentPurchasesByCustomer = async (req, res) => {
             );
         }
 
-        // 🔹 Attach product info
+        // 🔹 Attach product info (for the first item in order)
         const purchasesWithProducts = await Promise.all(
             recentPurchases.map(async (purchase) => {
                 const product = await Product.findOne({ sku: purchase.itemSku }).lean();
@@ -1245,7 +1457,7 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     const sku1Images = (product.images || []).filter((img) => img.includes("_1"));
 
                     if (sku1Images.length > 0) {
-                        purchase.product.imageUrl = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                        purchase.product.imageUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`;
                     } else {
                         purchase.product.imageUrl = null;
                     }
@@ -1546,5 +1758,6 @@ export {
     getSalesOrderByDateFrame,
     exportSalesOrdersByDateFrame,
     createBulkSalesOrder,
-    exportSalesOrdersByDocumentNumber
+    exportSalesOrdersByDocumentNumber,
+    AddProductToSalesOrder
 };

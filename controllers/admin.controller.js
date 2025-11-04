@@ -5,7 +5,7 @@ import ApiError from "../utils/apiError.js";
 import User from "../models/user.schema.js";
 import fs from "fs";
 import csv from "csv-parser";
-import { generateAccessAndRefreshTokens, sendEMail } from "../utils/helper.js";
+import { buildCustomerAccountApprovedHtmlTemplate, generateAccessAndRefreshTokens, sendEMail, sendMail } from "../utils/helper.js";
 import { Resend } from "resend";
 import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
@@ -1991,6 +1991,13 @@ const approveCustomer = async (req, res) => {
         if (!updatedUser) {
             return res.json(new ApiResponse(404, null, "User not found"));
         }
+
+
+        await sendMail(
+            'Account Approved',
+            updatedUser.customerEmail,
+            buildCustomerAccountApprovedHtmlTemplate(updatedUser.customerName, updatedUser.customerEmail)
+        );
 
         res.json(new ApiResponse(200, updatedUser, "User approved successfully"));
     } catch (error) {

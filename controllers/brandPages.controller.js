@@ -347,14 +347,14 @@ const addS3UrlsToBrandPage = async (brandPage) => {
 
     // Add full S3 URL for brand image
     if (brandPageObj.brandImages) {
-        brandPageObj.brandImages = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/brand-page-images/${brandPageObj.brandImages}`;
+        brandPageObj.brandImages = `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${brandPageObj.brandImages}`;
     }
 
     // Add full S3 URLs for hero carousel images array
     if (brandPageObj.heroCarouselImages && Array.isArray(brandPageObj.heroCarouselImages)) {
         brandPageObj.heroCarouselImages = brandPageObj.heroCarouselImages.map(
             (img) =>
-                `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/brand-page-images/${img}`
+                `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${img}`
         );
     }
 
@@ -362,7 +362,7 @@ const addS3UrlsToBrandPage = async (brandPage) => {
     if (brandPageObj.carouselImages && Array.isArray(brandPageObj.carouselImages)) {
         brandPageObj.carouselImages = brandPageObj.carouselImages.map(
             (img) =>
-                `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/brand-page-images/${img}`
+                `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${img}`
         );
     }
 
@@ -371,7 +371,7 @@ const addS3UrlsToBrandPage = async (brandPage) => {
         brandPageObj.categories = brandPageObj.categories.map(category => ({
             ...category,
             categoryImage: category.categoryImage
-                ? `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/brand-page-images/${category.categoryImage}`
+                ? `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${category.categoryImage}`
                 : ''
         }));
     }
@@ -381,7 +381,7 @@ const addS3UrlsToBrandPage = async (brandPage) => {
         brandPageObj.brands = brandPageObj.brands.map(brandItem => ({
             ...brandItem,
             brandImage: brandItem.brandImage
-                ? `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/brand-page-images/${brandItem.brandImage}`
+                ? `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${brandItem.brandImage}`
                 : ''
         }));
     }
@@ -392,6 +392,7 @@ const addS3UrlsToBrandPage = async (brandPage) => {
 const updateBrandPage = async (req, res) => {
     try {
         const { id } = req.params;
+
         const {
             brand,
             brandTitle,
@@ -419,8 +420,6 @@ const updateBrandPage = async (req, res) => {
             categoryTitleColor
         } = req.body;
 
-        console.log("Updating brand page:", req.body);
-        console.log("Files received:", req.files);
 
         // Validate required fields
         if (!brand || brand.trim() === "") {
@@ -453,8 +452,9 @@ const updateBrandPage = async (req, res) => {
             return res.json(new ApiResponse(404, null, "BrandPage not found"));
         }
 
+
         // Check if brand is being changed and if new brand already has a brand page
-        if (existingBrandPage.brand._id.toString() !== brand) {
+        if (existingBrandPage?.brand?._id.toString() !== brand) {
             const brandPageExists = await BrandPages.findOne({ brand, _id: { $ne: id } });
             if (brandPageExists) {
                 return res.json(new ApiResponse(400, null, "Brand page already exists for this brand"));

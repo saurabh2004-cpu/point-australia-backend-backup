@@ -42,7 +42,8 @@ const createProduct = async (req, res) => {
             eachBarcodes,
             packBarcodes,
             taxable,
-            comparePrice
+            comparePrice,
+            sequence
 
         } = req.body;
 
@@ -188,7 +189,7 @@ const createProduct = async (req, res) => {
             packBarcodes: packBarcodes?.trim() || '',
             images: imageUrls,
             comparePrice: comparePrice || null,
-
+            sequence: sequence || null
         });
 
         // if (pricingGroupId !== null) {
@@ -277,7 +278,7 @@ const getAllProducts = async (req, res) => {
                 const sku1Images = p.images.filter(img => img.includes("_1"));
 
                 if (sku1Images.length > 0) {
-                    obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
+                    obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`
                 } else {
                     obj.images = [];
                 }
@@ -357,7 +358,7 @@ const getAllProductsDashboard = async (req, res) => {
                 const sku1Images = p.images.filter(img => img.includes("_1"));
 
                 if (sku1Images.length > 0) {
-                    obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
+                    obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`
                 } else {
                     obj.images = [];
                 }
@@ -407,7 +408,7 @@ const getProductById = async (req, res) => {
         if (productObj.images && productObj.images.length > 0) {
             productObj.images = productObj.images.map(
                 (img) =>
-                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
+                    `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
             );
         } else {
             productObj.images = [];
@@ -1202,7 +1203,6 @@ const importProducts = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message);
     }
 };
-
 
 
 // const importProducts = async (req, res) => {
@@ -2030,15 +2030,15 @@ const getProductsByFilters = async (req, res) => {
 
                 if (sku1Images.length > 0) {
                     // Use the first _1 image as the primary image URL
-                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${sku1Images[0]}`;
                 } else {
                     // If no _1 image found, use the first available image
-                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${product.images[0]}`;
                 }
 
                 // Also keep the original images array if needed for other purposes
                 productObj.allImages = product.images.map(img =>
-                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
+                    `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`
                 );
             } else {
                 // If no images, set to empty array or null
@@ -2306,7 +2306,7 @@ const searchProducts = async (req, res) => {
                     product.images.filter(img => img.includes("_1")) : [];
 
                 if (sku1Images.length > 0) {
-                    obj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`
+                    obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`
                 } else {
                     obj.images = [];
                 }

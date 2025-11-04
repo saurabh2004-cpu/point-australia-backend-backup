@@ -368,10 +368,10 @@ const getCartByCustomerId = async (req, res) => {
                     if (product.images && Array.isArray(product.images) && product.images.length > 0) {
                         const sku1Images = product.images.filter(img => img && img.includes("_1"));
                         if (sku1Images.length > 0) {
-                            itemObj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                            itemObj.product.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`;
                         } else {
                             // Use the first available image if no _1 image found
-                            itemObj.product.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                            itemObj.product.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${product.images[0]}`;
                         }
                     } else {
                         // Set default image if no images available
@@ -385,7 +385,7 @@ const getCartByCustomerId = async (req, res) => {
 
                     // Process product group thumbnail
                     if (productGroup.thumbnail) {
-                        itemObj.productGroup.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroup.thumbnail}`;
+                        itemObj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroup.thumbnail}`;
                     } else {
                         itemObj.productGroup.thumbnail = null;
                     }
@@ -393,7 +393,7 @@ const getCartByCustomerId = async (req, res) => {
                     // Process product group images array
                     if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
                         itemObj.productGroup.images = productGroup.images.map(img =>
-                            `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
+                            `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
                         );
                     } else {
                         itemObj.productGroup.images = [];
@@ -408,9 +408,9 @@ const getCartByCustomerId = async (req, res) => {
                             if (product.images && Array.isArray(product.images) && product.images.length > 0) {
                                 const sku1Images = product.images.filter(img => img && img.includes("_1"));
                                 if (sku1Images.length > 0) {
-                                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                                    productObj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`;
                                 } else {
-                                    productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                                    productObj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${product.images[0]}`;
                                 }
                             } else {
                                 productObj.images = null;
@@ -748,7 +748,7 @@ const getAllUsersWithCartItems = async (req, res) => {
                 { path: 'cartItems.productGroup', model: 'ProductGroup' }
             ])
             .lean()
-            .sort({ createdAt: -1 });
+            .sort({ updatedAt: 1 });
 
         // Extract users from carts and format the response
         const usersWithCartItems = cartsWithItems.map(cart => {

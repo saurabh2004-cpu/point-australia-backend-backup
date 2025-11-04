@@ -33,7 +33,9 @@ const createProductGroup = async (req, res, next) => {
             pageTitle,
             eachBarcodes,
             packBarcodes,
-            taxable
+            taxable,
+            sequence
+
         } = req.body;
 
         console.log("Creating product group:", req.body);
@@ -205,7 +207,8 @@ const createProductGroup = async (req, res, next) => {
             pageTitle: pageTitle?.trim() || '',
             eachBarcodes: eachBarcodes?.trim() || '',
             packBarcodes: packBarcodes?.trim() || '',
-            taxable: isTaxable
+            taxable: isTaxable,
+            sequence: sequence || null
         };
 
         const productGroup = await ProductGroup.create(productGroupData);
@@ -263,7 +266,8 @@ const updateProductGroup = async (req, res, next) => {
             pageTitle,
             eachBarcodes,
             packBarcodes,
-            taxable
+            taxable,
+            sequence
         } = req.body;
 
         console.log("Updating product group:", req.body);
@@ -498,6 +502,7 @@ const updateProductGroup = async (req, res, next) => {
         productGroup.eachBarcodes = eachBarcodes?.trim() || '';
         productGroup.packBarcodes = packBarcodes?.trim() || '';
         productGroup.taxable = isTaxable;
+        productGroup.sequence = sequence || null;
 
         // Handle tax update
         if (isTaxable) {
@@ -538,7 +543,7 @@ const addS3UrlsToProductGroup = (productGroup) => {
         const productGroupObj = productGroup.toObject ? productGroup.toObject() : { ...productGroup };
 
         // Build base S3 URL
-        const baseS3Url = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com`;
+        const baseS3Url = `https://${process.env.CLAUDE_FRONT_URL}`;
 
         // Handle thumbnail URL (sku_1)
         if (productGroupObj.thumbnail) {

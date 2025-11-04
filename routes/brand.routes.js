@@ -7,7 +7,8 @@ import {
     updateBrand,
     deleteBrand,
     importCommerceCategories,
-    getBrandBySlug
+    getBrandBySlug,
+    getNavigationDataAggregation
 } from "../controllers/brand.controller.js";
 import { Imageupload, upload } from "../middlewares/multer.middleware.js"
 
@@ -26,5 +27,7 @@ router.route('/delete-brand/:id').delete(verifyAdmin, deleteBrand);
 router.route('/import-commerce-categories').post(verifyAdmin, upload.single('commerce-categories'), importCommerceCategories)
 
 router.route('/get-brand-by-slug/:slug').get(getBrandBySlug)
+
+router.route('/get-navigation-data').get(getNavigationDataAggregation)
 
 export default router
