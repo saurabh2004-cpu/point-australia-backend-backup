@@ -139,7 +139,7 @@ export const deleteMetaData = async (req, res) => {
 
 export const getBulkMetaData = async (req, res) => {
     try {
-        const { pages } = req.body; // Array of page names
+        const { pages } = req.body; 
 
         if (!Array.isArray(pages) || pages.length === 0) {
             return res.status(400).json({

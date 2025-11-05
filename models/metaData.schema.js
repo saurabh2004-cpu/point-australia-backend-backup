@@ -1,4 +1,3 @@
-// models/metaData.schema.js
 import mongoose from 'mongoose';
 
 const metaDataSchema = new mongoose.Schema({
@@ -6,25 +5,24 @@ const metaDataSchema = new mongoose.Schema({
         type: String,
         required: true,
         unique: true,
-        enum: [
-            'home',
-            'address',
-            'asra-armos',
-            'brand',
-            'cart',
-            'checkout',
-            'contact-us',
-            'login',
-            'my-account-review',
-            'point-accessories',
-            'product-details',
-            'reset-password',
-            'salesRep',
-            'search',
-            'sign-up',
-            'thank-you',
-            'wishlist'
-        ]
+        // enum: [
+        //     'home',
+        //     'brand',
+        //     'cart',
+        //     'checkout',
+        //     'contact-us',
+        //     'login',
+        //     'my-account-review',
+        //     'point-accessories',
+        //     'product-details',
+        //     "product-listing",
+        //     'reset-password',
+        //     'salesRep',
+        //     'search',
+        //     'sign-up',
+        //     'thank-you',
+        //     'wishlist'
+        // ]
     },
     title: {
         type: String,
@@ -40,7 +38,7 @@ const metaDataSchema = new mongoose.Schema({
         type: String,
         maxlength: 255
     },
-   
+
 }, {
     timestamps: true
 });
