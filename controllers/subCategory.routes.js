@@ -2,6 +2,7 @@ import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import SubCategory from "../models/subCategory.schema.js";
 import Category from "../models/category.schema.js";
+import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 
 
 const createSubCategory = async (req, res) => {
@@ -77,7 +78,20 @@ const getSubCategoriesByCategoryId = async (req, res) => {
             return res.json(new ApiResponse(204, [], "SubCategories not found"));
         }
 
-        return res.json(new ApiResponse(200, subCategories, "SubCategories fetched successfully"));
+        // Add hasChild field to each subcategory
+        const subCategoriesWithHasChild = await Promise.all(
+            subCategories.map(async (subCategory) => {
+                // Check if this subcategory has any subcategory two
+                const hasChild = await SubCategoryTwo.exists({ subCategory: subCategory._id });
+                
+                return {
+                    ...subCategory.toObject(),
+                    hasChild: !!hasChild
+                };
+            })
+        );
+
+        return res.json(new ApiResponse(200, subCategoriesWithHasChild, "SubCategories fetched successfully"));
     } catch (error) {
         throw new ApiError(500, error.message);
     }

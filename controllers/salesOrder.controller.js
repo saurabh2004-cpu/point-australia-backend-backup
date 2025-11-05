@@ -12,6 +12,14 @@ import mongoose from 'mongoose';
 import ProductGroup from '../models/productGroups.schema.js';
 import { buildBulkSalesOrderCreatedHtmlTemplate, sendMail } from '../utils/helper.js';
 import Cart from '../models/Cart.schema.js';
+import path from 'path';
+import { Worker } from 'worker_threads';
+import { fileURLToPath } from 'url';
+import os from 'os';
+
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 
 const addDays = (date, days) => {
@@ -246,6 +254,38 @@ const AddProductToSalesOrder = async (req, res) => {
 };
 
 
+const runWorker = (workerPath, workerData) => {
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(workerPath, { workerData });
+
+        const timeout = setTimeout(() => {
+            worker.terminate();
+            reject(new Error('Worker timeout after 30 seconds'));
+        }, 30000);
+
+        worker.on('message', (result) => {
+            clearTimeout(timeout);
+            if (result.success) {
+                resolve(result);
+            } else {
+                reject(new Error(result.error || 'Worker operation failed'));
+            }
+        });
+
+        worker.on('error', (error) => {
+            clearTimeout(timeout);
+            reject(error);
+        });
+
+        worker.on('exit', (code) => {
+            clearTimeout(timeout);
+            if (code !== 0) {
+                reject(new Error(`Worker stopped with exit code ${code}`));
+            }
+        });
+    });
+};
+
 const createBulkSalesOrder = async (req, res) => {
     const {
         date,
@@ -258,31 +298,34 @@ const createBulkSalesOrder = async (req, res) => {
         customerPO,
         comments,
         items,
-        customer // Added customer ID from frontend
+        customer
     } = req.body;
-
-    console.log("Bulk sales order creation started", req.body);
-    console.log("Number of items:", items?.length);
 
     const session = await mongoose.startSession();
     session.startTransaction();
 
     try {
+        const startTime = Date.now();
+        console.log(`Processing ${items?.length || 0} items...`);
+
         // Validate required fields
-        if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !items || !Array.isArray(items) || items.length === 0) {
+        if (!date || !documentNumber || !customerName || !salesChannel ||
+            !shippingAddress || !billingAddress || !items ||
+            !Array.isArray(items) || items.length === 0) {
             await session.abortTransaction();
             return res.json(new ApiResponse(400, null, "All required fields are missing or items array is empty"));
         }
 
-        // Validate each item
+        // Basic item validation
         for (const item of items) {
-            if ((!item.itemSku && (!item.product && !item.productGroup)) || !item.unitsQuantity || !item.packQuantity || !item.amount) {
+            if ((!item.itemSku && (!item.product && !item.productGroup)) ||
+                !item.unitsQuantity || !item.packQuantity || !item.amount) {
                 await session.abortTransaction();
                 return res.json(new ApiResponse(400, null, `Invalid item data: ${JSON.stringify(item)}`));
             }
         }
 
-        // Find customer once
+        // Find customer
         const customerDoc = await User.findOne({
             $or: [
                 { customerName: customerName },
@@ -295,149 +338,274 @@ const createBulkSalesOrder = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Customer not found"));
         }
 
-        // Separate products and product groups
-        const productSkus = [];
-        const productGroupIds = [];
-        const productIds = [];
+        // Use workers only if items > 20, otherwise process normally
+        const USE_WORKERS = items.length > 20;
+        const workerPath = path.resolve(__dirname, "../workers/bulkOrderWorker.js");
 
-        items.forEach(item => {
-            if (item.itemSku) {
-                productSkus.push(item.itemSku);
+        let allProductSkus = [];
+        let allProductIds = [];
+        let allProductGroupIds = [];
+
+        if (USE_WORKERS) {
+            console.log('Using worker threads for processing');
+            
+            // Split items into chunks for parallel processing
+            const CHUNK_SIZE = Math.ceil(items.length / (os.cpus().length - 1));
+            const itemChunks = [];
+            for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+                itemChunks.push(items.slice(i, i + CHUNK_SIZE));
             }
-            if (item.product) {
-                productIds.push(item.product);
-            }
-            if (item.productGroup) {
-                productGroupIds.push(item.productGroup);
-            }
-        });
+
+            // Process chunks in parallel
+            const validationPromises = itemChunks.map((chunk, index) =>
+                runWorker(workerPath, {
+                    operation: 'validateItems',
+                    items: chunk,
+                    chunkIndex: index
+                })
+            );
+
+            const validationResults = await Promise.all(validationPromises);
+
+            // Combine results
+            allProductSkus = validationResults.flatMap(r => r.productSkus || []);
+            allProductIds = validationResults.flatMap(r => r.productIds || []);
+            allProductGroupIds = validationResults.flatMap(r => r.productGroupIds || []);
+        } else {
+            console.log('Processing without worker threads');
+            // Process without workers for small batches
+            items.forEach(item => {
+                if (item.itemSku) allProductSkus.push(item.itemSku);
+                if (item.product) allProductIds.push(item.product);
+                if (item.productGroup) allProductGroupIds.push(item.productGroup);
+            });
+        }
+
+        console.log(`Validation completed in ${Date.now() - startTime}ms`);
+        console.log(`Products to fetch: ${allProductIds.length} by ID, ${allProductSkus.length} by SKU, ${allProductGroupIds.length} groups`);
 
         // Fetch products and product groups in parallel
+        const fetchStart = Date.now();
         const [products, productGroups] = await Promise.all([
             Product.find({
                 $or: [
-                    { sku: { $in: productSkus } },
-                    { _id: { $in: productIds } }
+                    { sku: { $in: allProductSkus } },
+                    { _id: { $in: allProductIds } }
                 ]
-            }).session(session),
-            ProductGroup.find({ _id: { $in: productGroupIds } })
+            }).session(session).lean(),
+            ProductGroup.find({ _id: { $in: allProductGroupIds } })
                 .populate('products')
                 .session(session)
+                .lean()
         ]);
 
-        // Create maps for easy lookup
-        const productMap = new Map();
-        products.forEach(product => {
-            productMap.set(product.sku, product);
-            productMap.set(product._id.toString(), product);
-        });
+        console.log(`Database fetch completed in ${Date.now() - fetchStart}ms`);
+        console.log(`Fetched ${products.length} products and ${productGroups.length} product groups`);
 
-        const productGroupMap = new Map();
-        productGroups.forEach(group => {
-            productGroupMap.set(group._id.toString(), group);
-        });
+        // Validate stock
+        const stockStart = Date.now();
+        if (USE_WORKERS) {
+            const CHUNK_SIZE = Math.ceil(items.length / 4);
+            const itemChunks = [];
+            for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+                itemChunks.push(items.slice(i, i + CHUNK_SIZE));
+            }
 
-        // Validate all items exist and have sufficient stock
-        for (const item of items) {
-            let itemEntity = null;
+            const stockValidationPromises = itemChunks.map((chunk, index) =>
+                runWorker(workerPath, {
+                    operation: 'validateStock',
+                    items: chunk,
+                    products: products.map(p => ({
+                        _id: p._id.toString(),
+                        sku: p.sku,
+                        ProductName: p.ProductName,
+                        stockLevel: p.stockLevel
+                    })),
+                    productGroups: productGroups.map(g => ({
+                        _id: g._id.toString(),
+                        name: g.name,
+                        sku: g.sku,
+                        products: g.products ? g.products.map(p => ({
+                            _id: p._id.toString(),
+                            sku: p.sku,
+                            ProductName: p.ProductName,
+                            stockLevel: p.stockLevel
+                        })) : []
+                    })),
+                    chunkIndex: index
+                })
+            );
 
-            if (item.productGroup) {
-                // Validate product group
-                itemEntity = productGroupMap.get(item.productGroup);
-                if (!itemEntity) {
-                    await session.abortTransaction();
-                    return res.json(new ApiResponse(400, null, `Product group with ID ${item.productGroup} not found`));
-                }
+            const stockResults = await Promise.all(stockValidationPromises);
+            const stockError = stockResults.find(r => r.error);
 
-                // Check stock for all products in the group
-                for (const product of itemEntity.products) {
+            if (stockError) {
+                await session.abortTransaction();
+                return res.json(new ApiResponse(400, null, stockError.error));
+            }
+        } else {
+            // Manual stock validation for small batches
+            const productMap = new Map();
+            products.forEach(p => {
+                productMap.set(p.sku, p);
+                productMap.set(p._id.toString(), p);
+            });
+
+            const productGroupMap = new Map();
+            productGroups.forEach(g => productGroupMap.set(g._id.toString(), g));
+
+            for (const item of items) {
+                if (item.productGroup) {
+                    const group = productGroupMap.get(item.productGroup);
+                    if (!group) {
+                        await session.abortTransaction();
+                        return res.json(new ApiResponse(400, null, `Product group ${item.productGroup} not found`));
+                    }
+                    for (const prod of group.products) {
+                        if (prod.stockLevel < item.totalQuantity) {
+                            await session.abortTransaction();
+                            return res.json(new ApiResponse(400, null, `Insufficient stock for ${prod.ProductName}. Required: ${item.totalQuantity}, Available: ${prod.stockLevel}`));
+                        }
+                    }
+                } else {
+                    const product = item.product ? productMap.get(item.product) : productMap.get(item.itemSku);
+                    if (!product) {
+                        await session.abortTransaction();
+                        return res.json(new ApiResponse(400, null, `Product not found for ${item.product || item.itemSku}`));
+                    }
                     if (product.stockLevel < item.totalQuantity) {
                         await session.abortTransaction();
-                        return res.json(new ApiResponse(400, null, `Insufficient stock for product ${product.ProductName} in group ${itemEntity.name}. Required: ${item.totalQuantity}, Available: ${product.stockLevel}`));
+                        return res.json(new ApiResponse(400, null, `Insufficient stock for ${product.ProductName}. Required: ${item.totalQuantity}, Available: ${product.stockLevel}`));
                     }
-                }
-            } else {
-                // Validate individual product
-                if (item.product) {
-                    itemEntity = productMap.get(item.product);
-                } else if (item.itemSku) {
-                    itemEntity = productMap.get(item.itemSku);
-                }
-
-                if (!itemEntity) {
-                    await session.abortTransaction();
-                    return res.json(new ApiResponse(400, null, `Product with SKU ${item.itemSku} not found`));
-                }
-
-                if (itemEntity.stockLevel < item.totalQuantity) {
-                    await session.abortTransaction();
-                    return res.json(new ApiResponse(400, null, `Insufficient stock for product ${itemEntity.ProductName}. Required: ${item.totalQuantity}, Available: ${itemEntity.stockLevel}`));
                 }
             }
         }
 
-        // Calculate net terms once
+        console.log(`Stock validation completed in ${Date.now() - stockStart}ms`);
+
+        // Calculate net terms
         const netTermDate = date;
         const netTermsDays = parseInt(customerDoc.netTerms?.replace(/\D/g, '')) || 0;
         const dueDate = AddDays(netTermDate, netTermsDays);
 
-        // Create all sales orders in bulk
-        const salesOrders = items.map(item => {
-            const baseOrder = {
-                date: date,
-                documentNumber: documentNumber,
-                customerName: customerName,
-                customer: customerDoc._id,
-                salesChannel: salesChannel,
-                trackingNumber: trackingNumber || '',
-                shippingAddress: shippingAddress,
-                billingAddress: billingAddress,
-                customerPO: customerPO || '',
-                packQuantity: item.packQuantity,
-                packType: item.packType || 'Each',
-                unitsQuantity: item.unitsQuantity,
-                totalQuantity: item.totalQuantity,
-                amount: item.amount,
-                comments: comments || '',
-                discountType: item.discountType,
-                discountPercentages: item.discountPercentages,
-                taxable: item.taxable || false,
-                taxPercentages: item.taxPercentage || 0
-            };
+        // Build sales orders
+        const ordersStart = Date.now();
+        let salesOrders;
+        let useWorkerSuccess = false;
 
-            if (item.productGroup) {
-                // Product group order
-                const productGroup = productGroupMap.get(item.productGroup);
-                return {
-                    ...baseOrder,
-                    productGroup: item.productGroup,
-                    itemSku: productGroup.sku,
-                    productName: productGroup.name,
-                    type: 'group'
-                };
-            } else {
-                // Individual product order
-                let product = null;
-                if (item.product) {
-                    product = productMap.get(item.product);
-                } else if (item.itemSku) {
-                    product = productMap.get(item.itemSku);
-                }
-
-                return {
-                    ...baseOrder,
-                    product: product._id,
-                    itemSku: product.sku,
-                    productName: product.ProductName,
-                    type: 'individual'
-                };
+        if (USE_WORKERS) {
+            try {
+                const ordersResult = await runWorker(workerPath, {
+                    operation: 'buildOrders',
+                    items,
+                    baseData: {
+                        date,
+                        documentNumber,
+                        customerName,
+                        customerId: customerDoc._id.toString(),
+                        salesChannel,
+                        trackingNumber: trackingNumber || '',
+                        shippingAddress,
+                        billingAddress,
+                        customerPO: customerPO || '',
+                        comments: comments || ''
+                    },
+                    products: products.map(p => ({
+                        _id: p._id.toString(),
+                        sku: p.sku,
+                        ProductName: p.ProductName,
+                        stockLevel: p.stockLevel
+                    })),
+                    productGroups: productGroups.map(g => ({
+                        _id: g._id.toString(),
+                        name: g.name,
+                        sku: g.sku,
+                        products: g.products ? g.products.map(p => ({
+                            _id: p._id.toString(),
+                            sku: p.sku,
+                            ProductName: p.ProductName,
+                            stockLevel: p.stockLevel
+                        })) : []
+                    }))
+                });
+                
+                salesOrders = ordersResult.orders;
+                useWorkerSuccess = true;
+                console.log('Worker successfully built orders');
+                
+            } catch (workerError) {
+                console.warn('Worker failed, falling back to main thread:', workerError.message);
+                useWorkerSuccess = false;
             }
-        });
+        }
 
+        // If workers failed or we're not using them, use main thread
+        if (!USE_WORKERS || !useWorkerSuccess) {
+            console.log('Building orders in main thread...');
+            const productMap = new Map();
+            products.forEach(p => {
+                productMap.set(p.sku, p);
+                productMap.set(p._id.toString(), p);
+            });
+
+            const productGroupMap = new Map();
+            productGroups.forEach(g => productGroupMap.set(g._id.toString(), g));
+
+            salesOrders = items.map(item => {
+                const baseOrder = {
+                    date, documentNumber, customerName,
+                    customer: customerDoc._id,
+                    salesChannel, trackingNumber: trackingNumber || '',
+                    shippingAddress, billingAddress,
+                    customerPO: customerPO || '',
+                    packQuantity: item.packQuantity,
+                    packType: item.packType || 'Each',
+                    unitsQuantity: item.unitsQuantity,
+                    totalQuantity: item.totalQuantity,
+                    amount: item.amount,
+                    comments: comments || '',
+                    discountType: item.discountType,
+                    discountPercentages: item.discountPercentages,
+                    taxable: item.taxable || false,
+                    taxPercentages: item.taxPercentage || 0
+                };
+
+                if (item.productGroup) {
+                    const group = productGroupMap.get(item.productGroup);
+                    if (!group) {
+                        throw new Error(`Product group ${item.productGroup} not found`);
+                    }
+                    return {
+                        ...baseOrder,
+                        productGroup: item.productGroup,
+                        itemSku: group.sku,
+                        productName: group.name,
+                        type: 'group'
+                    };
+                } else {
+                    const product = item.product ? productMap.get(item.product) : productMap.get(item.itemSku);
+                    if (!product) {
+                        throw new Error(`Product ${item.product || item.itemSku} not found`);
+                    }
+                    return {
+                        ...baseOrder,
+                        product: product._id,
+                        itemSku: product.sku,
+                        productName: product.ProductName,
+                        type: 'individual'
+                    };
+                }
+            });
+        }
+
+        console.log(`Orders built in ${Date.now() - ordersStart}ms`);
+
+        // Insert orders
+        const insertStart = Date.now();
         const savedOrders = await SalesOrder.insertMany(salesOrders, { session });
-        console.log(`Created ${savedOrders.length} sales orders`);
+        console.log(`Created ${savedOrders.length} sales orders in ${Date.now() - insertStart}ms`);
 
-        // Create net terms in bulk
+        // Create net terms
         const netTermsData = savedOrders.map(order => ({
             salesOrderId: order._id,
             customerId: customerDoc._id,
@@ -446,126 +614,146 @@ const createBulkSalesOrder = async (req, res) => {
         }));
 
         const createdNetTerms = await NetTerms.insertMany(netTermsData, { session });
-        console.log(`Created ${createdNetTerms.length} net terms entries`);
 
-        // Update product stock levels in bulk
-        const productUpdates = [];
-        const bulkProductOperations = [];
+        // Build and execute stock updates
+        const stockUpdateStart = Date.now();
+        let stockUpdatesResult;
+        let stockWorkerSuccess = false;
 
-        for (const item of items) {
-            if (item.productGroup) {
-                // Update stock for all products in the group
-                const productGroup = productGroupMap.get(item.productGroup);
-                for (const product of productGroup.products) {
-                    const quantityToDeduct = item.totalQuantity;
-
-                    productUpdates.push({
-                        sku: product.sku,
-                        productName: product.ProductName,
-                        groupName: productGroup.name,
-                        oldStock: product.stockLevel,
-                        newStock: product.stockLevel - quantityToDeduct,
-                        deducted: quantityToDeduct,
-                        type: 'group-product'
-                    });
-
-                    bulkProductOperations.push({
-                        updateOne: {
-                            filter: { _id: product._id },
-                            update: { $inc: { stockLevel: -quantityToDeduct } }
-                        }
-                    });
-                }
-            } else {
-                // Update stock for individual product
-                let product = null;
-                if (item.product) {
-                    product = productMap.get(item.product);
-                } else if (item.itemSku) {
-                    product = productMap.get(item.itemSku);
-                }
-
-                if (product) {
-                    const quantityToDeduct = item.totalQuantity;
-
-                    productUpdates.push({
-                        sku: product.sku,
-                        productName: product.ProductName,
-                        oldStock: product.stockLevel,
-                        newStock: product.stockLevel - quantityToDeduct,
-                        deducted: quantityToDeduct,
-                        type: 'individual'
-                    });
-
-                    bulkProductOperations.push({
-                        updateOne: {
-                            filter: { _id: product._id },
-                            update: { $inc: { stockLevel: -quantityToDeduct } }
-                        }
-                    });
-                }
+        if (USE_WORKERS) {
+            try {
+                stockUpdatesResult = await runWorker(workerPath, {
+                    operation: 'buildStockUpdates',
+                    items,
+                    products: products.map(p => ({
+                        _id: p._id.toString(),
+                        sku: p.sku,
+                        ProductName: p.ProductName,
+                        stockLevel: p.stockLevel
+                    })),
+                    productGroups: productGroups.map(g => ({
+                        _id: g._id.toString(),
+                        name: g.name,
+                        sku: g.sku,
+                        products: g.products ? g.products.map(p => ({
+                            _id: p._id.toString(),
+                            sku: p.sku,
+                            ProductName: p.ProductName,
+                            stockLevel: p.stockLevel
+                        })) : []
+                    }))
+                });
+                stockWorkerSuccess = true;
+            } catch (workerError) {
+                console.warn('Stock update worker failed, falling back to main thread:', workerError.message);
+                stockWorkerSuccess = false;
             }
         }
 
-        // Execute bulk product update
-        if (bulkProductOperations.length > 0) {
-            await Product.bulkWrite(bulkProductOperations, { session });
-            console.log(`Updated stock levels for ${bulkProductOperations.length} product entries`);
+        // If workers failed or we're not using them, use main thread
+        if (!USE_WORKERS || !stockWorkerSuccess) {
+            // Build stock updates manually
+            const bulkOperations = [];
+            const productUpdates = [];
+            const productMap = new Map();
+            products.forEach(p => {
+                productMap.set(p.sku, p);
+                productMap.set(p._id.toString(), p);
+            });
+
+            const productGroupMap = new Map();
+            productGroups.forEach(g => productGroupMap.set(g._id.toString(), g));
+
+            items.forEach(item => {
+                if (item.productGroup) {
+                    const group = productGroupMap.get(item.productGroup);
+                    if (group && group.products) {
+                        group.products.forEach(prod => {
+                            bulkOperations.push({
+                                updateOne: {
+                                    filter: { _id: prod._id },
+                                    update: { $inc: { stockLevel: -item.totalQuantity } }
+                                }
+                            });
+                            productUpdates.push({
+                                sku: prod.sku,
+                                productName: prod.ProductName,
+                                deducted: item.totalQuantity,
+                                type: 'group-product'
+                            });
+                        });
+                    }
+                } else {
+                    const product = item.product ? productMap.get(item.product) : productMap.get(item.itemSku);
+                    if (product) {
+                        bulkOperations.push({
+                            updateOne: {
+                                filter: { _id: product._id },
+                                update: { $inc: { stockLevel: -item.totalQuantity } }
+                            }
+                        });
+                        productUpdates.push({
+                            sku: product.sku,
+                            productName: product.ProductName,
+                            deducted: item.totalQuantity,
+                            type: 'individual'
+                        });
+                    }
+                }
+            });
+
+            stockUpdatesResult = { bulkOperations, productUpdates };
         }
 
-        // Log stock updates for debugging
-        console.log("Stock level updates:", productUpdates);
+        if (stockUpdatesResult.bulkOperations.length > 0) {
+            const bulkWriteStart = Date.now();
+            await Product.bulkWrite(stockUpdatesResult.bulkOperations, { session });
+            console.log(`Stock updates completed in ${Date.now() - bulkWriteStart}ms`);
+        }
 
-        // Clear customer cart
+        // Clear cart
         try {
             await Cart.findOneAndUpdate(
                 { customer: customerDoc._id },
                 { $set: { cartItems: [] } },
                 { session }
             );
-            console.log("Cleared customer cart");
+            console.log('Cart cleared successfully');
         } catch (cartError) {
-            console.warn("Could not clear cart, but order was created:", cartError.message);
-            // Don't fail the entire request if cart clearing fails
+            console.warn("Cart clear warning:", cartError.message);
         }
 
-
-
         await session.commitTransaction();
-        console.log("Bulk sales order creation completed successfully");
 
-        await sendMail(
+        const totalTime = Date.now() - startTime;
+        console.log(`Total processing time: ${totalTime}ms (${(totalTime / items.length).toFixed(2)}ms per item)`);
+
+        // Send email asynchronously
+        sendMail(
             'Bulk Sales Orders Created',
             customerDoc.customerEmail,
             buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
-                documentNumber,
-                customerName,
-                salesChannel,
-                date,
-                trackingNumber,
-                customerPO,
-                shippingAddress,
-                billingAddress,
-                comments,
+                documentNumber, customerName, salesChannel, date,
+                trackingNumber, customerPO, shippingAddress,
+                billingAddress, comments,
                 summary: {
-                    individualProducts: items.filter(item => !item.productGroup).length,
-                    productGroups: items.filter(item => item.productGroup).length,
+                    individualProducts: items.filter(i => !i.productGroup).length,
+                    productGroups: items.filter(i => i.productGroup).length,
                     totalOrders: savedOrders.length
                 }
             })
-        );
-
-
+        ).catch(err => console.error('Email error:', err));
 
         const responseData = {
             orders: savedOrders,
             netTerms: createdNetTerms,
-            documentNumber: documentNumber,
+            documentNumber,
             totalOrders: savedOrders.length,
-            stockUpdates: productUpdates,
+            stockUpdates: stockUpdatesResult.productUpdates || [],
+            processingTime: `${totalTime}ms`,
             summary: {
-                individualProducts: items.filter(item => !item.productGroup).length,
-                productGroups: items.filter(item => item.productGroup).length
+                individualProducts: items.filter(i => !i.productGroup).length,
+                productGroups: items.filter(i => i.productGroup).length
             }
         };
 
@@ -574,7 +762,7 @@ const createBulkSalesOrder = async (req, res) => {
     } catch (error) {
         await session.abortTransaction();
         console.error("Error in bulk sales order creation:", error);
-        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+        res.json(new ApiResponse(500, null, error.message || "Internal server error"));
     } finally {
         session.endSession();
     }

@@ -2,6 +2,69 @@ import Cart from "../models/Cart.schema.js";
 import ApiError from "../utils/apiError.js";
 import ApiResponse from "../utils/apiResponse.js";
 import Product from "../models/products.schema.js";
+import mongoose from "mongoose";
+
+async function addAllInStockProductsToCart(customerId = 'CUS000016') {
+    // 1️⃣ Find all products that are in stock
+    const inStockProducts = await Product.find({ stockLevel: { $gt: 0 } })
+        .limit(400)
+        .populate("typesOfPacks") // to get pack quantity
+        .lean();
+
+    if (!inStockProducts.length) {
+        console.log("⚠️ No products in stock.");
+        return null;
+    }
+
+    // 2️⃣ Build cart items
+    const cartItems = inStockProducts.map((product) => {
+        // Pick the first pack type (if any)
+        const firstPack =
+            product.typesOfPacks && product.typesOfPacks.length > 0
+                ? product.typesOfPacks[0]
+                : null;
+
+        const unitsQuantity = 1; // always 1
+
+        return {
+            product: product._id,
+            productGroup: null,
+            packQuentity: 1,
+            packType: firstPack ? firstPack._id.toString() : "default",
+            unitsQuantity,
+            totalQuantity: 1, // 
+            amount: product.eachPrice > 0 ? product.eachPrice : 1,
+            discountType: null,
+            discountPercentages: 0,
+        };
+    });
+
+    // 3️⃣ Find or create the cart
+    let cart = await Cart.findOne({ customer: customerId });
+
+    if (!cart) {
+        cart = new Cart({
+            customer: new mongoose.Types.ObjectId(customerId),
+            cartItems,
+        });
+    } else {
+        // avoid adding duplicates
+        const existingIds = new Set(cart.cartItems.map((i) => i.product.toString()));
+        const newItems = cartItems.filter(
+            (i) => !existingIds.has(i.product.toString())
+        );
+
+        cart.cartItems.push(...newItems);
+    }
+
+    // 4️⃣ Save and return populated cart
+    await cart.save();
+
+    return await cart.populate({
+        path: "cartItems.product",
+        select: "ProductName eachPrice stockLevel typesOfPacks",
+    });
+}
 
 const addToCart = async (req, res) => {
     const {
@@ -17,6 +80,15 @@ const addToCart = async (req, res) => {
         discountType,
         discountPercentages
     } = req.body;
+
+
+    // addAllInStockProductsToCart(customerId).then((cart) => {
+    //     if (cart) {
+    //         console.log("✅ All in-stock products added to cart:", cart);
+    //     } else {
+    //         console.log("⚠️ No in-stock products found.");
+    //     }
+    // });
 
 
     try {

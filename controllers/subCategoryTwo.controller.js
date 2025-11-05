@@ -65,7 +65,9 @@ const getSubCtegoryTwoById = async (req, res) => {
 }
 
 const getSubCategoriesTwoByCategoryId = async (req, res) => {
-    console.log("req.params.id", req.params.id)
+
+    console.log("get sub categories two by sub category", req.params.id)
+
     try {
         const subCategoriesTwo = await SubCategoryTwo.find({ subCategory: req.params.id });
 
@@ -73,7 +75,13 @@ const getSubCategoriesTwoByCategoryId = async (req, res) => {
             return res.json(new ApiResponse(204, [], "SubCategories not found"));
         }
 
-        return res.json(new ApiResponse(200, subCategoriesTwo, "SubCategories fetched successfully"));
+        // Add hasChild field (set to false for subcategory two as they are the last level)
+        const subCategoriesTwoWithHasChild = subCategoriesTwo.map(subCategoryTwo => ({
+            ...subCategoryTwo.toObject(),
+            hasChild: false // SubCategoryTwo is the last level, no children
+        }));
+
+        return res.json(new ApiResponse(200, subCategoriesTwoWithHasChild, "SubCategories fetched successfully"));
     } catch (error) {
         throw new ApiError(500, error.message);
     }

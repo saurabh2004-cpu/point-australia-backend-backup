@@ -1,6 +1,7 @@
 import Category from "../models/category.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
+import SubCategory from "../models/subCategory.schema.js";
 
 
 const createCategory = async (req, res) => {
@@ -66,17 +67,30 @@ const getCategoryById = async (req, res) => {
 }
 
 const getCategoryByBrandId = async (req, res) => {
-    console.log("brandId in get categries by brand", req.params.id)
+    console.log("brandId in get categories by brand", req.params.id)
     try {
-        const category = await Category.find({ brand: req.params.id });
+        const categories = await Category.find({ brand: req.params.id });
 
-        console.log("category", category)
+        console.log("categories", categories)
 
-        if (!category) {
+        if (!categories || categories.length === 0) {
             return res.json(new ApiResponse(204, [], "Category not found"));
         }
 
-        return res.json(new ApiResponse(200, category, "Category fetched successfully"));
+        // Add hasChild field to each category
+        const categoriesWithHasChild = await Promise.all(
+            categories.map(async (category) => {
+                // Check if this category has any subcategories
+                const hasChild = await SubCategory.exists({ category: category._id });
+
+                return {
+                    ...category.toObject(),
+                    hasChild: !!hasChild
+                };
+            })
+        );
+
+        return res.json(new ApiResponse(200, categoriesWithHasChild, "Categories fetched successfully"));
     } catch (error) {
         throw new ApiError(500, error.message);
     }
