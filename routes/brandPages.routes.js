@@ -6,7 +6,7 @@ import {
     updateBrandPage,
     getBrandPageByBrandId,
     deleteBrandPage,
-    getBrandPageByBrandSlug
+    getBrandPageByBrandSlug,
 } from "../controllers/brandPages.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Imageupload } from "../middlewares/multer.middleware.js";
@@ -44,5 +44,6 @@ router.route('/get-brand-page-by-brand-id/:brandId').get(getBrandPageByBrandId)
 router.route('/delete-brand-page/:id').delete(verifyAdmin, deleteBrandPage);
 
 router.route('/get-brand-page-by-brand-slug/:slug').get(getBrandPageByBrandSlug)
+
 
 export default router
