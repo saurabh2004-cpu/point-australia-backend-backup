@@ -2230,11 +2230,20 @@ const searchProducts = async (req, res) => {
                 }
             },
             {
+                $lookup: {
+                    from: 'itembadges', // Collection name is usually lowercase and pluralized
+                    localField: 'badge',
+                    foreignField: '_id',
+                    as: 'badgeInfo' // Use a different name to avoid conflict
+                }
+            },
+            {
                 $addFields: {
                     brand: { $arrayElemAt: ['$brand', 0] },
                     category: { $arrayElemAt: ['$category', 0] },
                     subcategory: { $arrayElemAt: ['$subcategory', 0] },
-                    subcategoryTwo: { $arrayElemAt: ['$subcategoryTwo', 0] }
+                    subcategoryTwo: { $arrayElemAt: ['$subcategoryTwo', 0] },
+                    badge: { $arrayElemAt: ['$badgeInfo', 0] } // Map badgeInfo to badge
                 }
             },
             {
@@ -2258,6 +2267,17 @@ const searchProducts = async (req, res) => {
                     taxPercentages: 1,
                     comparePrice: 1,
                     pricingGroup: 1,
+                    badge: { // Include all badge fields
+                        _id: '$badge._id',
+                        name: '$badge.name',
+                        backgroundColor: '$badge.backgroundColor',
+                        text: '$badge.text',
+                        shape: '$badge.shape',
+                        internalId: '$badge.internalId',
+                        slug: '$badge.slug',
+                        createdAt: '$badge.createdAt',
+                        updatedAt: '$badge.updatedAt'
+                    },
                     brand: {
                         _id: '$brand._id',
                         name: '$brand.name',
@@ -2297,7 +2317,7 @@ const searchProducts = async (req, res) => {
             options
         );
 
-        // Attach S3 URLs to search results - same logic as getAllProducts
+        // Attach S3 URLs to search results
         const productsWithImageUrls = await Promise.all(
             result.docs.map(async (product) => {
                 const obj = { ...product };
@@ -2306,9 +2326,18 @@ const searchProducts = async (req, res) => {
                     product.images.filter(img => img.includes("_1")) : [];
 
                 if (sku1Images.length > 0) {
-                    obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`
+                    obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`;
+                    obj.allImages = product.images.map(img =>
+                        `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
+                    );
+                } else if (product.images && product.images.length > 0) {
+                    obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${product.images[0]}`;
+                    obj.allImages = product.images.map(img =>
+                        `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
+                    );
                 } else {
                     obj.images = [];
+                    obj.allImages = [];
                 }
 
                 return obj;
@@ -2318,7 +2347,7 @@ const searchProducts = async (req, res) => {
         const response = {
             statusCode: 200,
             message: "Products retrieved successfully",
-            data: productsWithImageUrls, // Use the processed products with image URLs
+            data: productsWithImageUrls,
             pagination: {
                 currentPage: result.page,
                 totalPages: result.totalPages,
