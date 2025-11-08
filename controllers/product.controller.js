@@ -454,8 +454,7 @@ const updateProduct = async (req, res) => {
         const { id } = req.params;
         const updateData = req.body;
 
-        console.log("Updating product:", req.body);
-        console.log("Taxable value received:", updateData.taxable);
+        console.log("Sequence value received:", updateData.sequence);
 
         // Find product
         const product = await Product.findById(id);
@@ -567,6 +566,24 @@ const updateProduct = async (req, res) => {
             console.log("Taxable field not provided in update data");
         }
 
+        // FIXED: Handle sequence field - process even when undefined
+        if (updateData.sequence !== undefined) {
+            console.log("Processing sequence field:", updateData.sequence);
+
+            // Convert empty string to null, or convert to number
+            if (updateData.sequence === '' || updateData.sequence === null) {
+                updateData.sequence = null;
+                console.log("Setting sequence to null");
+            } else {
+                updateData.sequence = parseInt(updateData.sequence);
+                console.log("Setting sequence to:", updateData.sequence);
+            }
+        } else {
+            console.log("Sequence field is undefined - not sent from frontend");
+            // If sequence is not sent, set it to null to clear any existing value
+            updateData.sequence = null;
+        }
+
         // Handle image uploads
         if (req.files) {
             const sku = updateData.sku || product.sku;
@@ -662,6 +679,7 @@ const updateProduct = async (req, res) => {
         }
 
         console.log("Final update data:", updateData);
+        console.log("sequence in updateData:", updateData.sequence);
 
         const updatedProduct = await Product.findByIdAndUpdate(
             id,
@@ -677,7 +695,7 @@ const updateProduct = async (req, res) => {
             { path: 'badge', select: 'name text' }
         ]);
 
-        console.log("Product updated successfully. Taxable:", updatedProduct.taxable, "Tax Percentage:", updatedProduct.taxPercentages);
+        console.log("updated product sequence:", updatedProduct.sequence);
 
         res.status(200).json(
             new ApiResponse(200, updatedProduct, "Product updated successfully")
