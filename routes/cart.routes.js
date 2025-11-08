@@ -7,7 +7,8 @@ import {
     updateQuantityInCart,
     removeOutOfStockItems,
     getPaginatedCartByCustomerId,
-    getAllUsersWithCartItems
+    getAllUsersWithCartItems,
+    removeMultipleFromCart
 } from "../controllers/Cart.controller.js";
 const router = Router();
 
@@ -26,5 +27,7 @@ router.route('/remove-out-of-stock-items/:customerId').delete(removeOutOfStockIt
 router.route('/get-paginated-cart-by-customer-id/:customerId').get(getPaginatedCartByCustomerId);
 
 router.route('/get-all-users-with-cart-items').get(getAllUsersWithCartItems);
+
+router.route('/remove-multiple-from-cart/:customerId').put(removeMultipleFromCart);
 
 export default router

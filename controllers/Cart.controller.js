@@ -234,11 +234,62 @@ const removeFromCart = async (req, res) => {
             { path: 'cartItems.productGroup', model: 'ProductGroup' }
         ]);
 
+        console.log("updated cart", updatedCart)
+
         if (!updatedCart) {
             throw new ApiError(404, "Item not found in cart");
         }
 
         return res.json(new ApiResponse(200, updatedCart, "Item removed from cart successfully"));
+    } catch (error) {
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+const removeMultipleFromCart = async (req, res) => {
+    const { customerId } = req.params;
+    const { itemsToRemove } = req.body; // Array of { productId or productGroupId }
+
+    console.log("Customer ID:", customerId);
+    console.log("Items to remove:", itemsToRemove);
+
+    try {
+        if (!itemsToRemove || !Array.isArray(itemsToRemove) || itemsToRemove.length === 0) {
+            throw new ApiError(400, "itemsToRemove array is required");
+        }
+
+        const cart = await Cart.findOne({ customer: customerId });
+        if (!cart) {
+            throw new ApiError(404, "Cart not found");
+        }
+
+        // Build the pull conditions for all items
+        const pullConditions = itemsToRemove.map(item => {
+            if (item.productId) {
+                return { product: item.productId };
+            } else if (item.productGroupId) {
+                return { productGroup: item.productGroupId };
+            }
+            return null;
+        }).filter(condition => condition !== null);
+
+        if (pullConditions.length === 0) {
+            throw new ApiError(400, "No valid items to remove");
+        }
+
+        // Remove all items at once
+        const updatedCart = await Cart.findOneAndUpdate(
+            { customer: customerId },
+            { $pull: { cartItems: { $or: pullConditions } } },
+            { new: true }
+        ).populate([
+            { path: 'cartItems.product', model: 'Product' },
+            { path: 'cartItems.productGroup', model: 'ProductGroup' }
+        ]);
+
+        console.log("Updated cart after bulk removal:", updatedCart);
+
+        return res.json(new ApiResponse(200, updatedCart, "Items removed from cart successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
@@ -666,14 +717,14 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }, "Cart is empty"));
         }
 
-        // Get total items count
-        const totalItems = cart.cartItems.length;
-        const totalPages = Math.ceil(totalItems / limit);
+        // Get cart items count (number of distinct items in cart)
+        const cartItemsCount = cart.cartItems.length;
+        const totalPages = Math.ceil(cartItemsCount / limit);
 
         // Calculate totals for ALL cart items and brand-wise totals
         let totalAmount = 0;
         let totalTax = 0;
-        let totalQuantity = 0;
+        let totalQuantity = 0; // This will be the sum of (packQuantity * unitsQuantity) for all items
         const brandWiseTotals = {};
 
         cart.cartItems.forEach(item => {
@@ -681,7 +732,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             const itemSubtotal = itemQuantity * item.amount;
 
             totalAmount += itemSubtotal;
-            totalQuantity += itemQuantity;
+            totalQuantity += itemQuantity; // This is the correct total quantity calculation
 
             // Determine brand information
             let brand = null;
@@ -696,9 +747,9 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                     brandName = brand.name || "Unknown Brand";
                 }
 
-                // Calculate tax for products - FIXED: Use item.amount instead of item.product.eachPrice
+                // Calculate tax for products
                 if (item.product.taxable && item.product.taxPercentages) {
-                    const productSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    const productSubtotal = itemQuantity * item.amount;
                     totalTax += (productSubtotal * item.product.taxPercentages) / 100;
                 }
             }
@@ -710,9 +761,9 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                     brandName = brand.name || "Unknown Brand";
                 }
 
-                // Calculate tax for product groups - FIXED: Use item.amount instead of item.productGroup.eachPrice
+                // Calculate tax for product groups
                 if (item.productGroup.taxable && item.productGroup.taxPercentages) {
-                    const productGroupSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    const productGroupSubtotal = itemQuantity * item.amount;
                     totalTax += (productGroupSubtotal * item.productGroup.taxPercentages) / 100;
                 }
             }
@@ -731,7 +782,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             // Update brand-wise totals
             brandWiseTotals[brandId].totalAmount += itemSubtotal;
             brandWiseTotals[brandId].totalQuantity += itemQuantity;
-            brandWiseTotals[brandId].totalItems += 1;
+            brandWiseTotals[brandId].totalItems += 1; // This counts distinct items per brand
         });
 
         const grandTotal = totalAmount + totalTax;
@@ -788,14 +839,14 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 subtotal: parseFloat(totalAmount.toFixed(2)),
                 tax: parseFloat(totalTax.toFixed(2)),
                 grandTotal: parseFloat(grandTotal.toFixed(2)),
-                totalQuantity: totalQuantity,
-                totalItems: totalItems
+                totalQuantity: totalQuantity, // This is the sum of (packQuantity * unitsQuantity) for all items
+                totalItems: cartItemsCount // This is the count of distinct items in cart
             },
             brandWiseTotals: brandWiseTotalsArray,
             pagination: {
                 currentPage: page,
                 totalPages: totalPages,
-                totalItems: totalItems,
+                totalItems: cartItemsCount, // Number of distinct cart items
                 hasNext: page < totalPages,
                 hasPrev: page > 1
             }
@@ -869,7 +920,8 @@ export {
     getCartByCustomerId,
     removeOutOfStockItems,
     getPaginatedCartByCustomerId,
-    getAllUsersWithCartItems
+    getAllUsersWithCartItems,
+    removeMultipleFromCart
 };
 
 
