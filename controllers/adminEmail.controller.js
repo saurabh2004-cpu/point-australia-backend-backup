@@ -1,6 +1,6 @@
 import AdminEmails from "../models/adminEmail.schema.js";
-import ApiResponse from "../utils/ApiResponse.js";
-import ApiError from "../utils/ApiError.js";
+import ApiResponse from "../utils/apiResponse.js";
+import ApiError from "../utils/apiError.js";
 
 
 const getAllAdminEmails = async (req, res) => {
