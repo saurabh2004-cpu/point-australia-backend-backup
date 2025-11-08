@@ -29,7 +29,7 @@ router.route('/get-all-brand-pages').get(getAllBrandPages);
 
 router.route('/get-brand-page/:id').get(getBrandPageById);
 
-router.route('/update-brand-page/:id').put(verifyAdmin,
+router.route('/update-brand-page/:id').put(
     Imageupload.fields([
         { name: "brandImages", maxCount: 1 },
         { name: "heroCarouselImages" },
