@@ -8,6 +8,14 @@ const CategorySchema = new mongoose.Schema(
       trim: true,
       unique: true,
     },
+    description: {
+      type: String,
+      trim: true,
+    },
+    descriptionColour: {
+      type: String,
+      trim: true,
+    },
     brand: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Brand",

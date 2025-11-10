@@ -2013,7 +2013,22 @@ const addNewShippingAddress = async (req, res) => {
         if (!user) {
             throw new ApiError(404, "User not found");
         }
-        user.shippingAddresses.push(newAddress);
+
+        // Add the new shipping address
+        user.shippingAddresses.push({
+            shippingAddressOne: newAddress.shippingAddressOne,
+            shippingAddressTwo: newAddress.shippingAddressTwo || '',
+            shippingAddressThree: newAddress.shippingAddressThree || '',
+            shippingCity: newAddress.shippingCity,
+            shippingState: newAddress.shippingState,
+            shippingZip: newAddress.shippingZip
+        });
+
+        // Update phone number if provided
+        if (newAddress.CustomerPhoneNo) {
+            user.CustomerPhoneNo = newAddress.CustomerPhoneNo;
+        }
+
         await user.save();
         res.json(new ApiResponse(200, user, "Shipping address added successfully"));
     } catch (error) {
@@ -2026,12 +2041,26 @@ const addNewBillingAddress = async (req, res) => {
         const userId = req.params.id;
         const newAddress = req.body;
 
-        console.log("userId, newAddress", userId, newAddress);
         const user = await User.findById(userId);
         if (!user) {
             throw new ApiError(404, "User not found");
         }
-        user.billingAddresses.push(newAddress);
+
+        // Add the new billing address
+        user.billingAddresses.push({
+            billingAddressOne: newAddress.billingAddressOne,
+            billingAddressTwo: newAddress.billingAddressTwo || '',
+            billingAddressThree: newAddress.billingAddressThree || '',
+            billingCity: newAddress.billingCity,
+            billingState: newAddress.billingState,
+            billingZip: newAddress.billingZip
+        });
+
+        // Update phone number if provided
+        if (newAddress.CustomerPhoneNo) {
+            user.CustomerPhoneNo = newAddress.CustomerPhoneNo;
+        }
+
         await user.save();
         res.json(new ApiResponse(200, user, "Billing address added successfully"));
     } catch (error) {
@@ -2039,6 +2068,78 @@ const addNewBillingAddress = async (req, res) => {
     }
 };
 
+const updateShippingAddress = async (req, res) => {
+    try {
+        const userId = req.params.id;
+        const addressId = req.params.addressId;
+        const updatedAddress = req.body;
+        const user = await User.findById(userId);
+
+        console.log("updating shipping address")
+
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        const addressIndex = user.shippingAddresses.findIndex(address => address._id.toString() === addressId);
+        if (addressIndex === -1) {
+            throw new ApiError(404, "Shipping address not found");
+        }
+
+        // Update the specific shipping address fields
+        user.shippingAddresses[addressIndex].shippingAddressOne = updatedAddress.shippingAddressOne;
+        user.shippingAddresses[addressIndex].shippingAddressTwo = updatedAddress.shippingAddressTwo || '';
+        user.shippingAddresses[addressIndex].shippingAddressThree = updatedAddress.shippingAddressThree || '';
+        user.shippingAddresses[addressIndex].shippingCity = updatedAddress.shippingCity;
+        user.shippingAddresses[addressIndex].shippingState = updatedAddress.shippingState;
+        user.shippingAddresses[addressIndex].shippingZip = updatedAddress.shippingZip;
+
+        // Update phone number if provided
+        if (updatedAddress.CustomerPhoneNo) {
+            user.CustomerPhoneNo = updatedAddress.CustomerPhoneNo;
+        }
+
+        await user.save();
+        res.json(new ApiResponse(200, user, "Shipping address updated successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+};
+
+const updateBillingAddress = async (req, res) => {
+    try {
+        const userId = req.params.id;
+        const addressId = req.params.addressId;
+        const updatedAddress = req.body;
+        const user = await User.findById(userId);
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        const addressIndex = user.billingAddresses.findIndex(address => address._id.toString() === addressId);
+        if (addressIndex === -1) {
+            throw new ApiError(404, "Billing address not found");
+        }
+
+        // Update the specific billing address fields
+        user.billingAddresses[addressIndex].billingAddressOne = updatedAddress.billingAddressOne;
+        user.billingAddresses[addressIndex].billingAddressTwo = updatedAddress.billingAddressTwo || '';
+        user.billingAddresses[addressIndex].billingAddressThree = updatedAddress.billingAddressThree || '';
+        user.billingAddresses[addressIndex].billingCity = updatedAddress.billingCity;
+        user.billingAddresses[addressIndex].billingState = updatedAddress.billingState;
+        user.billingAddresses[addressIndex].billingZip = updatedAddress.billingZip;
+
+        // Update phone number if provided
+        if (updatedAddress.CustomerPhoneNo) {
+            user.CustomerPhoneNo = updatedAddress.CustomerPhoneNo;
+        }
+
+        await user.save();
+        res.json(new ApiResponse(200, user, "Billing address updated successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+};
+
+// Remove functions remain the same as they don't use the address data
 const removeShippingAddress = async (req, res) => {
     try {
         const userId = req.params.id;
@@ -2070,49 +2171,6 @@ const removeBillingAddress = async (req, res) => {
         throw new ApiError(500, error.message);
     }
 };
-
-const updateShippingAddress = async (req, res) => {
-    try {
-        const userId = req.params.id;
-        const addressId = req.params.addressId;
-        const updatedAddress = req.body;
-        const user = await User.findById(userId);
-        if (!user) {
-            throw new ApiError(404, "User not found");
-        }
-        const addressIndex = user.shippingAddresses.findIndex(address => address._id.toString() === addressId);
-        if (addressIndex === -1) {
-            throw new ApiError(404, "Shipping address not found");
-        }
-        user.shippingAddresses[addressIndex] = updatedAddress;
-        await user.save();
-        res.json(new ApiResponse(200, user, "Shipping address updated successfully"));
-    } catch (error) {
-        throw new ApiError(500, error.message);
-    }
-};
-
-const updateBillingAddress = async (req, res) => {
-    try {
-        const userId = req.params.id;
-        const addressId = req.params.addressId;
-        const updatedAddress = req.body;
-        const user = await User.findById(userId);
-        if (!user) {
-            throw new ApiError(404, "User not found");
-        }
-        const addressIndex = user.billingAddresses.findIndex(address => address._id.toString() === addressId);
-        if (addressIndex === -1) {
-            throw new ApiError(404, "Billing address not found");
-        }
-        user.billingAddresses[addressIndex] = updatedAddress;
-        await user.save();
-        res.json(new ApiResponse(200, user, "Billing address updated successfully"));
-    } catch (error) {
-        throw new ApiError(500, error.message);
-    }
-};
-
 
 const getAllAdmins = async (req, res) => {
     try {

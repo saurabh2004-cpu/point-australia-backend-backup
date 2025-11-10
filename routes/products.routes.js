@@ -14,7 +14,8 @@ import {
     getSearchSuggestions,
     searchProducts,
     checkBulkStock,
-    exportProductsByCategories
+    exportProductsByCategories,
+    getProductsByCategorySlugs
 } from "../controllers/product.controller.js";
 import { Router } from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -87,5 +88,7 @@ router.route('/search-products').get(searchProducts)
 router.route('/check-bulk-stock').post(checkBulkStock)
 
 router.route('/export-products-by-categories').get(verifyAdmin, exportProductsByCategories);
+
+router.route('/get-products-by-category-slugs').get(getProductsByCategorySlugs);
 
 export default router

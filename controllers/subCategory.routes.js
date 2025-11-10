@@ -7,9 +7,9 @@ import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 
 const createSubCategory = async (req, res) => {
     try {
-        const { name, category, slug } = req.body;
+        const { name, category, slug, description, descriptionColour } = req.body;
 
-        if ([name, category, slug].some((field) => field?.trim() === "")) {
+        if ([name, category, slug, description].some((field) => field?.trim() === "")) {
             return res.json(new ApiResponse(400, null, "All fields are required"));
         }
 
@@ -21,7 +21,9 @@ const createSubCategory = async (req, res) => {
         const subCategory = await SubCategory.create({
             name,
             category,
-            slug
+            slug,
+            description,
+            descriptionColour
         });
 
         if (!subCategory) {
@@ -83,7 +85,7 @@ const getSubCategoriesByCategoryId = async (req, res) => {
             subCategories.map(async (subCategory) => {
                 // Check if this subcategory has any subcategory two
                 const hasChild = await SubCategoryTwo.exists({ subCategory: subCategory._id });
-                
+
                 return {
                     ...subCategory.toObject(),
                     hasChild: !!hasChild
@@ -99,12 +101,12 @@ const getSubCategoriesByCategoryId = async (req, res) => {
 
 const updateSubCategory = async (req, res) => {
     try {
-        const { name, category, slug } = req.body;
+        const { name, category, slug, description, descriptionColour } = req.body;
 
         console.log("req.body", req.body);
 
         // ✅ Validation: check if any field is missing/empty
-        if ([name, category, slug].some((field) => !field || field.trim() === "")) {
+        if ([name, category, slug, description].some((field) => !field || field.trim() === "")) {
             return res
                 .status(400)
                 .json(new ApiResponse(400, null, "All fields are required"));
@@ -126,6 +128,8 @@ const updateSubCategory = async (req, res) => {
         subCategory.name = name;
         subCategory.category = category;
         subCategory.slug = slug;
+        subCategory.description = description;
+        subCategory.descriptionColour = descriptionColour;
 
         await subCategory.save();
 

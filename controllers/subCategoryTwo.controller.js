@@ -7,9 +7,9 @@ import SubCategory from "../models/subCategory.schema.js";
 
 const createSubCategoryTwo = async (req, res) => {
     try {
-        const { name, subCategory, slug } = req.body;
+        const { name, subCategory, slug, description, descriptionColour } = req.body;
 
-        if ([name, subCategory, slug].some((field) => field?.trim() === "")) {
+        if ([name, subCategory, slug, description].some((field) => field?.trim() === "")) {
             return res.json(new ApiResponse(400, null, "All fields are required"));
         }
 
@@ -21,7 +21,10 @@ const createSubCategoryTwo = async (req, res) => {
         const subCategoryTwo = await SubCategoryTwo.create({
             name,
             subCategory,
-            slug
+            slug,
+            description,
+            descriptionColour
+
         });
 
         if (!subCategoryTwo) {
@@ -32,7 +35,6 @@ const createSubCategoryTwo = async (req, res) => {
         throw new ApiError(500, error.message);
     }
 }
-
 
 const getSubCategoriesTwo = async (req, res) => {
     try {
@@ -89,9 +91,9 @@ const getSubCategoriesTwoByCategoryId = async (req, res) => {
 
 const updateSubCategoryTwo = async (req, res) => {
     try {
-        const { name, subCategory, slug } = req.body;
+        const { name, subCategory, slug, description, descriptionColour } = req.body;
 
-        if ([name, subCategory, slug].some((field) => !field || field.trim() === "")) {
+        if ([name, subCategory, slug, description].some((field) => !field || field.trim() === "")) {
             return res
                 .status(400)
                 .json(new ApiResponse(400, null, "All fields are required"));
@@ -113,6 +115,8 @@ const updateSubCategoryTwo = async (req, res) => {
         subCategoryTwo.name = name;
         subCategoryTwo.subCategory = subCategory;
         subCategoryTwo.slug = slug;
+        subCategoryTwo.description = description;
+        subCategoryTwo.descriptionColour = descriptionColour;
 
         await subCategoryTwo.save();
 
@@ -123,7 +127,6 @@ const updateSubCategoryTwo = async (req, res) => {
         throw new ApiError(500, error.message || "Internal server error");
     }
 };
-
 
 const deleteSubCategoryTwo = async (req, res) => {
     try {

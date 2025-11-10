@@ -1933,7 +1933,6 @@ const importProductsImages = async (req, res) => {
     }
 };
 
-
 const getProductsByFilters = async (req, res) => {
     try {
         const {
@@ -2116,6 +2115,225 @@ const getProductsByFilters = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
+
+const getProductsByCategorySlugs = async (req, res) => {
+    try {
+        const {
+            brandSlug,
+            categorySlug,
+            subCategorySlug,
+            subCategoryTwoSlug,
+            page = 1,
+            limit = 12,
+            sortBy = "bestSeller",
+            sortOrder = "desc"
+        } = req.query;
+
+        console.log("Filter parameters:", {
+            brandSlug,
+            categorySlug,
+            subCategorySlug,
+            subCategoryTwoSlug
+        });
+
+        // Build filter object
+        const filter = {
+            displayInWebsite: true,
+            inactive: { $ne: true }
+        };
+
+        // Fetch category IDs from slugs
+        let brandId, categoryId, subCategoryId, subCategoryTwoId;
+
+        // Get Brand ID from slug
+        if (brandSlug) {
+            const brand = await Brand.findOne({ slug: brandSlug }).select('_id').lean();
+            if (!brand) {
+                throw new ApiError(404, `Brand with slug "${brandSlug}" not found`);
+            }
+            brandId = brand._id;
+            filter.commerceCategoriesOne = brandId;
+        }
+
+        // Get Category ID from slug
+        if (categorySlug) {
+            const category = await Category.findOne({ slug: categorySlug }).select('_id').lean();
+            if (!category) {
+                throw new ApiError(404, `Category with slug "${categorySlug}" not found`);
+            }
+            categoryId = category._id;
+            filter.commerceCategoriesTwo = categoryId;
+        }
+
+        // Get SubCategory ID from slug
+        if (subCategorySlug) {
+            const subCategory = await SubCategory.findOne({ slug: subCategorySlug }).select('_id').lean();
+            if (!subCategory) {
+                throw new ApiError(404, `SubCategory with slug "${subCategorySlug}" not found`);
+            }
+            subCategoryId = subCategory._id;
+            filter.commerceCategoriesThree = subCategoryId;
+        }
+
+        // Get SubCategoryTwo ID from slug
+        if (subCategoryTwoSlug) {
+            const subCategoryTwo = await SubCategoryTwo.findOne({ slug: subCategoryTwoSlug }).select('_id').lean();
+            if (!subCategoryTwo) {
+                throw new ApiError(404, `SubCategoryTwo with slug "${subCategoryTwoSlug}" not found`);
+            }
+            subCategoryTwoId = subCategoryTwo._id;
+            filter.commerceCategoriesFour = subCategoryTwoId;
+        }
+
+        console.log("Final filter:", JSON.stringify(filter, null, 2));
+
+        // Validate pagination
+        const pageNum = parseInt(page);
+        const limitNum = parseInt(limit);
+        const skip = (pageNum - 1) * limitNum;
+
+        if (pageNum < 1 || limitNum < 1) {
+            throw new ApiError(400, "Invalid pagination parameters");
+        }
+
+        // Build sort object
+        const sortOptions = {};
+        switch (sortBy) {
+            case "eachPrice":
+                sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "createdAt":
+                sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "bestSeller":
+            default:
+                sortOptions.createdAt = -1;
+                break;
+        }
+
+        // Execute query with population
+        const products = await Product.find(filter)
+            .populate([
+                { path: 'pricingGroup', select: 'name' },
+                { path: 'commerceCategoriesOne', select: 'name slug' },
+                { path: 'commerceCategoriesTwo', select: 'name slug' },
+                { path: 'commerceCategoriesThree', select: 'name slug' },
+                { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
+                { path: 'typesOfPacks', select: 'name quantity' },
+                { path: 'badge' }
+            ])
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean();
+
+        console.log("Products fetched from DB:", products.length);
+
+        // Get total count for pagination
+        const totalProducts = await Product.countDocuments(filter);
+        const totalPages = Math.ceil(totalProducts / limitNum);
+
+        console.log(`Found ${products.length} products out of ${totalProducts} total`);
+
+        // Debug: Log the first product's categories to verify
+        if (products.length > 0) {
+            console.log("First product categories:", {
+                catOne: products[0].commerceCategoriesOne,
+                catTwo: products[0].commerceCategoriesTwo,
+                catThree: products[0].commerceCategoriesThree,
+                catFour: products[0].commerceCategoriesFour
+            });
+        }
+
+        // Process images and generate S3 URLs
+        const productsWithImageUrls = products.map(product => {
+            // Create a copy of the product object
+            const productObj = { ...product };
+
+            // Process images array to generate S3 URLs
+            if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                // Find the first image that ends with _1 (primary image)
+                const sku1Images = product.images.filter(img => img.includes("_1"));
+
+                if (sku1Images.length > 0) {
+                    // Use the first _1 image as the primary image URL
+                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${sku1Images[0]}`;
+                } else {
+                    // If no _1 image found, use the first available image
+                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${product.images[0]}`;
+                }
+
+                // Also keep the original images array if needed for other purposes
+                productObj.allImages = product.images.map(img =>
+                    `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`
+                );
+            } else {
+                // If no images, set to empty array or null
+                productObj.images = [];
+                productObj.allImages = [];
+            }
+
+            return productObj;
+        });
+
+        // Format response
+        const response = {
+            products: productsWithImageUrls.map(product => ({
+                _id: product._id,
+                sku: product.sku,
+                ProductName: product.ProductName,
+                eachPrice: product.eachPrice,
+                stockLevel: product.stockLevel,
+                type: product.type,
+                primaryUnitsType: product.primaryUnitsType,
+                sellingUOMUnit: product.sellingUOMUnit,
+                typesOfPacks: product.typesOfPacks,
+                pricingGroup: product.pricingGroup,
+                commerceCategoriesOne: product.commerceCategoriesOne,
+                commerceCategoriesTwo: product.commerceCategoriesTwo,
+                commerceCategoriesThree: product.commerceCategoriesThree,
+                commerceCategoriesFour: product.commerceCategoriesFour,
+                storeDescription: product.storeDescription,
+                pageTitle: product.pageTitle,
+                eachBarcodes: product.eachBarcodes,
+                packBarcodes: product.packBarcodes,
+                images: product.images, // This now contains the S3 URL string
+                allImages: product.allImages, // All images as S3 URLs array
+                badge: product.badge,
+                taxable: product.taxable,
+                taxPercentages: product.taxPercentages,
+                sequence: product.sequence,
+                createdAt: product.createdAt,
+                updatedAt: product.updatedAt,
+                comparePrice: product.comparePrice
+            })),
+            pagination: {
+                currentPage: pageNum,
+                totalPages: totalPages,
+                totalProducts: totalProducts,
+                hasNext: pageNum < totalPages,
+                hasPrev: pageNum > 1
+            },
+            // Include filter info in response for reference
+            appliedFilters: {
+                brandSlug,
+                categorySlug,
+                subCategorySlug,
+                subCategoryTwoSlug
+            }
+        };
+
+        res.status(200).json(
+            new ApiResponse(200, response, "Products fetched successfully")
+        );
+
+    } catch (error) {
+        console.error("Error fetching products by category slugs:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
 
 
 const searchProducts = async (req, res) => {
@@ -2579,6 +2797,7 @@ export {
     getSearchSuggestions,
     searchProducts,
     checkBulkStock,
-    exportProductsByCategories
+    exportProductsByCategories,
+    getProductsByCategorySlugs
 
 };

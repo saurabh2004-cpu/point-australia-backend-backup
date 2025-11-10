@@ -9,11 +9,21 @@ const SubCategoryTwpSchema = new mongoose.Schema(
       unique: true,
     },
 
+    description: {
+      type: String,
+      trim: true,
+    },
+
+    descriptionColour: {
+      type: String,
+      trim: true,
+    },
+
     subCategory: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "SubCategory",
     },
-    
+
     slug: {
       type: String,
       required: true,

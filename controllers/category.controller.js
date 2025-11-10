@@ -5,9 +5,9 @@ import SubCategory from "../models/subCategory.schema.js";
 
 
 const createCategory = async (req, res) => {
-    const { name, brand, slug } = req.body;
+    const { name, brand, slug, description, descriptionColour } = req.body;
 
-    if ([name, brand].some((field) => field?.trim() === "")) {
+    if ([name, brand, description].some((field) => field?.trim() === "")) {
         return res.json(new ApiResponse(400, null, "All fields are required"));
     }
 
@@ -21,7 +21,9 @@ const createCategory = async (req, res) => {
         const category = await Category.create({
             name,
             brand,
-            slug
+            slug,
+            description,
+            descriptionColour
         });
 
         if (!category) {
@@ -98,7 +100,7 @@ const getCategoryByBrandId = async (req, res) => {
 
 const updateCategory = async (req, res) => {
     try {
-        const { name, brand, slug } = req.body;
+        const { name, brand, slug, description, descriptionColour } = req.body;
 
         const category = await Category.findById(req.params.id);
 
@@ -109,6 +111,8 @@ const updateCategory = async (req, res) => {
         category.name = name;
         category.brand = brand;
         category.slug = slug;
+        category.description = description
+        category.descriptionColour = descriptionColour
         await category.save();
 
         return res.json(new ApiResponse(200, category, "Category updated successfully"));
