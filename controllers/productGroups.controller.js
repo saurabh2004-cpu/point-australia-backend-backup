@@ -1259,6 +1259,263 @@ const getProductGroupsByFilters = async (req, res) => {
     }
 };
 
+const getProductGroupsByCategorySlugs = async (req, res) => {
+    try {
+        const {
+            brandSlug,
+            categorySlug,
+            subCategorySlug,
+            subCategoryTwoSlug,
+            page = 1,
+            limit = 12,
+            sortBy = "createdAt",
+            sortOrder = "desc"
+        } = req.query;
+
+        console.log("Slug parameters received for Product Groups:", {
+            brandSlug,
+            categorySlug,
+            subCategorySlug,
+            subCategoryTwoSlug
+        });
+
+        // Build filter object
+        const filter = {
+            displayInWebsite: true,
+            inactive: { $ne: true }
+        };
+
+        // Fetch category IDs from slugs - Use full slugs for lookup
+        const categoryPromises = [];
+
+        // For brand
+        if (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') {
+            categoryPromises.push(
+                Brand.findOne({ slug: brandSlug }).select('_id name slug').lean()
+            );
+        } else {
+            categoryPromises.push(Promise.resolve(null));
+        }
+
+        // For category - Use the full slug as provided
+        if (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') {
+            categoryPromises.push(
+                Category.findOne({ slug: categorySlug }).select('_id name slug').lean()
+            );
+        } else {
+            categoryPromises.push(Promise.resolve(null));
+        }
+
+        // For subcategory - Use the full slug as provided
+        if (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') {
+            categoryPromises.push(
+                SubCategory.findOne({ slug: subCategorySlug }).select('_id name slug').lean()
+            );
+        } else {
+            categoryPromises.push(Promise.resolve(null));
+        }
+
+        // For subcategory two - Use the full slug as provided
+        if (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '') {
+            categoryPromises.push(
+                SubCategoryTwo.findOne({ slug: subCategoryTwoSlug }).select('_id name slug').lean()
+            );
+        } else {
+            categoryPromises.push(Promise.resolve(null));
+        }
+
+        // Wait for all category lookups
+        const [brand, category, subCategory, subCategoryTwo] = await Promise.all(categoryPromises);
+
+        console.log("Found categories for Product Groups:", {
+            brand: brand ? { _id: brand._id, name: brand.name, slug: brand.slug } : null,
+            category: category ? { _id: category._id, name: category.name, slug: category.slug } : null,
+            subCategory: subCategory ? { _id: subCategory._id, name: subCategory.name, slug: subCategory.slug } : null,
+            subCategoryTwo: subCategoryTwo ? { _id: subCategoryTwo._id, name: subCategoryTwo.name, slug: subCategoryTwo.slug } : null
+        });
+
+        // Add filters based on found categories
+        if (brand) {
+            filter.commerceCategoriesOne = brand._id;
+        }
+
+        if (category) {
+            filter.commerceCategoriesTwo = category._id;
+        }
+
+        if (subCategory) {
+            filter.commerceCategoriesThree = subCategory._id;
+        }
+
+        if (subCategoryTwo) {
+            filter.commerceCategoriesFour = subCategoryTwo._id;
+        }
+
+        console.log("Final MongoDB filter for Product Groups:", JSON.stringify(filter, null, 2));
+
+        // Validate pagination
+        const pageNum = parseInt(page);
+        const limitNum = parseInt(limit);
+        const skip = (pageNum - 1) * limitNum;
+
+        if (pageNum < 1 || limitNum < 1) {
+            throw new ApiError(400, "Invalid pagination parameters");
+        }
+
+        // Build sort object
+        const sortOptions = {};
+        switch (sortBy) {
+            case "price":
+                sortOptions.price = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "eachPrice":
+                sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "name":
+                sortOptions.name = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "sequence":
+                sortOptions.sequence = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "createdAt":
+            default:
+                sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
+                break;
+        }
+
+        // Execute query with population
+        const productGroups = await ProductGroup.find(filter)
+            .populate([
+                { path: 'pricingGroup', select: 'name' },
+                { path: 'commerceCategoriesOne', select: 'name slug' },
+                { path: 'commerceCategoriesTwo', select: 'name slug' },
+                { path: 'commerceCategoriesThree', select: 'name slug' },
+                { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
+                {
+                    path: 'products',
+                    select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit',
+                    match: { displayInWebsite: true, inactive: { $ne: true } }
+                }
+            ])
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean();
+
+        // Get total count for pagination
+        const totalProductGroups = await ProductGroup.countDocuments(filter);
+        const totalPages = Math.ceil(totalProductGroups / limitNum);
+
+        console.log(`Found ${productGroups.length} product groups out of ${totalProductGroups} total`);
+
+        // Process images and generate S3 URLs for product groups
+        const productGroupsWithImageUrls = productGroups.map(productGroup => {
+            const productGroupObj = { ...productGroup };
+
+            // Process thumbnail to generate S3 URL
+            if (productGroup.thumbnail) {
+                productGroupObj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroup.thumbnail}`;
+            }
+
+            // Process images array to generate S3 URLs
+            if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
+                productGroupObj.images = productGroup.images.map(img =>
+                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
+                );
+            } else {
+                productGroupObj.images = [];
+            }
+
+            // Process product images within the product group
+            if (productGroup.products && Array.isArray(productGroup.products)) {
+                productGroupObj.products = productGroup.products.map(product => {
+                    const productObj = { ...product };
+
+                    if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                        const sku1Images = product.images.filter(img => img.includes("_1"));
+
+                        if (sku1Images.length > 0) {
+                            productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
+                        } else {
+                            productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
+                        }
+
+                        productObj.allImages = product.images.map(img =>
+                            `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
+                        );
+                    } else {
+                        productObj.images = null;
+                        productObj.allImages = [];
+                    }
+
+                    return productObj;
+                });
+            }
+
+            return productGroupObj;
+        });
+
+        // Format response
+        const response = {
+            productGroups: productGroupsWithImageUrls.map(productGroup => ({
+                _id: productGroup._id,
+                sku: productGroup.sku,
+                name: productGroup.name,
+                slug: productGroup.slug,
+                products: productGroup.products || [],
+                price: productGroup.price,
+                eachPrice: productGroup.eachPrice,
+                comparePrice: productGroup.comparePrice,
+                thumbnail: productGroup.thumbnail,
+                images: productGroup.images,
+                pricingGroup: productGroup.pricingGroup,
+                commerceCategoriesOne: productGroup.commerceCategoriesOne,
+                commerceCategoriesTwo: productGroup.commerceCategoriesTwo,
+                commerceCategoriesThree: productGroup.commerceCategoriesThree,
+                commerceCategoriesFour: productGroup.commerceCategoriesFour,
+                storeDescription: productGroup.storeDescription,
+                pageTitle: productGroup.pageTitle,
+                eachBarcodes: productGroup.eachBarcodes,
+                packBarcodes: productGroup.packBarcodes,
+                taxable: productGroup.taxable,
+                taxPercentages: productGroup.taxPercentages,
+                displayInWebsite: productGroup.displayInWebsite,
+                inactive: productGroup.inactive,
+                sequence: productGroup.sequence,
+                createdAt: productGroup.createdAt,
+                updatedAt: productGroup.updatedAt
+            })),
+            pagination: {
+                currentPage: pageNum,
+                totalPages: totalPages,
+                totalProductGroups: totalProductGroups,
+                hasNext: pageNum < totalPages,
+                hasPrev: pageNum > 1
+            },
+            appliedFilters: {
+                brandSlug,
+                categorySlug,
+                subCategorySlug,
+                subCategoryTwoSlug
+            },
+            categoryInfo: {
+                brand: brand || null,
+                category: category || null,
+                subCategory: subCategory || null,
+                subCategoryTwo: subCategoryTwo || null
+            }
+        };
+
+        res.status(200).json(
+            new ApiResponse(200, response, "Product groups fetched successfully")
+        );
+
+    } catch (error) {
+        console.error("Error fetching product groups by category slugs:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 
 // For checking only product groups bulk stock
 const checkProductGroupsBulkStock = async (req, res) => {
@@ -1363,5 +1620,6 @@ export {
     removeProductFromProductGroup,
     searchProductGroups,
     getProductGroupsByFilters,
-    checkProductGroupsBulkStock
+    checkProductGroupsBulkStock,
+    getProductGroupsByCategorySlugs
 }

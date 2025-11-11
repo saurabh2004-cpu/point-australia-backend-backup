@@ -72,8 +72,8 @@ const SalesOrderSchema = new mongoose.Schema({
         default: null
     },
     discountPercentages: {
-        type: Number,
-        default: 0
+        type: String,
+        default: '0'
     },
 }, { timestamps: true });
 

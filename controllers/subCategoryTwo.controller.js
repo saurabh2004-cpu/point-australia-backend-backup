@@ -52,6 +52,20 @@ const getSubCategoriesTwo = async (req, res) => {
     }
 }
 
+const getSubCategoryTwoBySlug = async (req, res) => {
+    try {
+        const subCategoryTwo = await SubCategoryTwo.findOne({ slug: req.query.slug });
+
+        if (!subCategoryTwo) {
+            return res.json(new ApiResponse(404, null, "subCategoryTwo not found"));
+        }
+
+        return res.json(new ApiResponse(200, subCategoryTwo, "subCategoryTwo fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
 const getSubCtegoryTwoById = async (req, res) => {
     try {
         const subCategoryTwo = await SubCategoryTwo.findById(req.params.id).populate("subCategory", "name");
@@ -148,5 +162,6 @@ export {
     getSubCtegoryTwoById,
     updateSubCategoryTwo,
     deleteSubCategoryTwo,
-    getSubCategoriesTwoByCategoryId
+    getSubCategoriesTwoByCategoryId,
+    getSubCategoryTwoBySlug
 }

@@ -4,7 +4,8 @@ import {
     getCategoryById,
     updateCategory,
     deleteCategory,
-    getCategoryByBrandId
+    getCategoryByBrandId,
+    getCategoryBySlug
 } from "../controllers/category.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -22,7 +23,9 @@ router.route('/update-category/:id').put(verifyAdmin, updateCategory);
 
 router.route('/delete-category/:id').delete(verifyAdmin, deleteCategory);
 
-router.route('/get-categories-by-brand-id/:id').get( getCategoryByBrandId)
+router.route('/get-categories-by-brand-id/:id').get(getCategoryByBrandId)
+
+router.route('/get-category-by-slug').get(getCategoryBySlug)
 
 
 export default router

@@ -404,7 +404,6 @@ const getCartByCustomerId = async (req, res) => {
             }, "Cart is empty"));
         }
 
-        console.log("customers cart ", cart);
 
         // Calculate totals for ALL cart items and brand-wise totals
         let totalAmount = 0;

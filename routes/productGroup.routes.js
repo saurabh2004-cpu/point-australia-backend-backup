@@ -10,7 +10,8 @@ import {
     removeProductFromProductGroup,
     searchProductGroups,
     getProductGroupsByFilters,
-    checkProductGroupsBulkStock
+    checkProductGroupsBulkStock,
+    getProductGroupsByCategorySlugs
 } from "../controllers/productGroups.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Imageupload, upload } from "../middlewares/multer.middleware.js";
@@ -50,5 +51,8 @@ router.route('/search-product-groups').get(searchProductGroups);
 router.route('/get-product-groups-by-filters').get(getProductGroupsByFilters);
 
 router.route('/check-bulk-stock').post(checkProductGroupsBulkStock)
+
+router.route('/get-product-groups-by-category-slugs').get(getProductGroupsByCategorySlugs);
+
 
 export default router

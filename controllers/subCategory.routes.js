@@ -72,6 +72,20 @@ const getSubCtegoryById = async (req, res) => {
     }
 }
 
+const getSubCategoryBySlug = async (req, res) => {
+    try {
+        const subCategory = await SubCategory.findOne({ slug: req.query.slug });
+
+        if (!subCategory) {
+            return res.json(new ApiResponse(404, null, "SubCategory not found"));
+        }
+
+        return res.json(new ApiResponse(200, subCategory, "SubCategory fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
 const getSubCategoriesByCategoryId = async (req, res) => {
     try {
         const subCategories = await SubCategory.find({ category: req.params.id });
@@ -162,5 +176,6 @@ export {
     getSubCtegoryById,
     updateSubCategory,
     deleteSubCategory,
-    getSubCategoriesByCategoryId
+    getSubCategoriesByCategoryId,
+    getSubCategoryBySlug
 }

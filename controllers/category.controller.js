@@ -68,6 +68,23 @@ const getCategoryById = async (req, res) => {
     }
 }
 
+const getCategoryBySlug = async (req, res) => {
+
+    console.log("get categoty by slug", req.query.slug)
+
+    try {
+        const category = await Category.findOne({ slug: req.query.slug });
+
+        if (!category) {
+            return res.json(new ApiResponse(404, null, "Category not found"));
+        }
+
+        return res.json(new ApiResponse(200, category, "Category fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
 const getCategoryByBrandId = async (req, res) => {
     console.log("brandId in get categories by brand", req.params.id)
     try {
@@ -141,5 +158,6 @@ export {
     getCategoryById,
     updateCategory,
     deleteCategory,
-    getCategoryByBrandId
+    getCategoryByBrandId,
+    getCategoryBySlug
 }
