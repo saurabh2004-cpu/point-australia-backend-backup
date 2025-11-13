@@ -20,7 +20,7 @@ const createProductGroup = async (req, res, next) => {
             sku,
             name,
             slug,
-            products,
+            products, // This should be an array of objects with product, packType, packQuantity, unitsQuantity
             price,
             eachPrice,
             comparePrice,
@@ -35,7 +35,6 @@ const createProductGroup = async (req, res, next) => {
             packBarcodes,
             taxable,
             sequence
-
         } = req.body;
 
         console.log("Creating product group:", req.body);
@@ -43,7 +42,7 @@ const createProductGroup = async (req, res, next) => {
 
         // Validate required fields
         if ([name, slug, sku].some((field) => !field || field.trim() === "")) {
-            throw new ApiError(400, "Name and slug are required");
+            throw new ApiError(400, "Name, slug, and SKU are required");
         }
 
         if (!products || products.length === 0) {
@@ -116,18 +115,34 @@ const createProductGroup = async (req, res, next) => {
             }
         }
 
-        // Validate that selected products exist
+        // Parse and validate products array
         let productsArray;
         try {
             productsArray = Array.isArray(products) ? products : JSON.parse(products);
-        } catch (parseError) {
-            throw new ApiError(400, "Invalid products format");
-        }
 
-        // Check if all products exist
-        const existingProducts = await Product.find({ _id: { $in: productsArray } });
-        if (existingProducts.length !== productsArray.length) {
-            throw new ApiError(400, "One or more selected products not found");
+            // Validate each product object and check stock levels
+            for (let productObj of productsArray) {
+                if (!productObj.product || !productObj.packType ||
+                    productObj.packQuantity === undefined || productObj.unitsQuantity === undefined) {
+                    throw new ApiError(400, "Each product must have product, packType, packQuantity, and unitsQuantity");
+                }
+
+                // Check if product exists
+                const productExists = await Product.findById(productObj.product);
+                if (!productExists) {
+                    throw new ApiError(400, `Product with ID ${productObj.product} not found`);
+                }
+
+                // Calculate total quantity to deduct
+                const totalQuantityToDeduct = productObj.packQuantity * productObj.unitsQuantity;
+
+                // Check if sufficient stock is available
+                if (productExists.stockLevel < totalQuantityToDeduct) {
+                    throw new ApiError(400, `Insufficient stock for product ${productExists.sku}. Available: ${productExists.stockLevel}, Required: ${totalQuantityToDeduct}`);
+                }
+            }
+        } catch (parseError) {
+            throw new ApiError(400, "Invalid products format. Expected array of objects with product, packType, packQuantity, unitsQuantity");
         }
 
         // Handle image uploads
@@ -192,12 +207,12 @@ const createProductGroup = async (req, res, next) => {
             sku: sku.trim(),
             name: name.trim(),
             slug: slug.trim(),
-            products: productsArray,
+            products: productsArray, // Now properly structured array of objects
             price: parseFloat(price),
             eachPrice: parseFloat(eachPrice),
             comparePrice: comparePrice ? parseFloat(comparePrice) : null,
-            thumbnail: thumbnailFilename, // Store sku_1 as thumbnail
-            images: imageUrls, // Store sku_2, sku_3, etc. as side images
+            thumbnail: thumbnailFilename,
+            images: imageUrls,
             commerceCategoriesOne: commerceCategoriesOne && commerceCategoriesOne.trim() !== '' ? commerceCategoriesOne : null,
             commerceCategoriesTwo: commerceCategoriesTwo && commerceCategoriesTwo.trim() !== '' ? commerceCategoriesTwo : null,
             commerceCategoriesThree: commerceCategoriesThree && commerceCategoriesThree.trim() !== '' ? commerceCategoriesThree : null,
@@ -217,6 +232,28 @@ const createProductGroup = async (req, res, next) => {
             throw new ApiError(500, "Error while creating productGroup");
         }
 
+        // Reduce stock levels for all products in the product group
+        try {
+            for (let productObj of productsArray) {
+                const totalQuantityToDeduct = productObj.packQuantity * productObj.unitsQuantity;
+
+                // Update product stock level
+                await Product.findByIdAndUpdate(
+                    productObj.product,
+                    {
+                        $inc: { stockLevel: -totalQuantityToDeduct }
+                    },
+                    { new: true }
+                );
+
+                console.log(`Reduced stock for product ${productObj.product} by ${totalQuantityToDeduct} units`);
+            }
+        } catch (stockError) {
+            // If stock update fails, delete the created product group
+            await ProductGroup.findByIdAndDelete(productGroup._id);
+            throw new ApiError(500, "Error updating product stock levels");
+        }
+
         // Handle tax if taxable is true
         if (isTaxable) {
             const taxExists = await Tax.findOne({});
@@ -233,11 +270,11 @@ const createProductGroup = async (req, res, next) => {
             { path: 'commerceCategoriesTwo' },
             { path: 'commerceCategoriesThree' },
             { path: 'commerceCategoriesFour' },
-            { path: 'products' }
+            { path: 'products.product' } // Updated population path
         ]);
 
         return res.status(200).json(
-            new ApiResponse(200, productGroup, "ProductGroup created successfully")
+            new ApiResponse(200, productGroup, "ProductGroup created successfully and stock levels updated")
         );
 
     } catch (error) {
@@ -253,7 +290,7 @@ const updateProductGroup = async (req, res, next) => {
             sku,
             name,
             slug,
-            products,
+            products, // Updated structure
             price,
             eachPrice,
             comparePrice,
@@ -275,7 +312,7 @@ const updateProductGroup = async (req, res, next) => {
 
         // Validate required fields
         if ([name, slug, sku].some((field) => !field || field.trim() === "")) {
-            throw new ApiError(400, "Name and slug are required");
+            throw new ApiError(400, "Name, slug, and SKU are required");
         }
 
         if (!products || products.length === 0) {
@@ -290,8 +327,8 @@ const updateProductGroup = async (req, res, next) => {
             throw new ApiError(400, "Total Price is required");
         }
 
-        // Find existing product group
-        const productGroup = await ProductGroup.findById(id);
+        // Find existing product group with populated products
+        const productGroup = await ProductGroup.findById(id).populate('products.product');
         if (!productGroup) {
             throw new ApiError(404, "ProductGroup not found");
         }
@@ -315,7 +352,7 @@ const updateProductGroup = async (req, res, next) => {
         }
 
         // Validate pricing group if provided
-        let pricingGroupId = productGroup.pricingGroup; // Keep existing if not provided
+        let pricingGroupId = productGroup.pricingGroup;
         if (pricingGroup && pricingGroup.trim() !== "") {
             const pricingGroupExists = await PricingGroups.findById(pricingGroup);
             if (!pricingGroupExists) {
@@ -355,18 +392,51 @@ const updateProductGroup = async (req, res, next) => {
             }
         }
 
-        // Validate that selected products exist
+        // Parse and validate products array
         let productsArray;
         try {
             productsArray = Array.isArray(products) ? products : JSON.parse(products);
-        } catch (parseError) {
-            throw new ApiError(400, "Invalid products format");
-        }
 
-        // Check if all products exist
-        const existingProducts = await Product.find({ _id: { $in: productsArray } });
-        if (existingProducts.length !== productsArray.length) {
-            throw new ApiError(400, "One or more selected products not found");
+            // Validate each product object and check stock levels for changes
+            for (let productObj of productsArray) {
+                if (!productObj.product || !productObj.packType ||
+                    productObj.packQuantity === undefined || productObj.unitsQuantity === undefined) {
+                    throw new ApiError(400, "Each product must have product, packType, packQuantity, and unitsQuantity");
+                }
+
+                // Check if product exists
+                const productExists = await Product.findById(productObj.product);
+                if (!productExists) {
+                    throw new ApiError(400, `Product with ID ${productObj.product} not found`);
+                }
+
+                // Find the corresponding old product data to compare quantities
+                const oldProductData = productGroup.products.find(p =>
+                    p.product._id.toString() === productObj.product
+                );
+
+                if (oldProductData) {
+                    // Calculate old and new total quantities
+                    const oldTotalQuantity = oldProductData.packQuantity * oldProductData.unitsQuantity;
+                    const newTotalQuantity = productObj.packQuantity * productObj.unitsQuantity;
+
+                    // If quantities changed, check if sufficient stock is available
+                    if (newTotalQuantity > oldTotalQuantity) {
+                        const additionalQuantityNeeded = newTotalQuantity - oldTotalQuantity;
+                        if (productExists.stockLevel < additionalQuantityNeeded) {
+                            throw new ApiError(400, `Insufficient stock for product ${productExists.sku}. Available: ${productExists.stockLevel}, Additional needed: ${additionalQuantityNeeded}`);
+                        }
+                    }
+                } else {
+                    // This is a newly added product, check stock
+                    const totalQuantityToDeduct = productObj.packQuantity * productObj.unitsQuantity;
+                    if (productExists.stockLevel < totalQuantityToDeduct) {
+                        throw new ApiError(400, `Insufficient stock for product ${productExists.sku}. Available: ${productExists.stockLevel}, Required: ${totalQuantityToDeduct}`);
+                    }
+                }
+            }
+        } catch (parseError) {
+            throw new ApiError(400, "Invalid products format. Expected array of objects with product, packType, packQuantity, unitsQuantity");
         }
 
         // Handle image uploads
@@ -404,14 +474,12 @@ const updateProductGroup = async (req, res, next) => {
             await s3.send(thumbnailCommand);
             thumbnailUrl = `${sku}_thumbnail.${thumbnailExt}`;
 
-            // Update thumbnail in images array (if it exists there)
+            // Update thumbnail in images array
             if (imageUrls.length > 0) {
-                // Check if old thumbnail exists in images array and replace it
                 const oldThumbnailIndex = imageUrls.findIndex(img => img === productGroup.thumbnail);
                 if (oldThumbnailIndex !== -1) {
                     imageUrls[oldThumbnailIndex] = thumbnailUrl;
                 } else {
-                    // If not found, add as first image
                     imageUrls.unshift(thumbnailUrl);
                 }
             } else {
@@ -423,11 +491,10 @@ const updateProductGroup = async (req, res, next) => {
         if (req.files && req.files.images) {
             const imageFiles = req.files.images || [];
 
-            // Delete old additional images from S3 (keeping thumbnail)
+            // Delete old additional images from S3
             if (productGroup.images && productGroup.images.length > 1) {
                 for (let i = 1; i < productGroup.images.length; i++) {
                     const oldImage = productGroup.images[i];
-                    // Only delete if it's not the thumbnail and not being kept
                     if (oldImage !== thumbnailUrl) {
                         const oldImageKey = `product-group-images/${oldImage}`;
                         try {
@@ -443,7 +510,6 @@ const updateProductGroup = async (req, res, next) => {
                 }
             }
 
-            // Start with thumbnail as first image
             const newImageUrls = thumbnailUrl ? [thumbnailUrl] : [];
 
             // Upload new additional images
@@ -471,7 +537,7 @@ const updateProductGroup = async (req, res, next) => {
         }
 
         // Parse taxable field properly
-        let isTaxable = productGroup.taxable; // default to existing value
+        let isTaxable = productGroup.taxable;
         if (taxable !== undefined && taxable !== null) {
             if (typeof taxable === 'string') {
                 isTaxable = taxable.toLowerCase() === 'true';
@@ -482,11 +548,92 @@ const updateProductGroup = async (req, res, next) => {
             }
         }
 
+        // STOCK LEVEL ADJUSTMENT LOGIC
+        try {
+            // First, restore stock for removed products or reduced quantities
+            const oldProductsMap = new Map();
+            productGroup.products.forEach(oldProduct => {
+                oldProductsMap.set(oldProduct.product._id.toString(), oldProduct);
+            });
+
+            const newProductsMap = new Map();
+            productsArray.forEach(newProduct => {
+                newProductsMap.set(newProduct.product, newProduct);
+            });
+
+            // Restore stock for products that were removed or had quantities reduced
+            for (let [productId, oldProductData] of oldProductsMap) {
+                const newProductData = newProductsMap.get(productId);
+
+                if (!newProductData) {
+                    // Product was removed - restore full stock
+                    const totalQuantityToRestore = oldProductData.packQuantity * oldProductData.unitsQuantity;
+                    await Product.findByIdAndUpdate(
+                        productId,
+                        { $inc: { stockLevel: totalQuantityToRestore } },
+                        { new: true }
+                    );
+                    console.log(`Restored ${totalQuantityToRestore} units for removed product ${productId}`);
+                } else {
+                    // Product exists in both old and new - check for quantity changes
+                    const oldTotalQuantity = oldProductData.packQuantity * oldProductData.unitsQuantity;
+                    const newTotalQuantity = newProductData.packQuantity * newProductData.unitsQuantity;
+
+                    if (newTotalQuantity < oldTotalQuantity) {
+                        // Quantity reduced - restore the difference
+                        const quantityToRestore = oldTotalQuantity - newTotalQuantity;
+                        await Product.findByIdAndUpdate(
+                            productId,
+                            { $inc: { stockLevel: quantityToRestore } },
+                            { new: true }
+                        );
+                        console.log(`Restored ${quantityToRestore} units for reduced quantity product ${productId}`);
+                    }
+                }
+            }
+
+            // Now deduct stock for added products or increased quantities
+            for (let newProductData of productsArray) {
+                const oldProductData = oldProductsMap.get(newProductData.product);
+
+                if (!oldProductData) {
+                    // Newly added product - deduct full stock
+                    const totalQuantityToDeduct = newProductData.packQuantity * newProductData.unitsQuantity;
+                    await Product.findByIdAndUpdate(
+                        newProductData.product,
+                        { $inc: { stockLevel: -totalQuantityToDeduct } },
+                        { new: true }
+                    );
+                    console.log(`Deducted ${totalQuantityToDeduct} units for newly added product ${newProductData.product}`);
+                } else {
+                    // Existing product - check if quantity increased
+                    const oldTotalQuantity = oldProductData.packQuantity * oldProductData.unitsQuantity;
+                    const newTotalQuantity = newProductData.packQuantity * newProductData.unitsQuantity;
+
+                    console.log("old quantity", oldTotalQuantity)
+                    console.log("new quantity", newTotalQuantity)
+
+                    if (newTotalQuantity > oldTotalQuantity) {
+                        // Quantity increased - deduct the difference
+                        const quantityToDeduct = newTotalQuantity - oldTotalQuantity;
+                        await Product.findByIdAndUpdate(
+                            newProductData.product,
+                            { $inc: { stockLevel: - quantityToDeduct } },
+                            { new: true }
+                        );
+                        console.log(`Deducted ${quantityToDeduct} units for increased quantity product ${newProductData.product}`);
+                    }
+                }
+            }
+        } catch (stockError) {
+            throw new ApiError(500, "Error updating product stock levels: " + stockError.message);
+        }
+
         // Update all fields
         productGroup.sku = sku.trim();
         productGroup.name = name.trim();
         productGroup.slug = slug.trim();
-        productGroup.products = productsArray;
+        productGroup.products = productsArray; // Updated structure
         productGroup.price = parseFloat(price);
         productGroup.eachPrice = parseFloat(eachPrice);
         productGroup.comparePrice = comparePrice ? parseFloat(comparePrice) : null;
@@ -523,11 +670,11 @@ const updateProductGroup = async (req, res, next) => {
             { path: 'commerceCategoriesTwo' },
             { path: 'commerceCategoriesThree' },
             { path: 'commerceCategoriesFour' },
-            { path: 'products' }
+            { path: 'products.product' }
         ]);
 
         return res.status(200).json(
-            new ApiResponse(200, productGroup, "ProductGroup updated successfully")
+            new ApiResponse(200, productGroup, "ProductGroup updated successfully and stock levels adjusted")
         );
 
     } catch (error) {
@@ -537,61 +684,72 @@ const updateProductGroup = async (req, res, next) => {
 };
 
 // Helper function to add S3 URLs to product group with sku_1 as thumbnail and others as side images
+const addS3UrlsToProduct = (product) => {
+    const baseS3Url = `https://${process.env.CLAUDE_FRONT_URL}`;
+    const productObj = product.toObject ? product.toObject() : { ...product };
+
+    if (productObj.images && Array.isArray(productObj.images)) {
+        const sku1Images = productObj.images.filter(img => img.includes("_1"));
+
+        if (sku1Images.length > 0) {
+            productObj.thumbnailUrl = `${baseS3Url}/product-images/${sku1Images[0]}`;
+            productObj.images = `${baseS3Url}/product-images/${sku1Images[0]}`;
+        } else if (productObj.images.length > 0) {
+            const firstImage = productObj.images[0];
+            productObj.thumbnailUrl = firstImage.startsWith('http')
+                ? firstImage
+                : `${baseS3Url}/product-images/${firstImage}`;
+            productObj.images = productObj.thumbnailUrl;
+        } else {
+            productObj.thumbnailUrl = null;
+            productObj.images = null;
+        }
+    }
+
+    return productObj;
+};
+
+// Modified addS3UrlsToProductGroup
 const addS3UrlsToProductGroup = (productGroup) => {
     try {
-        // Create a plain JavaScript object from the mongoose document
         const productGroupObj = productGroup.toObject ? productGroup.toObject() : { ...productGroup };
-
-        // Build base S3 URL
         const baseS3Url = `https://${process.env.CLAUDE_FRONT_URL}`;
 
-        // Handle thumbnail URL (sku_1)
+        // Handle product group images (existing code)
         if (productGroupObj.thumbnail) {
-            // Check if it's already a full URL
             if (productGroupObj.thumbnail.startsWith('http')) {
                 productGroupObj.thumbnailUrl = productGroupObj.thumbnail;
             } else {
-                // If it's just a filename, construct the full URL
                 productGroupObj.thumbnailUrl = `${baseS3Url}/product-group-images/${productGroupObj.thumbnail}`;
             }
         } else {
             productGroupObj.thumbnailUrl = null;
         }
 
-        // Handle images array URLs (sku_2, sku_3, etc.)
         productGroupObj.imageUrls = [];
-
-        // If images array exists and has items
         if (productGroupObj.images && Array.isArray(productGroupObj.images) && productGroupObj.images.length > 0) {
             productGroupObj.images.forEach(image => {
                 if (image && image.trim() !== '') {
-                    // Check if it's already a full URL
                     if (image.startsWith('http')) {
                         productGroupObj.imageUrls.push(image);
                     } else {
-                        // If it's just a filename, construct the full URL
                         productGroupObj.imageUrls.push(`${baseS3Url}/product-group-images/${image}`);
                     }
                 }
             });
         }
 
-        // If no additional images but we have a thumbnail, use only the thumbnail
-        // Don't duplicate the thumbnail in imageUrls array
-        // The thumbnail is sku_1 and side images start from sku_2
-
-        console.log("Generated URLs for product group:", {
-            sku: productGroupObj.sku,
-            thumbnail: productGroupObj.thumbnail,
-            thumbnailUrl: productGroupObj.thumbnailUrl,
-            sideImages: productGroupObj.images,
-            sideImageUrls: productGroupObj.imageUrls
-        });
+        // Handle product images
+        if (productGroupObj.products && Array.isArray(productGroupObj.products)) {
+            productGroupObj.products = productGroupObj.products.map(item => ({
+                ...item,
+                product: item.product ? addS3UrlsToProduct(item.product) : item.product
+            }));
+        }
 
         return productGroupObj;
     } catch (error) {
         console.error("Error adding S3 URLs to product group:", error);
-        // Return the original product group
         return productGroup.toObject ? productGroup.toObject() : { ...productGroup };
     }
 };
@@ -606,7 +764,7 @@ const getProductGroupById = async (req, res, next) => {
 
         const productGroup = await ProductGroup.findById(id)
             .populate('pricingGroup')
-            .populate('products')
+            .populate('products.product')
             .populate('commerceCategoriesOne')
             .populate('commerceCategoriesTwo')
             .populate('commerceCategoriesThree')
@@ -637,7 +795,7 @@ const getProductGroupBySlug = async (req, res, next) => {
 
         const productGroup = await ProductGroup.findOne({ slug })
             .populate('pricingGroup')
-            .populate('products')
+            .populate('products.product')
             .populate('commerceCategoriesOne')
             .populate('commerceCategoriesTwo')
             .populate('commerceCategoriesThree')
@@ -662,7 +820,7 @@ const getAllProductGroups = async (req, res, next) => {
     try {
         const productGroups = await ProductGroup.find()
             .populate('pricingGroup')
-            .populate('products')
+            .populate('products.product')
             .populate('commerceCategoriesOne')
             .populate('commerceCategoriesTwo')
             .populate('commerceCategoriesThree')
@@ -716,7 +874,7 @@ const getProductsOfProductGroup = async (req, res, next) => {
             throw new ApiError(400, "ProductGroup id is required");
         }
 
-        const productGroup = await ProductGroup.findById(id).populate('products');
+        const productGroup = await ProductGroup.findById(id).populate('products.product');
         if (!productGroup) {
             throw new ApiError(404, "ProductGroup not found");
         }
@@ -745,13 +903,16 @@ const removeProductFromProductGroup = async (req, res, next) => {
             throw new ApiError(404, "ProductGroup not found");
         }
 
-        const product = await Product.findById(productId);
-        if (!product) {
-            throw new ApiError(404, "Product not found");
-        }
+        // Remove the product from the products array
+        productGroup.products = productGroup.products.filter(
+            productObj => productObj.product.toString() !== productId
+        );
 
-        productGroup.products.pull(product);
         await productGroup.save();
+
+        // Populate the updated product group
+        await productGroup.populate('products.product');
+
         return res.json(new ApiResponse(200, productGroup, "Product removed from ProductGroup successfully"));
     } catch (error) {
         next(error);
@@ -1516,7 +1677,6 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
     }
 };
 
-
 // For checking only product groups bulk stock
 const checkProductGroupsBulkStock = async (req, res) => {
     const { ids } = req.body;
@@ -1528,7 +1688,8 @@ const checkProductGroupsBulkStock = async (req, res) => {
         }
 
         // Fetch all product groups with populated products
-        const productGroups = await ProductGroup.find({ _id: { $in: ids } }).populate('products');
+        const productGroups = await ProductGroup.find({ _id: { $in: ids } })
+            .populate('products.product'); // Updated population
 
         if (!productGroups || productGroups.length === 0) {
             return res.json(new ApiResponse(404, null, "No product groups found"));
@@ -1544,13 +1705,17 @@ const checkProductGroupsBulkStock = async (req, res) => {
             let minStockLevel = Infinity;
             const productStockDetails = [];
 
-            group.products.forEach(product => {
+            group.products.forEach(productObj => {
+                const product = productObj.product;
                 const productStock = product.stockLevel || 0;
                 productStockDetails.push({
                     _id: product._id,
                     sku: product.sku,
                     ProductName: product.ProductName,
-                    stockLevel: productStock
+                    stockLevel: productStock,
+                    packType: productObj.packType,
+                    packQuantity: productObj.packQuantity,
+                    unitsQuantity: productObj.unitsQuantity
                 });
 
                 if (productStock <= 0) {
@@ -1578,7 +1743,7 @@ const checkProductGroupsBulkStock = async (req, res) => {
             }
         });
 
-        // Check if any requested IDs weren't found
+        // Rest of the function remains the same...
         const foundIds = productGroups.map(g => g._id.toString());
         const notFound = ids.filter(id => !foundIds.includes(id.toString()));
 

@@ -23,9 +23,23 @@ const productGroupSchema = new mongoose.Schema({
     },
     products: [
         {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: "Product",
-            required: true
+            product: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "Product",
+                required: true
+            },
+            packType: {
+                type: String,
+                required: true
+            },
+            packQuantity: {
+                type: Number,
+                required: true
+            },
+            unitsQuantity: {
+                type: Number,
+                required: true
+            }
         }
     ],
     price: {
