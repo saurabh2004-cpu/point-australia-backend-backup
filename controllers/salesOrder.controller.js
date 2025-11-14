@@ -348,7 +348,7 @@ const createBulkSalesOrder = async (req, res) => {
 
         if (USE_WORKERS) {
             console.log('Using worker threads for processing');
-            
+
             // Split items into chunks for parallel processing
             const CHUNK_SIZE = Math.ceil(items.length / (os.cpus().length - 1));
             const itemChunks = [];
@@ -528,11 +528,11 @@ const createBulkSalesOrder = async (req, res) => {
                         })) : []
                     }))
                 });
-                
+
                 salesOrders = ordersResult.orders;
                 useWorkerSuccess = true;
                 console.log('Worker successfully built orders');
-                
+
             } catch (workerError) {
                 console.warn('Worker failed, falling back to main thread:', workerError.message);
                 useWorkerSuccess = false;
@@ -1484,9 +1484,6 @@ const getRecentPurchasesByCustomer = async (req, res) => {
     try {
         const customerName = req.user.customerName.trim();
 
-        console.log("customer name :-", customerName)
-
-
         if (!customerName) {
             return res.json(new ApiResponse(400, null, "Customer name is required"));
         }
@@ -1496,6 +1493,8 @@ const getRecentPurchasesByCustomer = async (req, res) => {
         const limit = parseInt(req.query.limit) || 5;
         const skip = (page - 1) * limit;
         const { from, to, sortBy, sortOrder } = req.query;
+
+        console.log(`from: ${from}, to: ${to}, sortBy: ${sortBy}, sortOrder: ${sortOrder}`);
 
         // 🔹 Match conditions
         let matchStage = { customerName };
@@ -1510,13 +1509,15 @@ const getRecentPurchasesByCustomer = async (req, res) => {
 
         // 🔹 Sorting
         let sortStage = { createdAt: -1 };
-        if (sortBy === "productName") {
-            sortStage = { "product.ProductName": sortOrder === "asc" ? 1 : -1 };
-        } else if (sortBy === "price") {
-            sortStage = { totalAmount: sortOrder === "asc" ? 1 : -1 };
-        } else if (sortBy === "date") {
-            sortStage = { date: sortOrder === "asc" ? 1 : -1 };
-        }
+        // if (sortBy === "productName") {
+        //     sortStage = { "product.ProductName": sortOrder === "asc" ? 1 : -1 };
+        // } else if (sortBy === "price") {
+        //     sortStage = { totalAmount: sortOrder === "asc" ? 1 : -1 };
+        // } else if (sortBy == "date") {
+        //     sortStage = { date: sortOrder === "desc" ? -1 : 1 };
+        // }
+
+        console.log("sort stage", sortStage)
 
         // 🔹 Aggregate pipeline for unique purchases with calculated total amounts
         const pipeline = [
@@ -1588,8 +1589,8 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     itemSku: 1,
                     packQuantity: 1,
                     unitsQuantity: 1,
-                    amount: "$totalAmount", // Use calculated total amount
-                    finalAmount: "$totalFinalAmount", // Use calculated total final amount
+                    amount: "$totalAmount",
+                    finalAmount: "$totalFinalAmount",
                     createdAt: 1,
                     customerName: 1,
                     salesChannel: 1,

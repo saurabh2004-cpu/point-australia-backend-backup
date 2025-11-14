@@ -2,6 +2,7 @@ import Category from "../models/category.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import SubCategory from "../models/subCategory.schema.js";
+import Brand from "../models/brand.schema.js";
 
 
 const createCategory = async (req, res) => {
@@ -152,6 +153,40 @@ const deleteCategory = async (req, res) => {
     }
 }
 
+const getCategoryByBrandSlug = async (req, res) => {
+    try {
+        const brand = await Brand.findOne({ slug: req.params.slug });
+
+        if (!brand) {
+            return res.json(new ApiResponse(404, null, "Brand not found"));
+        }
+
+        const categories = await Category.find({ brand: brand._id });
+
+        if (!categories || categories.length === 0) {
+            return res.json(new ApiResponse(204, [], "Categories not found"));
+        }
+
+        // Add hasChild field to each category
+        const categoriesWithHasChild = await Promise.all(
+            categories.map(async (category) => {
+                // Check if this category has any subcategories
+                const hasChild = await SubCategory.exists({ category: category._id });
+
+                return {
+                    ...category.toObject(),
+                    hasChild: !!hasChild
+                };
+            })
+        );
+
+        return res.json(new ApiResponse(200, categoriesWithHasChild, "Categories fetched successfully"));
+    } catch (error) {
+
+    }
+}
+
+
 export {
     createCategory,
     getCategories,
@@ -159,5 +194,6 @@ export {
     updateCategory,
     deleteCategory,
     getCategoryByBrandId,
-    getCategoryBySlug
+    getCategoryBySlug,
+    getCategoryByBrandSlug
 }
