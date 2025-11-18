@@ -249,7 +249,7 @@ const getWishlistByCustomerId = async (req, res) => {
                     model: 'ProductGroup',
                     populate: [
                         {
-                            path: 'products',
+                            path: 'products.product',
                             model: 'Product',
                             select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit'
                         }

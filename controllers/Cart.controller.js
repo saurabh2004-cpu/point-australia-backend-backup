@@ -364,7 +364,7 @@ const clearCart = async (req, res) => {
 
 const getCartByCustomerId = async (req, res) => {
     const { customerId } = req.params;
-
+    // await Cart.deleteOne({ customer: customerId });
     try {
         const cart = await Cart.findOne({ customer: customerId })
             .populate([
@@ -388,7 +388,7 @@ const getCartByCustomerId = async (req, res) => {
                         { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
                         { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
                         {
-                            path: 'products',
+                            path: 'products.product',
                             model: 'Product',
                             select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit taxable taxPercentages'
                         }
@@ -699,7 +699,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                         { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
                         { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
                         {
-                            path: 'products',
+                            path: 'products.product',
                             model: 'Product',
                             select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit taxable taxPercentages'
                         }

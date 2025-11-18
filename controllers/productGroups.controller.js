@@ -1037,7 +1037,7 @@ const searchProductGroups = async (req, res) => {
             {
                 $lookup: {
                     from: 'products',
-                    localField: 'products',
+                    localField: 'products.product',
                     foreignField: '_id',
                     as: 'products'
                 }
@@ -1060,6 +1060,7 @@ const searchProductGroups = async (req, res) => {
                     price: 1,
                     eachPrice: 1,
                     comparePrice: 1,
+                    pricingGroup: 1,
                     thumbnail: 1,
                     images: 1,
                     productsCount: 1,
@@ -1553,8 +1554,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
                 { path: 'commerceCategoriesThree', select: 'name slug' },
                 { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
                 {
-                    path: 'products',
-                    select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit',
+                    path: 'products.product',
                     match: { displayInWebsite: true, inactive: { $ne: true } }
                 }
             ])
@@ -1666,6 +1666,8 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
                 subCategoryTwo: subCategoryTwo || null
             }
         };
+
+        console.log("get products groups by category slugs response:", response);
 
         res.status(200).json(
             new ApiResponse(200, response, "Product groups fetched successfully")

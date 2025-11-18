@@ -2387,12 +2387,7 @@ const searchProducts = async (req, res) => {
                             $options: 'i'
                         }
                     },
-                    {
-                        storeDescription: {
-                            $regex: searchTerm,
-                            $options: 'i'
-                        }
-                    }
+                    
                 ]
             });
         }
