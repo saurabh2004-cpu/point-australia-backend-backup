@@ -720,59 +720,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         const cartItemsCount = cart.cartItems.length;
         const totalPages = Math.ceil(cartItemsCount / limit);
 
-        // NEW: Sort cart items by brand, category, subcategory, subcategory two
-        const sortedCartItems = [...cart.cartItems].sort((a, b) => {
-            // Helper function to get category information
-            const getCategoryInfo = (item) => {
-                let brand = null, category = null, subcategory = null, subcategoryTwo = null;
-
-                if (item.product && item.product._id) {
-                    brand = item.product.commerceCategoriesOne;
-                    category = item.product.commerceCategoriesTwo;
-                    subcategory = item.product.commerceCategoriesThree;
-                    subcategoryTwo = item.product.commerceCategoriesFour;
-                } else if (item.productGroup && item.productGroup._id) {
-                    brand = item.productGroup.commerceCategoriesOne;
-                    category = item.productGroup.commerceCategoriesTwo;
-                    subcategory = item.productGroup.commerceCategoriesThree;
-                    subcategoryTwo = item.productGroup.commerceCategoriesFour;
-                }
-
-                return {
-                    brandName: brand?.name || 'ZZZ', // 'ZZZ' for items without brand to appear last
-                    categoryName: category?.name || 'ZZZ',
-                    subcategoryName: subcategory?.name || 'ZZZ',
-                    subcategoryTwoName: subcategoryTwo?.name || 'ZZZ',
-                    productName: item.product?.ProductName || item.productGroup?.name || 'ZZZ'
-                };
-            };
-
-            const aInfo = getCategoryInfo(a);
-            const bInfo = getCategoryInfo(b);
-
-            // First sort by brand name
-            if (aInfo.brandName !== bInfo.brandName) {
-                return aInfo.brandName.localeCompare(bInfo.brandName);
-            }
-
-            // Then sort by category name
-            if (aInfo.categoryName !== bInfo.categoryName) {
-                return aInfo.categoryName.localeCompare(bInfo.categoryName);
-            }
-
-            // Then sort by subcategory name
-            if (aInfo.subcategoryName !== bInfo.subcategoryName) {
-                return aInfo.subcategoryName.localeCompare(bInfo.subcategoryName);
-            }
-
-            // Then sort by subcategory two name
-            if (aInfo.subcategoryTwoName !== bInfo.subcategoryTwoName) {
-                return aInfo.subcategoryTwoName.localeCompare(bInfo.subcategoryTwoName);
-            }
-
-            // Finally sort by product name for items in same categories
-            return aInfo.productName.localeCompare(bInfo.productName);
-        });
+        // Use cart items as they are (no sorting applied)
+        const cartItems = cart.cartItems;
 
         // Calculate totals for ALL cart items and brand-wise totals
         let totalAmount = 0;
@@ -780,7 +729,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         let totalQuantity = 0; // This will be the sum of (packQuantity * unitsQuantity) for all items
         const brandWiseTotals = {};
 
-        sortedCartItems.forEach(item => {
+        cartItems.forEach(item => {
             const itemQuantity = item.packQuentity * item.unitsQuantity;
             const itemSubtotal = itemQuantity * item.amount;
 
@@ -846,11 +795,11 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             totalAmount: parseFloat(brand.totalAmount.toFixed(2))
         }));
 
-        // NEW: Sort brandWiseTotalsArray by brand name alphabetically
+        // Sort brandWiseTotalsArray by brand name alphabetically
         brandWiseTotalsArray.sort((a, b) => a.brandName.localeCompare(b.brandName));
 
-        // Paginate sorted cart items
-        const paginatedItems = sortedCartItems.slice(skip, skip + limit);
+        // Paginate cart items (no sorting applied)
+        const paginatedItems = cartItems.slice(skip, skip + limit);
 
         // Process images for paginated items
         const processedItems = await Promise.all(

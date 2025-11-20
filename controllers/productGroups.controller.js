@@ -1775,6 +1775,258 @@ const checkProductGroupsBulkStock = async (req, res) => {
     }
 };
 
+const getProductGroupByName = async (req, res) => {
+    try {
+        const { name } = req.body;
+
+        console.log("Original product group name param:", name);
+
+        // Replace hyphens with spaces for the search
+        const searchName = name.replace(/-/g, ' ');
+        console.log("Search name:", searchName);
+
+        // First, try exact match with the decoded name (case insensitive)
+        let productGroup = await ProductGroup.findOne({
+            name: {
+                $regex: `^${searchName}$`,
+                $options: "i"
+            }
+        })
+            .populate('pricingGroup', 'name slug')
+            .populate('commerceCategoriesOne', 'name slug')
+            .populate('commerceCategoriesTwo', 'name slug')
+            .populate('commerceCategoriesThree', 'name slug')
+            .populate('commerceCategoriesFour')
+            .populate({
+                path: 'products.product',
+                populate: [
+                    { path: 'pricingGroup', select: 'name slug' },
+                    { path: 'commerceCategoriesOne', select: 'name slug' },
+                    { path: 'commerceCategoriesTwo', select: 'name slug' },
+                    { path: 'commerceCategoriesThree', select: 'name slug' },
+                    { path: 'commerceCategoriesFour' },
+                    { path: 'typesOfPacks' },
+                    { path: 'badge' }
+                ]
+            });
+
+        console.log("Exact match result:", productGroup ? "Found" : "Not found");
+
+        // If not found, try with the original hyphenated name
+        if (!productGroup) {
+            console.log("Trying with original hyphenated name...");
+            productGroup = await ProductGroup.findOne({
+                name: {
+                    $regex: `^${name}$`,
+                    $options: "i"
+                }
+            })
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate({
+                    path: 'products.product',
+                    populate: [
+                        { path: 'pricingGroup', select: 'name slug' },
+                        { path: 'commerceCategoriesOne', select: 'name slug' },
+                        { path: 'commerceCategoriesTwo', select: 'name slug' },
+                        { path: 'commerceCategoriesThree', select: 'name slug' },
+                        { path: 'commerceCategoriesFour' },
+                        { path: 'typesOfPacks' },
+                        { path: 'badge' }
+                    ]
+                });
+
+            console.log("Hyphenated match result:", productGroup ? "Found" : "Not found");
+        }
+
+        // If still not found, try partial matching without regex escaping
+        if (!productGroup) {
+            console.log("Trying partial match without regex escaping...");
+            productGroup = await ProductGroup.findOne({
+                name: {
+                    $regex: searchName,
+                    $options: "i"
+                }
+            })
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate({
+                    path: 'products.product',
+                    populate: [
+                        { path: 'pricingGroup', select: 'name slug' },
+                        { path: 'commerceCategoriesOne', select: 'name slug' },
+                        { path: 'commerceCategoriesTwo', select: 'name slug' },
+                        { path: 'commerceCategoriesThree', select: 'name slug' },
+                        { path: 'commerceCategoriesFour' },
+                        { path: 'typesOfPacks' },
+                        { path: 'badge' }
+                    ]
+                });
+
+            console.log("Partial match result:", productGroup ? "Found" : "Not found");
+        }
+
+        // If still not found, try with special characters handled differently
+        if (!productGroup) {
+            console.log("Trying with special character handling...");
+
+            // Create a search pattern that handles special characters literally
+            const literalSearch = searchName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+            productGroup = await ProductGroup.findOne({
+                name: {
+                    $regex: `^${literalSearch}$`,
+                    $options: "i"
+                }
+            })
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate({
+                    path: 'products.product',
+                    populate: [
+                        { path: 'pricingGroup', select: 'name slug' },
+                        { path: 'commerceCategoriesOne', select: 'name slug' },
+                        { path: 'commerceCategoriesTwo', select: 'name slug' },
+                        { path: 'commerceCategoriesThree', select: 'name slug' },
+                        { path: 'commerceCategoriesFour' },
+                        { path: 'typesOfPacks' },
+                        { path: 'badge' }
+                    ]
+                });
+
+            console.log("Literal match result:", productGroup ? "Found" : "Not found");
+        }
+
+        // If still not found, try word-by-word matching
+        if (!productGroup) {
+            console.log("Trying word-by-word matching...");
+
+            const words = searchName.split(/\s+/).filter(word => word.length > 0);
+
+            if (words.length > 0) {
+                // Build a query that matches all words in any order
+                const wordPatterns = words.map(word => ({
+                    name: { $regex: word, $options: "i" }
+                }));
+
+                productGroup = await ProductGroup.findOne({
+                    $and: wordPatterns
+                })
+                    .populate('pricingGroup', 'name slug')
+                    .populate('commerceCategoriesOne', 'name slug')
+                    .populate('commerceCategoriesTwo', 'name slug')
+                    .populate('commerceCategoriesThree', 'name slug')
+                    .populate('commerceCategoriesFour')
+                    .populate({
+                        path: 'products.product',
+                        populate: [
+                            { path: 'pricingGroup', select: 'name slug' },
+                            { path: 'commerceCategoriesOne', select: 'name slug' },
+                            { path: 'commerceCategoriesTwo', select: 'name slug' },
+                            { path: 'commerceCategoriesThree', select: 'name slug' },
+                            { path: 'commerceCategoriesFour' },
+                            { path: 'typesOfPacks' },
+                            { path: 'badge' }
+                        ]
+                    });
+
+                console.log("Word-by-word result:", productGroup ? "Found" : "Not found");
+            }
+        }
+
+        // Final attempt: try with MongoDB text search if you have text index
+        if (!productGroup) {
+            console.log("Trying text search...");
+
+            try {
+                productGroup = await ProductGroup.findOne({
+                    $text: { $search: searchName }
+                })
+                    .populate('pricingGroup', 'name slug')
+                    .populate('commerceCategoriesOne', 'name slug')
+                    .populate('commerceCategoriesTwo', 'name slug')
+                    .populate('commerceCategoriesThree', 'name slug')
+                    .populate('commerceCategoriesFour')
+                    .populate({
+                        path: 'products.product',
+                        populate: [
+                            { path: 'pricingGroup', select: 'name slug' },
+                            { path: 'commerceCategoriesOne', select: 'name slug' },
+                            { path: 'commerceCategoriesTwo', select: 'name slug' },
+                            { path: 'commerceCategoriesThree', select: 'name slug' },
+                            { path: 'commerceCategoriesFour' },
+                            { path: 'typesOfPacks' },
+                            { path: 'badge' }
+                        ]
+                    });
+
+                console.log("Text search result:", productGroup ? "Found" : "Not found");
+            } catch (textSearchError) {
+                console.log("Text search not available or failed:", textSearchError.message);
+            }
+        }
+
+        if (!productGroup) {
+            // Debug: log all product groups to see what's in the database
+            console.log("Searching in all product groups...");
+            const allProductGroups = await ProductGroup.find({}, 'name sku').limit(10);
+            console.log("Sample product groups in database:", allProductGroups.map(pg => ({
+                name: pg.name,
+                sku: pg.sku
+            })));
+
+            throw new ApiError(404, `Product group not found: ${searchName}`);
+        }
+
+        // Convert to plain JS object to manipulate fields
+        const productGroupObj = productGroup.toObject();
+
+        // Add full image URLs if exist
+        if (productGroupObj.thumbnail && productGroupObj.thumbnail.trim() !== '') {
+            productGroupObj.thumbnailUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroupObj.thumbnail}`;
+        }
+
+        if (productGroupObj.images && productGroupObj.images.length > 0) {
+            productGroupObj.imageUrls = productGroupObj.images.map(
+                (img) =>
+                    `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+            );
+        } else {
+            productGroupObj.imageUrls = [];
+        }
+
+        // Process product images in the group
+        if (productGroupObj.products && productGroupObj.products.length > 0) {
+            productGroupObj.products = productGroupObj.products.map(productItem => {
+                const product = productItem.product;
+                if (product && product.images && product.images.length > 0) {
+                    product.images = product.images.map(
+                        img => `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
+                    );
+                }
+                return productItem;
+            });
+        }
+
+        res.status(200).json(
+            new ApiResponse(200, productGroupObj, "Product group retrieved successfully")
+        );
+
+    } catch (error) {
+        console.error("Error in getProductGroupByName:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 
 export {
     createProductGroup,
@@ -1788,5 +2040,6 @@ export {
     searchProductGroups,
     getProductGroupsByFilters,
     checkProductGroupsBulkStock,
-    getProductGroupsByCategorySlugs
+    getProductGroupsByCategorySlugs,
+    getProductGroupByName
 }

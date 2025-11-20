@@ -422,6 +422,190 @@ const getProductById = async (req, res) => {
     }
 };
 
+const getProductByName = async (req, res) => {
+    try {
+        const { name } = req.body;
+
+        console.log("Original name param:", name);
+
+        if (!name) {
+            throw new ApiError(400, "Product name is required");
+        }
+
+        // Decode URL parameter
+        const decodedName = decodeURIComponent(name);
+        
+        // Replace hyphens with spaces for the search
+        const searchName = decodedName.replace(/-/g, ' ').trim();
+        
+        console.log("Search name:", searchName);
+
+        // First, try exact match with the decoded name (case insensitive)
+        let product = await Product.findOne({
+            ProductName: { 
+                $regex: `^${searchName}$`, 
+                $options: "i" 
+            }
+        })
+        .populate('pricingGroup', 'name slug')
+        .populate('commerceCategoriesOne', 'name slug')
+        .populate('commerceCategoriesTwo', 'name slug')
+        .populate('commerceCategoriesThree', 'name slug')
+        .populate('commerceCategoriesFour')
+        .populate('typesOfPacks')
+        .populate('badge');
+
+        console.log("Exact match result:", product ? "Found" : "Not found");
+
+        // If not found, try with the original hyphenated name
+        if (!product) {
+            console.log("Trying with original hyphenated name...");
+            product = await Product.findOne({
+                ProductName: { 
+                    $regex: `^${decodedName}$`, 
+                    $options: "i" 
+                }
+            })
+            .populate('pricingGroup', 'name slug')
+            .populate('commerceCategoriesOne', 'name slug')
+            .populate('commerceCategoriesTwo', 'name slug')
+            .populate('commerceCategoriesThree', 'name slug')
+            .populate('commerceCategoriesFour')
+            .populate('typesOfPacks')
+            .populate('badge');
+
+            console.log("Hyphenated match result:", product ? "Found" : "Not found");
+        }
+
+        // If still not found, try partial matching without regex escaping
+        if (!product) {
+            console.log("Trying partial match without regex escaping...");
+            product = await Product.findOne({
+                ProductName: { 
+                    $regex: searchName, 
+                    $options: "i" 
+                }
+            })
+            .populate('pricingGroup', 'name slug')
+            .populate('commerceCategoriesOne', 'name slug')
+            .populate('commerceCategoriesTwo', 'name slug')
+            .populate('commerceCategoriesThree', 'name slug')
+            .populate('commerceCategoriesFour')
+            .populate('typesOfPacks')
+            .populate('badge');
+
+            console.log("Partial match result:", product ? "Found" : "Not found");
+        }
+
+        // If still not found, try with special characters handled differently
+        if (!product) {
+            console.log("Trying with special character handling...");
+            
+            // Create a search pattern that handles special characters literally
+            const literalSearch = searchName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            
+            product = await Product.findOne({
+                ProductName: { 
+                    $regex: `^${literalSearch}$`, 
+                    $options: "i" 
+                }
+            })
+            .populate('pricingGroup', 'name slug')
+            .populate('commerceCategoriesOne', 'name slug')
+            .populate('commerceCategoriesTwo', 'name slug')
+            .populate('commerceCategoriesThree', 'name slug')
+            .populate('commerceCategoriesFour')
+            .populate('typesOfPacks')
+            .populate('badge');
+
+            console.log("Literal match result:", product ? "Found" : "Not found");
+        }
+
+        // If still not found, try word-by-word matching
+        if (!product) {
+            console.log("Trying word-by-word matching...");
+            
+            const words = searchName.split(/\s+/).filter(word => word.length > 0);
+            
+            if (words.length > 0) {
+                // Build a query that matches all words in any order
+                const wordPatterns = words.map(word => ({
+                    ProductName: { $regex: word, $options: "i" }
+                }));
+
+                product = await Product.findOne({
+                    $and: wordPatterns
+                })
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate('typesOfPacks')
+                .populate('badge');
+
+                console.log("Word-by-word result:", product ? "Found" : "Not found");
+            }
+        }
+
+        // Final attempt: try with MongoDB text search if you have text index
+        if (!product) {
+            console.log("Trying text search...");
+            
+            try {
+                product = await Product.findOne({
+                    $text: { $search: searchName }
+                })
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate('typesOfPacks')
+                .populate('badge');
+
+                console.log("Text search result:", product ? "Found" : "Not found");
+            } catch (textSearchError) {
+                console.log("Text search not available or failed:", textSearchError.message);
+            }
+        }
+
+        if (!product) {
+            // Debug: log all products to see what's in the database
+            console.log("Searching in all products...");
+            const allProducts = await Product.find({}, 'ProductName sku').limit(10);
+            console.log("Sample products in database:", allProducts.map(p => ({
+                name: p.ProductName,
+                sku: p.sku
+            })));
+            
+            throw new ApiError(404, `Product not found: ${searchName}`);
+        }
+
+        // Convert to plain JS object to manipulate fields
+        const productObj = product.toObject();
+
+        // Add full image URLs if exist
+        if (productObj.images && productObj.images.length > 0) {
+            productObj.images = productObj.images.map(
+                (img) =>
+                    `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
+            );
+        } else {
+            productObj.images = [];
+        }
+
+        res.status(200).json(
+            new ApiResponse(200, productObj, "Product retrieved successfully")
+        );
+
+    } catch (error) {
+        console.error("Error in getProductByName:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
+
 // Get product by SKU
 const getProductBySku = async (req, res) => {
     try {
@@ -2387,7 +2571,7 @@ const searchProducts = async (req, res) => {
                             $options: 'i'
                         }
                     },
-                    
+
                 ]
             });
         }
@@ -2804,6 +2988,7 @@ export {
     searchProducts,
     checkBulkStock,
     exportProductsByCategories,
-    getProductsByCategorySlugs
+    getProductsByCategorySlugs,
+    getProductByName
 
 };

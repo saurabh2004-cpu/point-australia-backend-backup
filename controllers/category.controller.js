@@ -3,6 +3,7 @@ import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import SubCategory from "../models/subCategory.schema.js";
 import Brand from "../models/brand.schema.js";
+import mongoose from "mongoose";
 
 
 const createCategory = async (req, res) => {
@@ -87,9 +88,25 @@ const getCategoryBySlug = async (req, res) => {
 }
 
 const getCategoryByBrandId = async (req, res) => {
-    console.log("brandId in get categories by brand", req.params.id)
     try {
-        const categories = await Category.find({ brand: req.params.id });
+        const categories = await Category.aggregate([
+            {
+                $match: { brand: new mongoose.Types.ObjectId(req.params.id) }
+            },
+            {
+                $addFields: {
+                    sortPriority: {
+                        $cond: [{ $eq: ["$sequence", 0] }, null, "$sequence"]
+                    }
+                }
+            },
+            {
+                $sort: {
+                    sortPriority: -1,  // sort by sequence (non-zero first)
+                    createdAt: -1     // fallback: newest first
+                }
+            }
+        ]);
 
         console.log("categories", categories)
 
@@ -104,7 +121,7 @@ const getCategoryByBrandId = async (req, res) => {
                 const hasChild = await SubCategory.exists({ category: category._id });
 
                 return {
-                    ...category.toObject(),
+                    ...category,
                     hasChild: !!hasChild
                 };
             })
@@ -118,7 +135,7 @@ const getCategoryByBrandId = async (req, res) => {
 
 const updateCategory = async (req, res) => {
     try {
-        const { name, brand, slug, description, descriptionColour } = req.body;
+        const { name, brand, slug, description, descriptionColour, sequence } = req.body;
 
         const category = await Category.findById(req.params.id);
 
@@ -131,6 +148,7 @@ const updateCategory = async (req, res) => {
         category.slug = slug;
         category.description = description
         category.descriptionColour = descriptionColour
+        category.sequence = sequence
         await category.save();
 
         return res.json(new ApiResponse(200, category, "Category updated successfully"));

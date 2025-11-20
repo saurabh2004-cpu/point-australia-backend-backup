@@ -20,17 +20,25 @@ const CategorySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Brand",
     },
-
     slug: {
       type: String,
       required: true,
       trim: true,
       unique: true,
+    },
+    sequence: {
+      type: Number,
+      default: 0
     }
   },
   { timestamps: true }
 );
 
-const Category = mongoose.model("Category", CategorySchema);
+// Auto sort by sequence when fetching
+// CategorySchema.pre('find', function (next) {
+//   this.sort({ sequence: -1 });
+//   next();
+// });
 
-export default Category;
+
+export default mongoose.model("Category", CategorySchema);
