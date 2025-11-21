@@ -39,6 +39,7 @@ import verfyMasterAdmin from "../middlewares/masterAdminMiddleware.js";
 import verifyJwt from "../middlewares/user.middleware.js";
 
 const router = Router();
+
 router.route('/signup').post(signup);
 
 router.route('/login').post(loginAdmin);

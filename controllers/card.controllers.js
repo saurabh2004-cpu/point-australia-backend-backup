@@ -43,36 +43,50 @@ const createSession = async (req, res) => {
         const payload = {
             Customer: {
                 FirstName: userName,
-                LastName: "Verification",
-                Email: email,
+                CardDetails: {
+                    Name: 'Raj Makanjee',
+                    Number: '4639251018195123',
+                    ExpiryMonth: '09',
+                    ExpiryYear: ' 2028',
+                    CVN: '118'
+                }
             },
             Payment: {
-                TotalAmount: 1, // $1.00 AUD for verification
-                CurrencyCode: "AUD",
+                TotalAmount: 100 // 1 AUD = 100 cents
             },
-            TransactionType: "Authorise",
-            Method: "ProcessPayment",
-            SaveCustomer: true,
-            RedirectUrl: "http://localhost:3002/checkout",
-            CancelUrl: "http://localhost:3002/checkout",
-            CustomerReadOnly: false,
-            TokenCustomerID: null,
+            TransactionType: "Purchase",
+            CreateTokenCustomer: true
         };
 
-        const { data } = await axios.post(
-            "https://api.sandbox.ewaypayments.com/CreateAccessCodeShared.json",
-            payload,
-            {
-                auth: {
-                    username: process.env.EWAY_API_KEY,
-                    password: process.env.EWAY_API_PASSWORD,
-                },
+        const auth = Buffer.from(
+            `${process.env.EWAY_API_KEY}:${process.env.EWAY_API_PASSWORD}`
+        ).toString("base64");
+
+        const response = await axios.post('https://api.ewaypayments.com/Transaction', payload, {
+            headers: {
+                Authorization: `Basic ${auth}`,
+                "Content-Type": "application/json"
             }
-        );
+        });
 
-        console.log("EWAY Session Created ✅:", data);
+        console.log("response eway direct connection", response)
 
-        res.json(new ApiResponse(200, data, "EWAY session created successfully"));
+        // const { data } = await axios.post(
+        //     // "https://api.sandbox.ewaypayments.com/CreateAccessCodeShared.json",
+        //     // "https://api.ewaypayments.com/CreateAccessCodeShared.json",
+        //     "https://api.ewaypayments.com/Transaction",
+        //     payload,
+        //     {
+        //         auth: {
+        //             username: process.env.EWAY_API_KEY,
+        //             password: process.env.EWAY_API_PASSWORD,
+        //         },
+        //     }
+        // );
+
+        // console.log("EWAY Session Created ✅:", data);
+
+        res.json(new ApiResponse(200, 'data', "EWAY session created successfully"));
     } catch (error) {
         console.error("❌ EWAY session error:", error.response?.data || error);
         res.status(500).json({ error: "EWAY session creation failed" });
@@ -84,7 +98,7 @@ const ewayResult = async (req, res) => {
 
     try {
         const { data } = await axios.get(
-            `https://api.sandbox.ewaypayments.com/AccessCode/${AccessCode}`,
+            `https://api.ewaypayments.com/AccessCode/${AccessCode}`,
             {
                 auth: {
                     username: process.env.EWAY_API_KEY,
@@ -93,54 +107,36 @@ const ewayResult = async (req, res) => {
             }
         );
 
-        // ✅ Extract and simplify key details
-        const result = {
-            TransactionID: data.TransactionID,
-            TransactionStatus: data.TransactionStatus,
-            ResponseMessage: data.ResponseMessage,
-            TokenCustomerID: data.TokenCustomerID || data.Customer?.TokenCustomerID || null,
-            CardBrand: data.Customer?.CardDetails?.CardBrand || null,
-            CardHolderName: data.Customer?.CardDetails?.Name || null,
-            Last4Digits: data.Customer?.CardDetails?.Number?.slice(-4) || null,
-            ExpiryMonth: data.Customer?.CardDetails?.ExpiryMonth || null,
-            ExpiryYear: data.Customer?.CardDetails?.ExpiryYear || null,
-            Verified: data.TransactionStatus === true && data.ResponseMessage === "A2000",
+        console.log("✔ EWAY Result:", data);
+
+        if (!data.TransactionStatus) {
+            return res.status(400).json({ error: data.ResponseMessage });
+        }
+
+        // Extract card info (masked)
+        const tokenCustomerId =
+            data.TokenCustomerID || data.Customer?.TokenCustomerID;
+        const cardDetails = data.Customer?.CardDetails || {};
+
+        const maskedCard = {
+            tokenCustomerId,
+            cardBrand: cardDetails.CardBrand || null,
+            cardHolderName: cardDetails.Name || null,
+            last4Digits: cardDetails.Number?.slice(-4) || null,
+            expiryMonth: cardDetails.ExpiryMonth || null,
+            expiryYear: cardDetails.ExpiryYear || null,
+            verified: data.ResponseMessage === "A2000",
         };
 
-        if (result.TransactionStatus !== true) {
-            throw new Error(result.ResponseMessage);
-        }
+        console.log("masked data response", maskedCard)
 
-        const existingCard = await CardTokenSchema.findOne({ userId: id });
-        if (existingCard) {
-            return res.json(new ApiResponse(200, existingCard, "EWAY result retrieved successfully"));
-        }
-
-        try {
-            const card = await CardTokenSchema.create({
-                userId: id,
-                tokenCustomerId: result.TokenCustomerID,
-                cardBrand: result.CardBrand,
-                lastFourDigits: result.Last4Digits,
-                expiryMonth: result.ExpiryMonth,
-                expiryYear: result.ExpiryYear,
-                cardHolderName: result.CardHolderName
-            })
-
-            if (!card) {
-                throw new Error("Could not create card token");
-            }
-
-            return res.json(new ApiResponse(200, card, "EWAY result retrieved successfully"));
-        } catch (error) {
-            throw new ApiError(500, error.message);
-        }
-
+        res.json(new ApiResponse(200, maskedCard, "Card Token Saved Successfully"));
     } catch (error) {
-        console.error("❌ Error retrieving EWAY result:", error.response?.data || error);
-        res.status(500).json({ error: "Could not retrieve EWAY result" });
+        console.error("❌ Error retrieving token:", error.response?.data || error);
+        res.status(500).json({ error: "Could not retrieve EWAY transaction result" });
     }
 };
+
 
 
 export {
