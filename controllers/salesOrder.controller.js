@@ -297,9 +297,39 @@ const createBulkSalesOrder = async (req, res) => {
         billingAddress,
         customerPO,
         comments,
-        items,
         customer
     } = req.body;
+
+
+    const cart = await Cart.findOne({ customer: customer }).populate('cartItems.product cartItems.productGroup').exec();
+    const cartItems = cart.cartItems || [];
+
+    console.log("cart items", cart.cartItems)
+    console.log("cartitems product", cartItems[0].product)
+
+    const items = cartItems.map(cartItem => {
+        // Extract product details
+        const product = cartItem.product;
+
+        return {
+            unitsQuantity: cartItem.unitsQuantity,
+            packQuantity: cartItem.packQuentity,
+            totalQuantity: cartItem.totalQuantity,
+            amount: cartItem.amount,
+            packType: cartItem.packType,
+            discountType: cartItem.discountType,
+            discountPercentages: cartItem.discountPercentages,
+            itemSku: product?.sku || '',
+            productName: product?.ProductName || '',
+            eachPrice: cartItem.product.eachPrice || cartItem.productGroup?.price || 0,
+            taxable: cartItem.product.taxable || cartItem.productGroup?.taxable || false,
+            taxPercentage: cartItem.product.taxPercentages || cartItem.productGroup?.taxPercentages || 0,
+            type: 'individual',
+            product: product?._id?.toString() || ''
+        };
+    });
+
+    console.log("transformed items", items);
 
     const session = await mongoose.startSession();
     session.startTransaction();
@@ -711,17 +741,17 @@ const createBulkSalesOrder = async (req, res) => {
             console.log(`Stock updates completed in ${Date.now() - bulkWriteStart}ms`);
         }
 
-        // Clear cart
-        try {
-            await Cart.findOneAndUpdate(
-                { customer: customerDoc._id },
-                { $set: { cartItems: [] } },
-                { session }
-            );
-            console.log('Cart cleared successfully');
-        } catch (cartError) {
-            console.warn("Cart clear warning:", cartError.message);
-        }
+        // // Clear cart
+        // try {
+        //     await Cart.findOneAndUpdate(
+        //         { customer: customerDoc._id },
+        //         { $set: { cartItems: [] } },
+        //         { session }
+        //     );
+        //     console.log('Cart cleared successfully');
+        // } catch (cartError) {
+        //     console.warn("Cart clear warning:", cartError.message);
+        // }
 
         await session.commitTransaction();
 
