@@ -179,7 +179,24 @@ const getCategoryByBrandSlug = async (req, res) => {
             return res.json(new ApiResponse(404, null, "Brand not found"));
         }
 
-        const categories = await Category.find({ brand: brand._id });
+        const categories = await Category.aggregate([
+            {
+                $match: { brand: brand._id }
+            },
+            {
+                $addFields: {
+                    sortPriority: {
+                        $cond: [{ $eq: ["$sequence", 0] }, null, "$sequence"]
+                    }
+                }
+            },
+            {
+                $sort: {
+                    sortPriority: -1,  // sort by sequence (non-zero first)
+                    createdAt: -1     // fallback: newest first
+                }
+            }
+        ]);
 
         if (!categories || categories.length === 0) {
             return res.json(new ApiResponse(204, [], "Categories not found"));
@@ -192,7 +209,7 @@ const getCategoryByBrandSlug = async (req, res) => {
                 const hasChild = await SubCategory.exists({ category: category._id });
 
                 return {
-                    ...category.toObject(),
+                    ...category,
                     hasChild: !!hasChild
                 };
             })
@@ -200,7 +217,7 @@ const getCategoryByBrandSlug = async (req, res) => {
 
         return res.json(new ApiResponse(200, categoriesWithHasChild, "Categories fetched successfully"));
     } catch (error) {
-
+        throw new ApiError(500, error.message);
     }
 }
 

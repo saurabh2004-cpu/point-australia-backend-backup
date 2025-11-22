@@ -342,7 +342,7 @@ const createSingleUser = async (req, res) => {
         const existingUser = await User.findOne({
             $or: [
                 { customerEmail },
-                { CustomerPhoneNo },
+                // { CustomerPhoneNo },
                 { customerId }
             ],
         });

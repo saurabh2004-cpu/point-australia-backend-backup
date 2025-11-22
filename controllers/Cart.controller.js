@@ -670,6 +670,201 @@ const removeOutOfStockItems = async (req, res) => {
     }
 };
 
+// const getPaginatedCartByCustomerId = async (req, res) => {
+//     const { customerId } = req.params;
+//     const page = parseInt(req.query.page) || 1;
+//     const limit = parseInt(req.query.limit) || 5;
+//     const skip = (page - 1) * limit;
+
+//     try {
+//         const cart = await Cart.findOne({ customer: customerId })
+//             .populate([
+//                 {
+//                     path: 'cartItems.product',
+//                     model: 'Product',
+//                     populate: [
+//                         { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+//                         { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+//                         { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+//                         { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+//                         { path: 'typesOfPacks', model: 'PacksType', select: 'name quantity _id' }
+//                     ]
+//                 },
+//                 {
+//                     path: 'cartItems.productGroup',
+//                     model: 'ProductGroup',
+//                     populate: [
+//                         { path: 'commerceCategoriesOne', model: 'Brand', select: 'name slug _id' },
+//                         { path: 'commerceCategoriesTwo', model: 'Category', select: 'name slug _id' },
+//                         { path: 'commerceCategoriesThree', model: 'SubCategory', select: 'name slug _id' },
+//                         { path: 'commerceCategoriesFour', model: 'SubCategoryTwo', select: 'name slug _id' },
+//                         {
+//                             path: 'products.product',
+//                             model: 'Product',
+//                             select: 'sku ProductName eachPrice stockLevel images type primaryUnitsType sellingUOMUnit taxable taxPercentages'
+//                         }
+//                     ]
+//                 }
+//             ]);
+
+//         if (!cart) {
+//             return res.json(new ApiResponse(200, {
+//                 items: [],
+//                 totals: {},
+//                 brandWiseTotals: {},
+//                 pagination: {}
+//             }, "Cart is empty"));
+//         }
+
+//         // Get cart items count (number of distinct items in cart)
+//         const cartItemsCount = cart.cartItems.length;
+//         const totalPages = Math.ceil(cartItemsCount / limit);
+
+//         // Use cart items as they are (no sorting applied)
+//         const cartItems = cart.cartItems;
+
+//         // Calculate totals for ALL cart items and brand-wise totals
+//         let totalAmount = 0;
+//         let totalTax = 0;
+//         let totalQuantity = 0; // This will be the sum of (packQuantity * unitsQuantity) for all items
+//         const brandWiseTotals = {};
+
+//         cartItems.forEach(item => {
+//             const itemQuantity = item.packQuentity * item.unitsQuantity;
+//             const itemSubtotal = itemQuantity * item.amount;
+
+//             totalAmount += itemSubtotal;
+//             totalQuantity += itemQuantity; // This is the correct total quantity calculation
+
+//             // Determine brand information
+//             let brand = null;
+//             let brandId = null;
+//             let brandName = "Unknown Brand";
+
+//             // For products
+//             if (item.product && item.product._id) {
+//                 if (item.product.commerceCategoriesOne && item.product.commerceCategoriesOne._id) {
+//                     brand = item.product.commerceCategoriesOne;
+//                     brandId = brand._id.toString();
+//                     brandName = brand.name || "Unknown Brand";
+//                 }
+
+//                 // Calculate tax for products
+//                 if (item.product.taxable && item.product.taxPercentages) {
+//                     const productSubtotal = itemQuantity * item.amount;
+//                     totalTax += (productSubtotal * item.product.taxPercentages) / 100;
+//                 }
+//             }
+//             // For product groups
+//             else if (item.productGroup && item.productGroup._id) {
+//                 if (item.productGroup.commerceCategoriesOne && item.productGroup.commerceCategoriesOne._id) {
+//                     brand = item.productGroup.commerceCategoriesOne;
+//                     brandId = brand._id.toString();
+//                     brandName = brand.name || "Unknown Brand";
+//                 }
+
+//                 // Calculate tax for product groups
+//                 if (item.productGroup.taxable && item.productGroup.taxPercentages) {
+//                     const productGroupSubtotal = itemQuantity * item.amount;
+//                     totalTax += (productGroupSubtotal * item.productGroup.taxPercentages) / 100;
+//                 }
+//             }
+
+//             // Initialize brand in brandWiseTotals if not exists
+//             if (!brandWiseTotals[brandId]) {
+//                 brandWiseTotals[brandId] = {
+//                     brandId: brandId,
+//                     brandName: brandName,
+//                     totalAmount: 0,
+//                     totalQuantity: 0,
+//                     totalItems: 0
+//                 };
+//             }
+
+//             // Update brand-wise totals
+//             brandWiseTotals[brandId].totalAmount += itemSubtotal;
+//             brandWiseTotals[brandId].totalQuantity += itemQuantity;
+//             brandWiseTotals[brandId].totalItems += 1; // This counts distinct items per brand
+//         });
+
+//         const grandTotal = totalAmount + totalTax;
+
+//         // Convert brandWiseTotals object to array for easier consumption
+//         const brandWiseTotalsArray = Object.values(brandWiseTotals).map(brand => ({
+//             ...brand,
+//             totalAmount: parseFloat(brand.totalAmount.toFixed(2))
+//         }));
+
+//         // Sort brandWiseTotalsArray by brand name alphabetically
+//         brandWiseTotalsArray.sort((a, b) => a.brandName.localeCompare(b.brandName));
+
+//         // Paginate cart items (no sorting applied)
+//         const paginatedItems = cartItems.slice(skip, skip + limit);
+
+//         // Process images for paginated items
+//         const processedItems = await Promise.all(
+//             paginatedItems.map(async (item) => {
+//                 const itemObj = item.toObject();
+
+//                 // Process product images
+//                 if (item.product && item.product._id) {
+//                     const product = item.product;
+//                     if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+//                         const sku1Images = product.images.filter(img => img && img.includes("_1"));
+//                         if (sku1Images.length > 0) {
+//                             itemObj.product.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`;
+//                         } else {
+//                             itemObj.product.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${product.images[0]}`;
+//                         }
+//                     } else {
+//                         itemObj.product.images = null;
+//                     }
+//                 }
+
+//                 // Process product group images
+//                 if (item.productGroup && item.productGroup._id) {
+//                     const productGroup = item.productGroup;
+//                     if (productGroup.thumbnail) {
+//                         itemObj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroup.thumbnail}`;
+//                     }
+//                     if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
+//                         itemObj.productGroup.images = productGroup.images.map(img =>
+//                             `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+//                         );
+//                     }
+//                 }
+
+//                 return itemObj;
+//             })
+//         );
+
+//         const responseData = {
+//             items: processedItems,
+//             totals: {
+//                 subtotal: parseFloat(totalAmount.toFixed(2)),
+//                 tax: parseFloat(totalTax.toFixed(2)),
+//                 grandTotal: parseFloat(grandTotal.toFixed(2)),
+//                 totalQuantity: totalQuantity, // This is the sum of (packQuantity * unitsQuantity) for all items
+//                 totalItems: cartItemsCount // This is the count of distinct items in cart
+//             },
+//             brandWiseTotals: brandWiseTotalsArray,
+//             pagination: {
+//                 currentPage: page,
+//                 totalPages: totalPages,
+//                 totalItems: cartItemsCount, // Number of distinct cart items
+//                 hasNext: page < totalPages,
+//                 hasPrev: page > 1
+//             }
+//         };
+
+//         return res.json(new ApiResponse(200, responseData, "Cart retrieved successfully"));
+//     } catch (error) {
+//         console.error("Error fetching paginated cart:", error);
+//         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+//     }
+// };
+
+
 const getPaginatedCartByCustomerId = async (req, res) => {
     const { customerId } = req.params;
     const page = parseInt(req.query.page) || 1;
@@ -712,11 +907,12 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 items: [],
                 totals: {},
                 brandWiseTotals: {},
-                pagination: {}
+                pagination: {},
+                outOfStockItems: [] // Add empty outOfStockItems array
             }, "Cart is empty"));
         }
 
-        // Get cart items count (number of distinct items in cart)
+        // Get cart items count
         const cartItemsCount = cart.cartItems.length;
         const totalPages = Math.ceil(cartItemsCount / limit);
 
@@ -726,23 +922,40 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         // Calculate totals for ALL cart items and brand-wise totals
         let totalAmount = 0;
         let totalTax = 0;
-        let totalQuantity = 0; // This will be the sum of (packQuantity * unitsQuantity) for all items
+        let totalQuantity = 0;
         const brandWiseTotals = {};
+
+        // NEW: Identify out of stock items
+        const outOfStockItems = [];
 
         cartItems.forEach(item => {
             const itemQuantity = item.packQuentity * item.unitsQuantity;
             const itemSubtotal = itemQuantity * item.amount;
 
             totalAmount += itemSubtotal;
-            totalQuantity += itemQuantity; // This is the correct total quantity calculation
+            totalQuantity += itemQuantity;
 
-            // Determine brand information
+            // Check if item is out of stock
+            let isOutOfStock = false;
+
+            // Initialize brand variables for this item
             let brand = null;
             let brandId = null;
             let brandName = "Unknown Brand";
 
             // For products
             if (item.product && item.product._id) {
+                if (item.product.stockLevel <= 0) {
+                    isOutOfStock = true;
+                    outOfStockItems.push({
+                        cartItemId: item._id,
+                        productId: item.product._id,
+                        productGroupId: null,
+                        name: item.product.ProductName,
+                        sku: item.product.sku
+                    });
+                }
+
                 if (item.product.commerceCategoriesOne && item.product.commerceCategoriesOne._id) {
                     brand = item.product.commerceCategoriesOne;
                     brandId = brand._id.toString();
@@ -757,6 +970,22 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }
             // For product groups
             else if (item.productGroup && item.productGroup._id) {
+                // For product groups, check if any product in the group is out of stock
+                const hasOutOfStockProduct = item.productGroup.products?.some(
+                    groupProduct => groupProduct.product?.stockLevel <= 0
+                );
+
+                if (hasOutOfStockProduct) {
+                    isOutOfStock = true;
+                    outOfStockItems.push({
+                        cartItemId: item._id,
+                        productId: null,
+                        productGroupId: item.productGroup._id,
+                        name: item.productGroup.name,
+                        sku: item.productGroup.sku
+                    });
+                }
+
                 if (item.productGroup.commerceCategoriesOne && item.productGroup.commerceCategoriesOne._id) {
                     brand = item.productGroup.commerceCategoriesOne;
                     brandId = brand._id.toString();
@@ -770,26 +999,31 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 }
             }
 
-            // Initialize brand in brandWiseTotals if not exists
-            if (!brandWiseTotals[brandId]) {
-                brandWiseTotals[brandId] = {
-                    brandId: brandId,
-                    brandName: brandName,
-                    totalAmount: 0,
-                    totalQuantity: 0,
-                    totalItems: 0
-                };
-            }
+            // Only add to totals if item is in stock
+            if (!isOutOfStock) {
+                // Initialize brand in brandWiseTotals if not exists
+                if (brandId && !brandWiseTotals[brandId]) {
+                    brandWiseTotals[brandId] = {
+                        brandId: brandId,
+                        brandName: brandName,
+                        totalAmount: 0,
+                        totalQuantity: 0,
+                        totalItems: 0
+                    };
+                }
 
-            // Update brand-wise totals
-            brandWiseTotals[brandId].totalAmount += itemSubtotal;
-            brandWiseTotals[brandId].totalQuantity += itemQuantity;
-            brandWiseTotals[brandId].totalItems += 1; // This counts distinct items per brand
+                // Update brand-wise totals only if brandId exists
+                if (brandId && brandWiseTotals[brandId]) {
+                    brandWiseTotals[brandId].totalAmount += itemSubtotal;
+                    brandWiseTotals[brandId].totalQuantity += itemQuantity;
+                    brandWiseTotals[brandId].totalItems += 1;
+                }
+            }
         });
 
         const grandTotal = totalAmount + totalTax;
 
-        // Convert brandWiseTotals object to array for easier consumption
+        // Convert brandWiseTotals object to array
         const brandWiseTotalsArray = Object.values(brandWiseTotals).map(brand => ({
             ...brand,
             totalAmount: parseFloat(brand.totalAmount.toFixed(2))
@@ -844,17 +1078,18 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 subtotal: parseFloat(totalAmount.toFixed(2)),
                 tax: parseFloat(totalTax.toFixed(2)),
                 grandTotal: parseFloat(grandTotal.toFixed(2)),
-                totalQuantity: totalQuantity, // This is the sum of (packQuantity * unitsQuantity) for all items
-                totalItems: cartItemsCount // This is the count of distinct items in cart
+                totalQuantity: totalQuantity,
+                totalItems: cartItemsCount - outOfStockItems.length // Only count in-stock items
             },
             brandWiseTotals: brandWiseTotalsArray,
             pagination: {
                 currentPage: page,
                 totalPages: totalPages,
-                totalItems: cartItemsCount, // Number of distinct cart items
+                totalItems: cartItemsCount - outOfStockItems.length, // Only count in-stock items
                 hasNext: page < totalPages,
                 hasPrev: page > 1
-            }
+            },
+            outOfStockItems: outOfStockItems // NEW: Send out of stock items info
         };
 
         return res.json(new ApiResponse(200, responseData, "Cart retrieved successfully"));

@@ -18,7 +18,8 @@ import {
     createBulkSalesOrder,
     getSalesOrdersByDocumentNumber,
     exportSalesOrdersByDocumentNumber,
-    AddProductToSalesOrder
+    AddProductToSalesOrder,
+    getProductsBySalesOrderNumberDashboard
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -36,6 +37,8 @@ router.route('/get-sales-order/:id').get(getSalesOrder);
 router.route('/get-sales-order-by-customer/:customer').get(getSalesOrderByCustomer);
 
 router.route('/get-products-by-sales-document-number/:documentNumber').get(getProductsBySalesOrderNumber);
+
+router.route('/get-products-by-sales-document-number-dashboard/:documentNumber').get(getProductsBySalesOrderNumberDashboard);
 
 router.route('/update-sales-order/:id').put(verifyAdmin, updateSalesOrder);
 

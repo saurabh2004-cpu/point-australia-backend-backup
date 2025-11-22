@@ -925,9 +925,14 @@ const getSalesOrderByCustomer = async (req, res) => {
 //get products by-sales order
 const getProductsBySalesOrderNumber = async (req, res) => {
     try {
-        const salesOrders = await SalesOrder.aggregate([
+        const { documentNumber } = req.params;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10; // Default limit 10
+        const skip = (page - 1) * limit;
+
+        const pipeline = [
             {
-                $match: { documentNumber: req.params.documentNumber },
+                $match: { documentNumber: documentNumber },
             },
             {
                 $sort: { date: -1 },
@@ -1037,6 +1042,9 @@ const getProductsBySalesOrderNumber = async (req, res) => {
                     }
                 }
             },
+            // Add pagination for products within an order
+            { $skip: skip },
+            { $limit: limit },
             {
                 $project: {
                     customerName: 1,
@@ -1052,6 +1060,190 @@ const getProductsBySalesOrderNumber = async (req, res) => {
                     finalAmount: 1,
                     salesChannel: 1,
                     trackingNumber: 1,
+                    deliveryVendor: 1,
+                    shippingAddress: 1,
+                    billingAddress: 1,
+                    customerPO: 1,
+                    comments: 1,
+                    discountType: 1,
+                    discountPercentages: 1,
+                    taxApplied: 1,
+                    taxPercentages: 1,
+                    isProductGroup: 1,
+                    imageUrl: 1,
+                    createdAt: 1
+                },
+            },
+        ];
+
+        // Get total count for pagination
+        const totalCount = await SalesOrder.countDocuments({ documentNumber: documentNumber });
+
+        const salesOrders = await SalesOrder.aggregate(pipeline);
+
+        if (!salesOrders || salesOrders.length === 0) {
+            return res.json(new ApiResponse(404, null, "Sales order not found"));
+        }
+
+        const totalPages = Math.ceil(totalCount / limit);
+        const hasNext = page < totalPages;
+        const hasPrev = page > 1;
+
+        res.json(
+            new ApiResponse(200, {
+                products: salesOrders,
+                pagination: {
+                    currentPage: page,
+                    totalPages: totalPages,
+                    totalProducts: totalCount,
+                    hasNext: hasNext,
+                    hasPrev: hasPrev,
+                    limit: limit
+                }
+            }, "Sales order products retrieved successfully")
+        );
+    } catch (error) {
+        console.error("Error retrieving sales order products:", error);
+        throw new ApiError(
+            error.statusCode || 500,
+            error.message || "Internal server error"
+        );
+    }
+};
+
+
+//get products by-sales order
+const getProductsBySalesOrderNumberDashboard = async (req, res) => {
+    try {
+        const salesOrders = await SalesOrder.aggregate([
+            {
+                $match: { documentNumber: req.params.documentNumber },
+            },
+            {
+                $sort: { date: -1 },
+            },
+            {
+                $lookup: {
+                    from: "products",
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "product",
+                },
+            },
+            {
+                $lookup: {
+                    from: "productgroups",
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "productGroup",
+                },
+            },
+           
+            {
+                $addFields: {
+                    // Determine if it's a product or product group
+                    isProductGroup: { $gt: [{ $size: "$productGroup" }, 0] },
+                    // Get the actual product/group data
+                    productData: {
+                        $cond: {
+                            if: { $gt: [{ $size: "$productGroup" }, 0] },
+                            then: { $arrayElemAt: ["$productGroup", 0] },
+                            else: { $arrayElemAt: ["$product", 0] }
+                        }
+                    }
+                }
+            },
+            {
+                $addFields: {
+                    taxApplied: {
+                        $cond: {
+                            if: "$isProductGroup",
+                            then: "$productData.taxable",
+                            else: "$productData.taxable"
+                        }
+                    },
+                    taxPercentages: {
+                        $cond: {
+                            if: "$isProductGroup",
+                            then: {
+                                $cond: {
+                                    if: "$productData.taxable",
+                                    then: "$productData.taxPercentages",
+                                    else: 0
+                                }
+                            },
+                            else: {
+                                $cond: {
+                                    if: "$productData.taxable",
+                                    then: "$productData.taxPercentages",
+                                    else: 0
+                                }
+                            }
+                        }
+                    },
+                    // Add image URL based on type
+                    imageUrl: {
+                        $cond: {
+                            if: "$isProductGroup",
+                            then: {
+                                $concat: [
+                                    "https://",
+                                    process.env.S3_BUCKET_NAME,
+                                    ".s3.",
+                                    process.env.AWS_REGION,
+                                    ".amazonaws.com/product-group-images/",
+                                    {
+                                        $cond: {
+                                            if: "$productData.thumbnail",
+                                            then: "$productData.thumbnail",
+                                            else: { $concat: ["$itemSku", "_1.jpg"] }
+                                        }
+                                    }
+                                ]
+                            },
+                            else: {
+                                $concat: [
+                                    "https://",
+                                    process.env.S3_BUCKET_NAME,
+                                    ".s3.",
+                                    process.env.AWS_REGION,
+                                    ".amazonaws.com/product-images/",
+                                    {
+                                        $cond: {
+                                            if: { $gt: [{ $size: { $filter: { input: "$productData.images", as: "img", cond: { $regexMatch: { input: "$$img", regex: "_1" } } } } }, 0] },
+                                            then: { $arrayElemAt: [{ $filter: { input: "$productData.images", as: "img", cond: { $regexMatch: { input: "$$img", regex: "_1" } } } }, 0] },
+                                            else: { $cond: { if: { $gt: [{ $size: "$productData.images" }, 0] }, then: { $arrayElemAt: ["$productData.images", 0] }, else: { $concat: ["$itemSku", "_1.jpg"] } } }
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    productName: {
+                        $cond: {
+                            if: "$isProductGroup",
+                            then: "$productData.name",
+                            else: "$productData.ProductName"
+                        }
+                    }
+                }
+            },
+            {
+                $project: {
+                    customerName: 1,
+                    documentNumber: 1,
+                    date: 1,
+                    itemSku: 1,
+                    productName: 1,
+                    packQuantity: 1,
+                    packType: 1,
+                    unitsQuantity: 1,
+                    totalQuantity: 1,
+                    amount: 1,
+                    finalAmount: 1,
+                    salesChannel: 1,
+                    trackingNumber: 1,
+                    deliveryVendor: 1,
                     shippingAddress: 1,
                     billingAddress: 1,
                     customerPO: 1,
@@ -1083,18 +1275,21 @@ const getProductsBySalesOrderNumber = async (req, res) => {
     }
 };
 
-
 // Update a sales order
 const updateSalesOrder = async (req, res) => {
 
     // const {}
     try {
 
-        cconsole.log("req.body", req.body)
+        console.log("req.body", req.body)
+        const deliveryVendorId = req.body.deliveryVendor._id
 
         const salesOrder = await SalesOrder.updateMany(
             { documentNumber: req.params.id },
-            req.body,
+            {
+                ...req.body,
+                deliveryVendor: deliveryVendorId
+            },
             { new: true, runValidators: true }
         );
 
@@ -1978,5 +2173,6 @@ export {
     exportSalesOrdersByDateFrame,
     createBulkSalesOrder,
     exportSalesOrdersByDocumentNumber,
-    AddProductToSalesOrder
+    AddProductToSalesOrder,
+    getProductsBySalesOrderNumberDashboard
 };

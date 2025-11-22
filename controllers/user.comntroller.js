@@ -45,7 +45,7 @@ const userSignup = async (req, res) => {
         const existingUser = await User.findOne({
             $or: [
                 { customerEmail },
-                { CustomerPhoneNo }
+                // { CustomerPhoneNo }
             ],
         });
 
@@ -283,7 +283,8 @@ const updateContactPhoneAndStoreName = async (req, res) => {
         const existingUserWithPhone = await User.findOne({
             $or: [
                 { CustomerPhoneNo: contactPhone },
-                { contactPhone: contactPhone }],
+                // { contactPhone: contactPhone }
+            ],
             _id: { $ne: user._id }
         });
 
@@ -371,7 +372,8 @@ const changeEmailAddresses = async (req, res) => {
         const existingUserWithEmail = await User.findOne({
             $or: [
                 { contactEmail: contactEmail },
-                { customerEmail: customerEmail }],
+                { customerEmail: customerEmail }
+            ],
             _id: { $ne: user._id }
         });
 

@@ -95,10 +95,14 @@ const getCarousel = async (req, res) => {
     }
 };
 
-// Upload/replace all carousel images
 const uploadCarouselImages = async (req, res) => {
     try {
         const { desktopImages, mobileImages } = req.files;
+        const body = req.body;
+
+        console.log("Request body:", body);
+        console.log("Desktop files:", desktopImages);
+        console.log("Mobile files:", mobileImages);
 
         if (!desktopImages || !mobileImages) {
             throw new ApiError(400, "Both desktop and mobile images are required");
@@ -123,12 +127,17 @@ const uploadCarouselImages = async (req, res) => {
             });
 
             await s3.send(command);
-            // ✅ UPDATED: Store as object with image and sequence
+
+            // ✅ FIXED: Get sequence and URL from request body
+            const sequence = parseInt(body[`desktopSequence_${i}`]) || (i + 1);
+            const url = body[`desktopUrl_${i}`] || '';
+
             uploadedDesktopImages.push({
                 image: fileName,
-                sequence: i + 1  // Sequence starts from 1
+                sequence: sequence,
+                url: url
             });
-            console.log("Desktop image uploaded to S3:", fileName);
+            console.log(`Desktop image ${i}:`, { fileName, sequence, url });
         }
 
         // Upload mobile images
@@ -147,12 +156,17 @@ const uploadCarouselImages = async (req, res) => {
             });
 
             await s3.send(command);
-            // ✅ UPDATED: Store as object with image and sequence
+
+            // ✅ FIXED: Get sequence and URL from request body
+            const sequence = parseInt(body[`mobileSequence_${i}`]) || (i + 1);
+            const url = body[`mobileUrl_${i}`] || '';
+
             uploadedMobileImages.push({
                 image: fileName,
-                sequence: i + 1  // Sequence starts from 1
+                sequence: sequence,
+                url: url
             });
-            console.log("Mobile image uploaded to S3:", fileName);
+            console.log(`Mobile image ${i}:`, { fileName, sequence, url });
         }
 
         // Find existing carousel or create new one
@@ -160,7 +174,6 @@ const uploadCarouselImages = async (req, res) => {
 
         if (carousel) {
             // Delete old images from S3
-            // ✅ UPDATED: Extract image names from objects before deletion
             await deleteImagesFromS3(carousel.desktopImages.map(img => img.image));
             await deleteImagesFromS3(carousel.mobileImages.map(img => img.image));
 

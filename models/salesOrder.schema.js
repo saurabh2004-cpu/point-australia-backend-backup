@@ -26,6 +26,10 @@ const SalesOrderSchema = new mongoose.Schema({
         type: String,
         default: null
     },
+    deliveryVendor: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'DeliveryVendor'
+    },
     shippingAddress: {
         type: Object,
         required: true

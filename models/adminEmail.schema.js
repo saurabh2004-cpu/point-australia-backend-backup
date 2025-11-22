@@ -3,8 +3,14 @@ import mongoose from "mongoose";
 const AdminEmailsSchema = new mongoose.Schema({
     email: [
         {
-            type: String
+            email: {
+                type: String
+            },
+            active:{
+                type: Boolean
+            }
         }
+
     ]
 });
 
