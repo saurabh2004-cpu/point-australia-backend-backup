@@ -908,7 +908,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 totals: {},
                 brandWiseTotals: {},
                 pagination: {},
-                outOfStockItems: [] // Add empty outOfStockItems array
+                outOfStockItems: [],
+                stockExceededItems: [] // Add empty stockExceededItems array
             }, "Cart is empty"));
         }
 
@@ -925,8 +926,9 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         let totalQuantity = 0;
         const brandWiseTotals = {};
 
-        // NEW: Identify out of stock items
+        // NEW: Identify out of stock items AND stock exceeded items
         const outOfStockItems = [];
+        const stockExceededItems = [];
 
         cartItems.forEach(item => {
             const itemQuantity = item.packQuentity * item.unitsQuantity;
@@ -935,8 +937,10 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             totalAmount += itemSubtotal;
             totalQuantity += itemQuantity;
 
-            // Check if item is out of stock
+            // Initialize stock status variables
             let isOutOfStock = false;
+            let isStockExceeded = false;
+            let availableStock = 0;
 
             // Initialize brand variables for this item
             let brand = null;
@@ -945,14 +949,34 @@ const getPaginatedCartByCustomerId = async (req, res) => {
 
             // For products
             if (item.product && item.product._id) {
-                if (item.product.stockLevel <= 0) {
+                availableStock = item.product.stockLevel || 0;
+
+                // Check if item is out of stock
+                if (availableStock <= 0) {
                     isOutOfStock = true;
                     outOfStockItems.push({
                         cartItemId: item._id,
                         productId: item.product._id,
                         productGroupId: null,
                         name: item.product.ProductName,
-                        sku: item.product.sku
+                        sku: item.product.sku,
+                        orderedQuantity: itemQuantity,
+                        availableStock: availableStock,
+                        type: 'product'
+                    });
+                }
+                // Check if ordered quantity exceeds available stock
+                else if (itemQuantity > availableStock) {
+                    isStockExceeded = true;
+                    stockExceededItems.push({
+                        cartItemId: item._id,
+                        productId: item.product._id,
+                        productGroupId: null,
+                        name: item.product.ProductName,
+                        sku: item.product.sku,
+                        orderedQuantity: itemQuantity,
+                        availableStock: availableStock,
+                        type: 'product'
                     });
                 }
 
@@ -970,19 +994,51 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }
             // For product groups
             else if (item.productGroup && item.productGroup._id) {
-                // For product groups, check if any product in the group is out of stock
-                const hasOutOfStockProduct = item.productGroup.products?.some(
-                    groupProduct => groupProduct.product?.stockLevel <= 0
-                );
+                // For product groups, we need to check each product in the group
+                let groupOutOfStock = false;
+                let groupStockExceeded = false;
+                let minStockInGroup = Infinity;
 
-                if (hasOutOfStockProduct) {
+                if (item.productGroup.products && Array.isArray(item.productGroup.products)) {
+                    item.productGroup.products.forEach(groupProduct => {
+                        if (groupProduct.product && groupProduct.product.stockLevel !== undefined) {
+                            const productStock = groupProduct.product.stockLevel || 0;
+                            minStockInGroup = Math.min(minStockInGroup, productStock);
+
+                            if (productStock <= 0) {
+                                groupOutOfStock = true;
+                            } else if (itemQuantity > productStock) {
+                                groupStockExceeded = true;
+                            }
+                        }
+                    });
+                }
+
+                availableStock = minStockInGroup === Infinity ? 0 : minStockInGroup;
+
+                if (groupOutOfStock) {
                     isOutOfStock = true;
                     outOfStockItems.push({
                         cartItemId: item._id,
                         productId: null,
                         productGroupId: item.productGroup._id,
                         name: item.productGroup.name,
-                        sku: item.productGroup.sku
+                        sku: item.productGroup.sku,
+                        orderedQuantity: itemQuantity,
+                        availableStock: availableStock,
+                        type: 'product_group'
+                    });
+                } else if (groupStockExceeded) {
+                    isStockExceeded = true;
+                    stockExceededItems.push({
+                        cartItemId: item._id,
+                        productId: null,
+                        productGroupId: item.productGroup._id,
+                        name: item.productGroup.name,
+                        sku: item.productGroup.sku,
+                        orderedQuantity: itemQuantity,
+                        availableStock: availableStock,
+                        type: 'product_group'
                     });
                 }
 
@@ -999,8 +1055,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 }
             }
 
-            // Only add to totals if item is in stock
-            if (!isOutOfStock) {
+            // Only add to totals if item is in stock AND doesn't exceed stock level
+            if (!isOutOfStock && !isStockExceeded) {
                 // Initialize brand in brandWiseTotals if not exists
                 if (brandId && !brandWiseTotals[brandId]) {
                     brandWiseTotals[brandId] = {
@@ -1039,6 +1095,28 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         const processedItems = await Promise.all(
             paginatedItems.map(async (item) => {
                 const itemObj = item.toObject();
+
+                // Add stock information to each item for frontend use
+                if (item.product && item.product._id) {
+                    itemObj.availableStock = item.product.stockLevel || 0;
+                    itemObj.orderedQuantity = item.packQuentity * item.unitsQuantity;
+                    itemObj.isOutOfStock = (item.product.stockLevel || 0) <= 0;
+                    itemObj.isStockExceeded = (item.packQuentity * item.unitsQuantity) > (item.product.stockLevel || 0);
+                } else if (item.productGroup && item.productGroup._id) {
+                    // For product groups, find the minimum stock level
+                    let minStock = Infinity;
+                    if (item.productGroup.products && Array.isArray(item.productGroup.products)) {
+                        item.productGroup.products.forEach(groupProduct => {
+                            if (groupProduct.product && groupProduct.product.stockLevel !== undefined) {
+                                minStock = Math.min(minStock, groupProduct.product.stockLevel || 0);
+                            }
+                        });
+                    }
+                    itemObj.availableStock = minStock === Infinity ? 0 : minStock;
+                    itemObj.orderedQuantity = item.packQuentity * item.unitsQuantity;
+                    itemObj.isOutOfStock = itemObj.availableStock <= 0;
+                    itemObj.isStockExceeded = itemObj.orderedQuantity > itemObj.availableStock;
+                }
 
                 // Process product images
                 if (item.product && item.product._id) {
@@ -1079,17 +1157,18 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 tax: parseFloat(totalTax.toFixed(2)),
                 grandTotal: parseFloat(grandTotal.toFixed(2)),
                 totalQuantity: totalQuantity,
-                totalItems: cartItemsCount - outOfStockItems.length // Only count in-stock items
+                totalItems: cartItemsCount - (outOfStockItems.length + stockExceededItems.length) // Only count valid items
             },
             brandWiseTotals: brandWiseTotalsArray,
             pagination: {
                 currentPage: page,
                 totalPages: totalPages,
-                totalItems: cartItemsCount - outOfStockItems.length, // Only count in-stock items
+                totalItems: cartItemsCount - (outOfStockItems.length + stockExceededItems.length), // Only count valid items
                 hasNext: page < totalPages,
                 hasPrev: page > 1
             },
-            outOfStockItems: outOfStockItems // NEW: Send out of stock items info
+            outOfStockItems: outOfStockItems, // All out of stock items in entire cart
+            stockExceededItems: stockExceededItems // All stock exceeded items in entire cart
         };
 
         return res.json(new ApiResponse(200, responseData, "Cart retrieved successfully"));
