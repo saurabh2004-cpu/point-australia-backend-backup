@@ -50,7 +50,7 @@ const userSignup = async (req, res) => {
         });
 
         if (existingUser) {
-            return res.json(new ApiResponse(400, null, "User already exists with the same phone number or email"));
+            return res.json(new ApiResponse(400, null, "User already exists with the same email"));
         }
 
         const latestUser = await User.findOne()
@@ -102,11 +102,11 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User creation failed"));
         }
 
+
+        res.json(new ApiResponse(200, user, "User registered successfully"))
+
         const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail);
         await sendMail('Registration Successful', user.customerEmail, htmlTemplate);
-
-        return res
-            .json(new ApiResponse(200, user, "User registered successfully"))
 
     } catch (err) {
         throw new ApiError(500, err.message);
@@ -118,6 +118,13 @@ const login = async (req, res) => {
     console.log("req.body login", req.body);
     try {
         const { email, password } = req.body;
+
+        // const existingUser = await User.findOneAndDelete({
+        //     customerEmail: email
+        // });
+
+        // return
+
 
         if (!email || !password) {
             return res.status(400).json({ message: "Email and password are required" });

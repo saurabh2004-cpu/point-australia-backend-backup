@@ -39,12 +39,10 @@ const UserSchema = new mongoose.Schema(
         CustomerPhoneNo: {
             type: String,
             required: true,
-            // unique: true
         },
 
         contactPhone: {
             type: Number,
-            // required: true
         },
 
         category: {

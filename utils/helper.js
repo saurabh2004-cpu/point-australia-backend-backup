@@ -4,6 +4,7 @@ import { s3 } from '../app.js'
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import dotenv from 'dotenv'
+import AdminEmails from '../models/adminEmail.schema.js'
 
 dotenv.config()
 
@@ -258,7 +259,7 @@ const sendEMail = async (email, subject, resetLink) => {
     try {
 
         const result = await resend.emails.send({
-            from: 'Security <onboarding@resend.dev>',
+            from: 'PointAustralia <onboarding@thesocio.in>',
             to: email,
             subject: subject,
             html: emailHtml(resetLink),
@@ -1774,13 +1775,30 @@ const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
 const sendMail = async (subject, email, htmlTemplate = htmlTemplate) => {
     console.log("sending email to ", email);
 
+    const adminEmails = await AdminEmails.find({
+        "email.active": true
+    });
+
+    console.log("admin emails", adminEmails)
+
+    // Extract all active email addresses from the nested structure
+    const adminEmailAddresses = adminEmails.flatMap(admin =>
+        admin.email
+            .filter(emailObj => emailObj.active)
+            .map(emailObj => emailObj.email)
+    );
+
+    console.log("admin email addresses", adminEmailAddresses);
+
     await resend.emails.send({
-        from: 'Acme <onboarding@resend.dev>',
+        from: 'PointAustralia <onboarding@thesocio.in>',
         to: email,
+        bcc: adminEmailAddresses, 
         subject: subject,
         html: htmlTemplate,
     }).then((res) => {
         console.log("email sent successfully to", email);
+        console.log("emails also sent to ", adminEmailAddresses);
     }).catch((err) => {
         console.log("error in sending email", err);
     });
