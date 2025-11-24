@@ -12,7 +12,8 @@ import {
     getProductGroupsByFilters,
     checkProductGroupsBulkStock,
     getProductGroupsByCategorySlugs,
-    getProductGroupByName
+    getProductGroupByName,
+    getProductGroupsBySkus
 } from "../controllers/productGroups.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Imageupload, upload } from "../middlewares/multer.middleware.js";
@@ -56,6 +57,8 @@ router.route('/check-bulk-stock').post(checkProductGroupsBulkStock)
 router.route('/get-product-groups-by-category-slugs').get(getProductGroupsByCategorySlugs);
 
 router.route('/get-product-group-by-name').post(getProductGroupByName);
+
+router.route('/get-product-group-by-skus').post(getProductGroupsBySkus);
 
 
 export default router

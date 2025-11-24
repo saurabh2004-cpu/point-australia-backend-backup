@@ -364,7 +364,7 @@ const clearCart = async (req, res) => {
 
 const getCartByCustomerId = async (req, res) => {
     const { customerId } = req.params;
-    // await Cart.deleteOne({ customer: customerId });
+
     try {
         const cart = await Cart.findOne({ customer: customerId })
             .populate([
@@ -404,6 +404,10 @@ const getCartByCustomerId = async (req, res) => {
             }, "Cart is empty"));
         }
 
+        // Sort cartItems by addedAt in descending order (newest first)
+        const sortedCartItems = [...cart.cartItems].sort((a, b) => {
+            return new Date(b.addedAt) - new Date(a.addedAt);
+        });
 
         // Calculate totals for ALL cart items and brand-wise totals
         let totalAmount = 0;
@@ -411,7 +415,7 @@ const getCartByCustomerId = async (req, res) => {
         let totalQuantity = 0;
         const brandWiseTotals = {};
 
-        cart.cartItems.forEach(item => {
+        sortedCartItems.forEach(item => {
             const itemQuantity = item.packQuentity * item.unitsQuantity;
             const itemSubtotal = itemQuantity * item.amount;
 
@@ -431,9 +435,9 @@ const getCartByCustomerId = async (req, res) => {
                     brandName = brand.name || "Unknown Brand";
                 }
 
-                // Calculate tax for products - FIXED: Use item.amount instead of item.product.eachPrice
+                // Calculate tax for products
                 if (item.product.taxable && item.product.taxPercentages) {
-                    const productSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    const productSubtotal = itemQuantity * item.amount;
                     totalTax += (productSubtotal * item.product.taxPercentages) / 100;
                 }
             }
@@ -445,9 +449,9 @@ const getCartByCustomerId = async (req, res) => {
                     brandName = brand.name || "Unknown Brand";
                 }
 
-                // Calculate tax for product groups - FIXED: Use item.amount instead of item.productGroup.eachPrice
+                // Calculate tax for product groups
                 if (item.productGroup.taxable && item.productGroup.taxPercentages) {
-                    const productGroupSubtotal = itemQuantity * item.amount; // Use item.amount (final price)
+                    const productGroupSubtotal = itemQuantity * item.amount;
                     totalTax += (productGroupSubtotal * item.productGroup.taxPercentages) / 100;
                 }
             }
@@ -477,9 +481,9 @@ const getCartByCustomerId = async (req, res) => {
             totalAmount: parseFloat(brand.totalAmount.toFixed(2))
         }));
 
-        // Process cart items with safe image handling for both products and product groups
+        // Process cart items with safe image handling
         const processedItems = await Promise.all(
-            cart.cartItems.map(async (item) => {
+            sortedCartItems.map(async (item) => {
                 const itemObj = item.toObject();
 
                 // Process product images
@@ -492,11 +496,9 @@ const getCartByCustomerId = async (req, res) => {
                         if (sku1Images.length > 0) {
                             itemObj.product.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`;
                         } else {
-                            // Use the first available image if no _1 image found
                             itemObj.product.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${product.images[0]}`;
                         }
                     } else {
-                        // Set default image if no images available
                         itemObj.product.images = null;
                     }
                 }
@@ -554,7 +556,7 @@ const getCartByCustomerId = async (req, res) => {
                 tax: parseFloat(totalTax.toFixed(2)),
                 grandTotal: parseFloat(grandTotal.toFixed(2)),
                 totalQuantity: totalQuantity,
-                totalItems: cart.cartItems.length
+                totalItems: sortedCartItems.length
             },
             brandWiseTotals: brandWiseTotalsArray
         };

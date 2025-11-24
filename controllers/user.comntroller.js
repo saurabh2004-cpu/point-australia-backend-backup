@@ -102,11 +102,16 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User creation failed"));
         }
 
+        const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail);
+        sendMail(
+            'Registration Successful',
+            user.customerEmail,
+            htmlTemplate
+        ).catch(err => console.error('Email error:', err));
+
 
         res.json(new ApiResponse(200, user, "User registered successfully"))
 
-        const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail);
-        await sendMail('Registration Successful', user.customerEmail, htmlTemplate);
 
     } catch (err) {
         throw new ApiError(500, err.message);
@@ -115,7 +120,6 @@ const userSignup = async (req, res) => {
 
 // 2.login
 const login = async (req, res) => {
-    console.log("req.body login", req.body);
     try {
         const { email, password } = req.body;
 
@@ -123,7 +127,7 @@ const login = async (req, res) => {
         //     customerEmail: email
         // });
 
-        // return
+        // return res.json(new ApiResponse(200, existingUser, "User deleted successfully"));
 
 
         if (!email || !password) {
@@ -153,6 +157,7 @@ const login = async (req, res) => {
             httpOnly: true,
             sameSite: "lax", // works on HTTP
             path: "/",
+            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
         };
 
         return res

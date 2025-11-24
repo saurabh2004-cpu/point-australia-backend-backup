@@ -310,6 +310,8 @@ const createBulkSalesOrder = async (req, res) => {
     const items = cartItems.map(cartItem => {
         // Extract product details
         const product = cartItem.product;
+        const productGroup = cartItem.productGroup;
+        const isProductGroup = !!productGroup;
 
         return {
             unitsQuantity: cartItem.unitsQuantity,
@@ -319,13 +321,14 @@ const createBulkSalesOrder = async (req, res) => {
             packType: cartItem.packType,
             discountType: cartItem.discountType,
             discountPercentages: cartItem.discountPercentages,
-            itemSku: product?.sku || '',
+            itemSku: isProductGroup ? '' : (product?.sku || ''),
             productName: product?.ProductName || '',
-            eachPrice: cartItem.product.eachPrice || cartItem.productGroup?.price || 0,
-            taxable: cartItem.product.taxable || cartItem.productGroup?.taxable || false,
-            taxPercentage: cartItem.product.taxPercentages || cartItem.productGroup?.taxPercentages || 0,
-            type: 'individual',
-            product: product?._id?.toString() || ''
+            eachPrice: cartItem?.product?.eachPrice || cartItem?.productGroup?.price || 0,
+            taxable: cartItem?.product?.taxable || cartItem.productGroup?.taxable || false,
+            taxPercentage: cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0,
+            type: isProductGroup ? 'group' : 'individual',
+            product: isProductGroup ? '' : (product?._id?.toString() || ''),
+            productGroup: isProductGroup ? productGroup._id.toString() : ''
         };
     });
 
@@ -1138,7 +1141,7 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                     as: "productGroup",
                 },
             },
-           
+
             {
                 $addFields: {
                     // Determine if it's a product or product group

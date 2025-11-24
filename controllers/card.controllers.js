@@ -137,11 +137,45 @@ const ewayResult = async (req, res) => {
     }
 };
 
+const addNewCard = async (req, res) => {
+
+    const [FirstName, LastName, Email, Phone, Name, cardNumber, ExpiryMonth, ExpiryYear, CVN, TotalAmount, InvoiceReference,] = req.body
+
+    try {
+        const res = await axios.post('https://api.ewaypayments.com/Transaction', {
+            "Customer": {
+                "FirstName": FirstName,
+                "LastName": LastName,
+                "Email": Email,
+                "Phone": Phone,
+                "CardDetails": {
+                    "Name": Name,
+                    "Number": cardNumber,
+                    "ExpiryMonth": ExpiryMonth,
+                    "ExpiryYear": ExpiryYear,
+                    "CVN": CVN
+                }
+            },
+            "Payment": {
+                "TotalAmount": TotalAmount,
+                "InvoiceReference": InvoiceReference
+            },
+            "TransactionType": "Purchase",
+            "Method": "Authorise"
+        })
+
+        console.log("response", res)
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
 
 
 export {
     getCardByCustomerId,
     deleteCardBYCustomerId,
     createSession,
-    ewayResult
+    ewayResult,
+    addNewCard
 }

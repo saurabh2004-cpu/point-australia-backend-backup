@@ -10,9 +10,6 @@ dotenv.config()
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-console.log("resend api key", process.env.RESEND_API_KEY)
-
-
 const generateAccessAndRefreshTokens = async (userId) => {
     try {
         const user = await User.findById(userId)
@@ -93,7 +90,7 @@ const parsePackTypes = async (typesOfPacksString) => {
 };
 
 
-const emailHtml = (resetLink) => {
+const resetPasswordEmailHtml = (resetLink) => {
     return `
     <!DOCTYPE html>
     <html lang="en">
@@ -262,7 +259,7 @@ const sendEMail = async (email, subject, resetLink) => {
             from: 'PointAustralia <onboarding@thesocio.in>',
             to: email,
             subject: subject,
-            html: emailHtml(resetLink),
+            html: resetPasswordEmailHtml(resetLink),
         });
 
         console.log("Email sent successfully:", result);
@@ -1771,38 +1768,46 @@ const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
 </html>
 `;
 
-//function to send email
-const sendMail = async (subject, email, htmlTemplate = htmlTemplate) => {
-    console.log("sending email to ", email);
+// Fixed sendMail function in helper.js
+const sendMail = async (subject, email, htmlTemplate) => {
 
-    const adminEmails = await AdminEmails.find({
-        "email.active": true
-    });
+    // console.log("subject", subject);
+    // console.log("email", email);
+    // console.log("htmlTemplate", htmlTemplate);
+    try {
+        const adminEmails = await AdminEmails.find({
+            "email.active": true
+        });
 
-    console.log("admin emails", adminEmails)
+        // Extract all active email addresses from the nested structure
+        const adminEmailAddresses = adminEmails.flatMap(admin =>
+            admin.email
+                .filter(emailObj => emailObj.active)
+                .map(emailObj => emailObj.email)
+        );
 
-    // Extract all active email addresses from the nested structure
-    const adminEmailAddresses = adminEmails.flatMap(admin =>
-        admin.email
-            .filter(emailObj => emailObj.active)
-            .map(emailObj => emailObj.email)
-    );
+        console.log("admin email addresses", adminEmailAddresses);
+        console.log("sending email to:", email);
 
-    console.log("admin email addresses", adminEmailAddresses);
+        const result = await resend.emails.send({
+            from: 'PointAustralia <onboarding@thesocio.in>',
+            to: email,
+            bcc: adminEmailAddresses,
+            subject: subject,
+            html: htmlTemplate,
+        });
 
-    await resend.emails.send({
-        from: 'PointAustralia <onboarding@thesocio.in>',
-        to: email,
-        bcc: adminEmailAddresses, 
-        subject: subject,
-        html: htmlTemplate,
-    }).then((res) => {
+        console.log("email sent successfully ", result);
         console.log("email sent successfully to", email);
         console.log("emails also sent to ", adminEmailAddresses);
-    }).catch((err) => {
+
+        return { success: true, result };
+
+    } catch (err) {
         console.log("error in sending email", err);
-    });
-}
+        throw new Error(`Email sending failed: ${err.message}`);
+    }
+};
 
 export {
     generateAccessAndRefreshTokens,

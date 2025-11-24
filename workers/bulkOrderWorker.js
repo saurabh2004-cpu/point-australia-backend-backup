@@ -218,10 +218,146 @@ const validateStock = () => {
  * OPERATION 3: Build Orders
  * Creates sales order objects ready for MongoDB insertion
  */
+// const buildOrders = () => {
+//     const { items, baseData, products, productGroups } = workerData;
+
+//     console.log(`Worker[buildOrders]: Building orders for ${items?.length} items`);
+
+//     // Validate worker data
+//     if (!items || !Array.isArray(items) || items.length === 0) {
+//         throw new Error('Invalid items data provided to worker');
+//     }
+
+//     if (!baseData) {
+//         throw new Error('Base data is required');
+//     }
+
+//     // Create maps for efficient O(1) lookup
+//     const productMap = new Map();
+//     if (products && Array.isArray(products)) {
+//         products.forEach(product => {
+//             if (product.sku) {
+//                 productMap.set(product.sku, product);
+//             }
+//             if (product._id) {
+//                 productMap.set(product._id.toString(), product);
+//             }
+//         });
+//     }
+
+//     const productGroupMap = new Map();
+//     if (productGroups && Array.isArray(productGroups)) {
+//         productGroups.forEach(group => {
+//             if (group._id) {
+//                 productGroupMap.set(group._id.toString(), group);
+//             }
+//         });
+//     }
+
+//     console.log(`Worker[buildOrders]: Created maps - Products: ${productMap.size}, Groups: ${productGroupMap.size}`);
+
+//     // Build order objects for each item
+//     const orders = items.map((item, index) => {
+//         try {
+//             // Base order structure common to all orders
+//             const baseOrder = {
+//                 date: baseData.date,
+//                 documentNumber: baseData.documentNumber,
+//                 customerName: baseData.customerName,
+//                 customer: baseData.customerId,
+//                 salesChannel: baseData.salesChannel,
+//                 trackingNumber: baseData.trackingNumber || '',
+//                 shippingAddress: baseData.shippingAddress,
+//                 billingAddress: baseData.billingAddress,
+//                 customerPO: baseData.customerPO || '',
+//                 packQuantity: item.packQuantity,
+//                 packType: item.packType || 'Each',
+//                 unitsQuantity: item.unitsQuantity,
+//                 totalQuantity: item.totalQuantity,
+//                 amount: item.amount,
+//                 comments: baseData.comments || '',
+//                 discountType: item.discountType || null,
+//                 discountPercentages: item.discountPercentages || 0,
+//                 taxable: item.taxable || false,
+//                 taxPercentages: item.taxPercentage || 0
+//             };
+
+//             // Check if this is a product group order
+//             if (item.productGroup) {
+//                 const productGroup = productGroupMap.get(item.productGroup);
+
+//                 if (!productGroup) {
+//                     console.error(`Worker[buildOrders]: Product group not found - ID: ${item.productGroup}`);
+//                     throw new Error(`Product group with ID ${item.productGroup} not found in map (item index: ${index})`);
+//                 }
+
+//                 return {
+//                     ...baseOrder,
+//                     productGroup: item.productGroup,
+//                     itemSku: productGroup.sku || '',
+//                     productName: productGroup.name || 'Unnamed Group',
+//                     type: 'group'
+//                 };
+//             } else {
+//                 // Individual product order
+//                 let product = null;
+
+//                 // Try to find product by ID first, then by SKU
+//                 if (item.product) {
+//                     product = productMap.get(item.product);
+//                     if (!product) {
+//                         console.error(`Worker[buildOrders]: Product not found by ID - ID: ${item.product}`);
+//                     }
+//                 } else if (item.itemSku) {
+//                     product = productMap.get(item.itemSku);
+//                     if (!product) {
+//                         console.error(`Worker[buildOrders]: Product not found by SKU - SKU: ${item.itemSku}`);
+//                     }
+//                 }
+
+//                 if (!product) {
+//                     const searchMethod = item.product ? 'ID' : 'SKU';
+//                     const searchValue = item.product || item.itemSku;
+//                     console.error(`Worker[buildOrders]: Product search failed - Method: ${searchMethod}, Value: ${searchValue}, Map size: ${productMap.size}`);
+//                     throw new Error(`Product not found for item at index ${index}. Product ${searchMethod}: ${searchValue}`);
+//                 }
+
+//                 return {
+//                     ...baseOrder,
+//                     product: product._id.toString(),
+//                     itemSku: product.sku || '',
+//                     productName: product.ProductName || 'Unnamed Product',
+//                     type: 'individual'
+//                 };
+//             }
+//         } catch (itemError) {
+//             console.error(`Worker[buildOrders]: Error processing item ${index}:`, item);
+//             throw new Error(`Error processing item at index ${index}: ${itemError.message}`);
+//         }
+//     });
+
+//     // Validate that we created orders for all items
+//     if (orders.length !== items.length) {
+//         throw new Error(`Order count mismatch. Expected ${items.length}, got ${orders.length}`);
+//     }
+
+//     const result = {
+//         orders,
+//         success: true,
+//         itemCount: items.length,
+//         timestamp: new Date().toISOString()
+//     };
+
+//     console.log(`Worker[buildOrders]: Successfully built ${orders.length} orders`);
+//     parentPort.postMessage(result);
+// };
+
+
 const buildOrders = () => {
     const { items, baseData, products, productGroups } = workerData;
 
     console.log(`Worker[buildOrders]: Building orders for ${items?.length} items`);
+    console.log(`Worker[buildOrders]: Item types - ${items.filter(i => i.productGroup).length} groups, ${items.filter(i => !i.productGroup).length} individual products`);
 
     // Validate worker data
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -259,6 +395,8 @@ const buildOrders = () => {
     // Build order objects for each item
     const orders = items.map((item, index) => {
         try {
+            console.log(`Worker[buildOrders]: Processing item ${index} - type: ${item.productGroup ? 'group' : 'individual'}, productGroup: ${item.productGroup}, product: ${item.product}, itemSku: ${item.itemSku}`);
+
             // Base order structure common to all orders
             const baseOrder = {
                 date: baseData.date,
@@ -291,6 +429,8 @@ const buildOrders = () => {
                     throw new Error(`Product group with ID ${item.productGroup} not found in map (item index: ${index})`);
                 }
 
+                console.log(`Worker[buildOrders]: Creating group order for ${productGroup.name} (SKU: ${productGroup.sku})`);
+
                 return {
                     ...baseOrder,
                     productGroup: item.productGroup,
@@ -305,22 +445,22 @@ const buildOrders = () => {
                 // Try to find product by ID first, then by SKU
                 if (item.product) {
                     product = productMap.get(item.product);
-                    if (!product) {
-                        console.error(`Worker[buildOrders]: Product not found by ID - ID: ${item.product}`);
-                    }
-                } else if (item.itemSku) {
+                    console.log(`Worker[buildOrders]: Looking up product by ID ${item.product} - found: ${!!product}`);
+                }
+
+                if (!product && item.itemSku) {
                     product = productMap.get(item.itemSku);
-                    if (!product) {
-                        console.error(`Worker[buildOrders]: Product not found by SKU - SKU: ${item.itemSku}`);
-                    }
+                    console.log(`Worker[buildOrders]: Looking up product by SKU ${item.itemSku} - found: ${!!product}`);
                 }
 
                 if (!product) {
                     const searchMethod = item.product ? 'ID' : 'SKU';
                     const searchValue = item.product || item.itemSku;
-                    console.error(`Worker[buildOrders]: Product search failed - Method: ${searchMethod}, Value: ${searchValue}, Map size: ${productMap.size}`);
+                    console.error(`Worker[buildOrders]: Product search failed - Method: ${searchMethod}, Value: ${searchValue}, Available SKUs: ${Array.from(productMap.keys()).join(', ')}`);
                     throw new Error(`Product not found for item at index ${index}. Product ${searchMethod}: ${searchValue}`);
                 }
+
+                console.log(`Worker[buildOrders]: Creating individual order for ${product.ProductName} (SKU: ${product.sku})`);
 
                 return {
                     ...baseOrder,

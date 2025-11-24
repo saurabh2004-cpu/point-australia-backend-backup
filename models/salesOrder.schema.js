@@ -19,8 +19,37 @@ const SalesOrderSchema = new mongoose.Schema({
     },
     salesChannel: {
         type: String,
-        // enum: ['Online', 'Email', 'Metcash ChargeThrough'],
         required: true
+    },
+    creditCard: {
+        firstName: {
+            type: String,
+            required: true
+        },
+        lastName: {
+            type: String,
+            required: true
+        },
+        fullName: {
+            type: String,
+            required: true
+        },
+        cardNumber: {
+            type: String,
+            required: true
+        },
+        expiryMonth: {
+            type: String,
+            required: true
+        },
+        expiryYear: {
+            type: String,
+            required: true
+        },
+        cvv: {
+            type: String,
+            required: true
+        }
     },
     trackingNumber: {
         type: String,

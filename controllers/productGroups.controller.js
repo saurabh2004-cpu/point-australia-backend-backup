@@ -2027,6 +2027,90 @@ const getProductGroupByName = async (req, res) => {
     }
 };
 
+const getProductGroupsBySkus = async (req, res) => {
+    const { skus } = req.body; // Array of SKUs
+
+    try {
+        // Validate SKUs parameter
+        if (!skus || !Array.isArray(skus) || skus.length === 0) {
+            return res.status(400).json(
+                new ApiResponse(400, null, "SKUs array is required and must not be empty")
+            );
+        }
+
+        // Find multiple product groups by SKU array
+        const productGroups = await ProductGroup.find({ sku: { $in: skus } })
+            .populate('pricingGroup', 'name slug')
+            .populate('commerceCategoriesOne', 'name slug')
+            .populate('commerceCategoriesTwo', 'name slug')
+            .populate('commerceCategoriesThree', 'name slug')
+            .populate('commerceCategoriesFour')
+            .populate({
+                path: 'products.product',
+                populate: [
+                    { path: 'pricingGroup', select: 'name slug' },
+                    { path: 'commerceCategoriesOne', select: 'name slug' },
+                    { path: 'commerceCategoriesTwo', select: 'name slug' },
+                    { path: 'commerceCategoriesThree', select: 'name slug' },
+                    { path: 'commerceCategoriesFour' },
+                    { path: 'typesOfPacks' },
+                    { path: 'badge' }
+                ]
+            });
+
+        if (!productGroups || productGroups.length === 0) {
+            return res.status(404).json(
+                new ApiResponse(404, null, `No product groups found for SKUs: ${skus.join(', ')}`)
+            );
+        }
+
+        // Process each product group
+        const processedProductGroups = productGroups.map(productGroup => {
+            // Convert to plain JS object to manipulate fields
+            const productGroupObj = productGroup.toObject();
+
+            // Add full image URLs if exist
+            if (productGroupObj.thumbnail && productGroupObj.thumbnail.trim() !== '') {
+                productGroupObj.thumbnailUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroupObj.thumbnail}`;
+            }
+
+            if (productGroupObj.images && productGroupObj.images.length > 0) {
+                productGroupObj.imageUrls = productGroupObj.images.map(
+                    (img) =>
+                        `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+                );
+            } else {
+                productGroupObj.imageUrls = [];
+            }
+
+            // Process product images in the group
+            if (productGroupObj.products && productGroupObj.products.length > 0) {
+                productGroupObj.products = productGroupObj.products.map(productItem => {
+                    const product = productItem.product;
+                    if (product && product.images && product.images.length > 0) {
+                        product.images = product.images.map(
+                            img => `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
+                        );
+                    }
+                    return productItem;
+                });
+            }
+
+            return productGroupObj;
+        });
+
+        res.status(200).json(
+            new ApiResponse(200, processedProductGroups, "Product groups retrieved successfully")
+        );
+
+    } catch (error) {
+        console.error("Error in getProductGroupsBySkus:", error);
+        res.status(error.statusCode || 500).json(
+            new ApiResponse(error.statusCode || 500, null, error.message || "Internal server error")
+        );
+    }
+};
+
 
 export {
     createProductGroup,
@@ -2041,5 +2125,6 @@ export {
     getProductGroupsByFilters,
     checkProductGroupsBulkStock,
     getProductGroupsByCategorySlugs,
-    getProductGroupByName
+    getProductGroupByName,
+    getProductGroupsBySkus
 }

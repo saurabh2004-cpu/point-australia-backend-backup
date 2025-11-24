@@ -1,36 +1,46 @@
 // models/CardToken.js
 import mongoose from "mongoose";
 
-const CardTokenSchema = new mongoose.Schema({
-    userId: {
+const CreditCardsSchema = new mongoose.Schema({
+    customer: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
         required: true
     },
-    tokenCustomerId: {
-        type: String,
-        // required: true
-    },
-    cardBrand: {
-        type: String
-    },
-    lastFourDigits: {
-        type: String
-    },
-    expiryMonth: {
-        type: String
-    },
-    expiryYear: {
-        type: String
-    },
-    cardHolderName: {
-        type: String
-    },
-    verified: {
-        type: Boolean,
-        default: false
-    },
+    cards: [
+        {
+            firstName: {
+                type: String,
+                required: true
+            },
+            lastName: {
+                type: String,
+                required: true
+            },
+            fullName: {
+                type: String,
+                required: true
+            },
+            cardNumber: {
+                type: String,
+                required: true
+            },
+            expiryMonth: {
+                type: String,
+                required: true
+            },
+            expiryYear: {
+                type: String,
+                required: true
+            },
+            cvv: {
+                type: String,
+                required: true
+            }
+        }
+    ]
 
 }, { timestamps: true });
 
-export default mongoose.models.CardToken || mongoose.model("CardToken", CardTokenSchema);
+const CreditCards = mongoose.model("CreditCards", CreditCardsSchema);
+export default CreditCards

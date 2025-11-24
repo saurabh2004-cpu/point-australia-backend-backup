@@ -49,9 +49,13 @@ const cartSchema = new mongoose.Schema({
                 type: String,
                 // required: true,
             },
+            addedAt: {
+                type: Date,
+                default: Date.now
+            }
         },
     ],
-});
+}, { timestamps: true });
 
 const Cart = mongoose.model("Cart", cartSchema);
 export default Cart

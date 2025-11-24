@@ -175,6 +175,7 @@ const UserSchema = new mongoose.Schema(
         storeName: {
             type: String
         },
+        
         markupDiscount: [
             {
                 pricingGroup: {
