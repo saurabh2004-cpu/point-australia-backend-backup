@@ -19,7 +19,8 @@ import {
     getSalesOrdersByDocumentNumber,
     exportSalesOrdersByDocumentNumber,
     AddProductToSalesOrder,
-    getProductsBySalesOrderNumberDashboard
+    getProductsBySalesOrderNumberDashboard,
+    createPayment
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -69,6 +70,8 @@ router.route('/create-bulk-sales-order').post(verifyJwt, createBulkSalesOrder);
 router.route('/export-sales-orders-by-document-number').get(exportSalesOrdersByDocumentNumber);
 
 router.route('/add-product-to-sales-order').post(verifyAdmin, AddProductToSalesOrder);
+
+router.route('/create-payment').post(verifyJwt, createPayment);
 
 
 export default router

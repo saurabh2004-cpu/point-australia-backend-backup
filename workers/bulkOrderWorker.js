@@ -357,7 +357,6 @@ const buildOrders = () => {
     const { items, baseData, products, productGroups } = workerData;
 
     console.log(`Worker[buildOrders]: Building orders for ${items?.length} items`);
-    console.log(`Worker[buildOrders]: Item types - ${items.filter(i => i.productGroup).length} groups, ${items.filter(i => !i.productGroup).length} individual products`);
 
     // Validate worker data
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -395,8 +394,6 @@ const buildOrders = () => {
     // Build order objects for each item
     const orders = items.map((item, index) => {
         try {
-            console.log(`Worker[buildOrders]: Processing item ${index} - type: ${item.productGroup ? 'group' : 'individual'}, productGroup: ${item.productGroup}, product: ${item.product}, itemSku: ${item.itemSku}`);
-
             // Base order structure common to all orders
             const baseOrder = {
                 date: baseData.date,
@@ -417,7 +414,8 @@ const buildOrders = () => {
                 discountType: item.discountType || null,
                 discountPercentages: item.discountPercentages || 0,
                 taxable: item.taxable || false,
-                taxPercentages: item.taxPercentage || 0
+                taxPercentages: item.taxPercentage || 0,
+                creditCard: baseData.creditCard || {} // ADD CARD DATA HERE
             };
 
             // Check if this is a product group order
@@ -428,8 +426,6 @@ const buildOrders = () => {
                     console.error(`Worker[buildOrders]: Product group not found - ID: ${item.productGroup}`);
                     throw new Error(`Product group with ID ${item.productGroup} not found in map (item index: ${index})`);
                 }
-
-                console.log(`Worker[buildOrders]: Creating group order for ${productGroup.name} (SKU: ${productGroup.sku})`);
 
                 return {
                     ...baseOrder,
@@ -445,12 +441,8 @@ const buildOrders = () => {
                 // Try to find product by ID first, then by SKU
                 if (item.product) {
                     product = productMap.get(item.product);
-                    console.log(`Worker[buildOrders]: Looking up product by ID ${item.product} - found: ${!!product}`);
-                }
-
-                if (!product && item.itemSku) {
+                } else if (item.itemSku) {
                     product = productMap.get(item.itemSku);
-                    console.log(`Worker[buildOrders]: Looking up product by SKU ${item.itemSku} - found: ${!!product}`);
                 }
 
                 if (!product) {
@@ -459,8 +451,6 @@ const buildOrders = () => {
                     console.error(`Worker[buildOrders]: Product search failed - Method: ${searchMethod}, Value: ${searchValue}, Available SKUs: ${Array.from(productMap.keys()).join(', ')}`);
                     throw new Error(`Product not found for item at index ${index}. Product ${searchMethod}: ${searchValue}`);
                 }
-
-                console.log(`Worker[buildOrders]: Creating individual order for ${product.ProductName} (SKU: ${product.sku})`);
 
                 return {
                     ...baseOrder,

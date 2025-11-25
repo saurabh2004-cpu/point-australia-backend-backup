@@ -16,6 +16,7 @@ import path from 'path';
 import { Worker } from 'worker_threads';
 import { fileURLToPath } from 'url';
 import os from 'os';
+import axios from 'axios';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -297,9 +298,11 @@ const createBulkSalesOrder = async (req, res) => {
         billingAddress,
         customerPO,
         comments,
-        customer
+        customer,
+        card // Add card to destructuring
     } = req.body;
 
+    console.log("create bulk sales order body", req.body.card)
 
     const cart = await Cart.findOne({ customer: customer }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
@@ -328,7 +331,8 @@ const createBulkSalesOrder = async (req, res) => {
             taxPercentage: cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0,
             type: isProductGroup ? 'group' : 'individual',
             product: isProductGroup ? '' : (product?._id?.toString() || ''),
-            productGroup: isProductGroup ? productGroup._id.toString() : ''
+            productGroup: isProductGroup ? productGroup._id.toString() : '',
+
         };
     });
 
@@ -541,7 +545,8 @@ const createBulkSalesOrder = async (req, res) => {
                         shippingAddress,
                         billingAddress,
                         customerPO: customerPO || '',
-                        comments: comments || ''
+                        comments: comments || '',
+                        creditCard: card // ADD CARD DATA HERE
                     },
                     products: products.map(p => ({
                         _id: p._id.toString(),
@@ -600,7 +605,8 @@ const createBulkSalesOrder = async (req, res) => {
                     discountType: item.discountType,
                     discountPercentages: item.discountPercentages,
                     taxable: item.taxable || false,
-                    taxPercentages: item.taxPercentage || 0
+                    taxPercentages: item.taxPercentage || 0,
+                    creditCard: card // ADD CARD DATA HERE
                 };
 
                 if (item.productGroup) {
@@ -743,18 +749,6 @@ const createBulkSalesOrder = async (req, res) => {
             await Product.bulkWrite(stockUpdatesResult.bulkOperations, { session });
             console.log(`Stock updates completed in ${Date.now() - bulkWriteStart}ms`);
         }
-
-        // // Clear cart
-        // try {
-        //     await Cart.findOneAndUpdate(
-        //         { customer: customerDoc._id },
-        //         { $set: { cartItems: [] } },
-        //         { session }
-        //     );
-        //     console.log('Cart cleared successfully');
-        // } catch (cartError) {
-        //     console.warn("Cart clear warning:", cartError.message);
-        // }
 
         await session.commitTransaction();
 
@@ -2154,6 +2148,63 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
     }
 };
 
+const createPayment = async (req, res) => {
+    const { cardNumber, cvn, expiryMonth, expiryYear, firstName, fullName, lastName, totalAmount, invoiceReference } = req.body
+
+    console.log("req.body sale order", req.body);
+    const apiKey = process.env.EWAY_API_KEY;
+    const apiPassword = process.env.EWAY_API_PASSWORD;
+    const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
+
+
+    try {
+
+        const ewayResponse = await axios.post(
+            'https://api.ewaypayments.com/Transaction',
+            {
+                "Customer": {
+                    "FirstName": firstName,
+                    "LastName": lastName,
+                    "Email": req.user.customerEmail,
+                    "Phone": req.user.customerPhone,
+
+                    "CardDetails": {
+                        "Name": fullName,
+                        "Number": cardNumber,
+                        "ExpiryMonth": expiryMonth,
+                        "ExpiryYear": expiryYear,
+                        "CVN": cvn
+                    }
+                },
+                "Payment": {
+                    "TotalAmount": totalAmount,
+                    "InvoiceReference": invoiceReference,
+                    "CurrencyCode": "AUD"
+                },
+                "TransactionType": "Purchase",
+                "Method": "Authorise"
+            },
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Basic ${credentials}` // Use the encoded credentials
+                }
+            }
+        );
+
+        console.log("response of eway in sales order", ewayResponse.data);
+        const ewayData = ewayResponse.data;
+
+        if (ewayData.ResponseMessage !== "A2000" && ewayData.ResponseCode !== "00" && ewayData.TransactionStatus !== true) {
+            return res.json(new ApiResponse(400, null, "Invalid card details"));
+        }
+
+        return res.json(new ApiResponse(200, ewayData, "Payment created successfully"));
+
+    } catch (error) {
+        throw new ApiError(500, error);
+    }
+}
 
 
 export {
@@ -2177,5 +2228,6 @@ export {
     createBulkSalesOrder,
     exportSalesOrdersByDocumentNumber,
     AddProductToSalesOrder,
-    getProductsBySalesOrderNumberDashboard
+    getProductsBySalesOrderNumberDashboard,
+    createPayment
 };

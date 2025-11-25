@@ -24,32 +24,33 @@ const SalesOrderSchema = new mongoose.Schema({
     creditCard: {
         firstName: {
             type: String,
-            required: true
         },
         lastName: {
             type: String,
-            required: true
         },
         fullName: {
             type: String,
-            required: true
         },
         cardNumber: {
             type: String,
-            required: true
         },
         expiryMonth: {
             type: String,
-            required: true
         },
         expiryYear: {
             type: String,
-            required: true
         },
-        cvv: {
-            type: String,
-            required: true
+       
+        transactionId: {
+            type: String
+        },
+        authorisationCode:{
+            type: String
+        },
+        transactionStatus:{
+            type: String
         }
+
     },
     trackingNumber: {
         type: String,

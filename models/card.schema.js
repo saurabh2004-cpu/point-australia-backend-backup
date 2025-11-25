@@ -15,7 +15,6 @@ const CreditCardsSchema = new mongoose.Schema({
             },
             lastName: {
                 type: String,
-                required: true
             },
             fullName: {
                 type: String,
@@ -33,7 +32,8 @@ const CreditCardsSchema = new mongoose.Schema({
                 type: String,
                 required: true
             },
-            cvv: {
+            
+            cardType: {
                 type: String,
                 required: true
             }
