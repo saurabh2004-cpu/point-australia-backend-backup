@@ -872,6 +872,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 5;
     const skip = (page - 1) * limit;
+    const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
 
     try {
         const cart = await Cart.findOne({ customer: customerId })
@@ -915,8 +916,14 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }, "Cart is empty"));
         }
 
+        const sortedCartItems = cart.cartItems.sort((a, b) => {
+            const dateA = new Date(a.addedAt || 0);
+            const dateB = new Date(b.addedAt || 0);
+            return sortOrder === 1 ? dateA - dateB : dateB - dateA;
+        });
+
         // Get cart items count
-        const cartItemsCount = cart.cartItems.length;
+        const cartItemsCount = sortedCartItems.length;
         const totalPages = Math.ceil(cartItemsCount / limit);
 
         // Use cart items as they are (no sorting applied)

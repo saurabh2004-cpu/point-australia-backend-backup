@@ -32,10 +32,14 @@ const CreditCardsSchema = new mongoose.Schema({
                 type: String,
                 required: true
             },
-            
+
             cardType: {
                 type: String,
                 required: true
+            },
+            defaultCard: {
+                type: Boolean,
+                default: false
             }
         }
     ]

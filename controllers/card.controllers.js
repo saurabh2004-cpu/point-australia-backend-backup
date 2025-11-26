@@ -54,10 +54,12 @@ const deleteCardById = async (req, res, next) => {
 };
 
 const addNewCard = async (req, res) => {
-    const { FirstName, LastName, Email, Phone, Name, cardNumber, ExpiryMonth, ExpiryYear, CVN, TotalAmount, InvoiceReference, CardType } = req.body
+    const { FirstName, LastName, Email, Phone, Name, cardNumber, ExpiryMonth, ExpiryYear, CVN, TotalAmount, InvoiceReference, CardType, defaultCard } = req.body
     const apiKey = process.env.EWAY_API_KEY;
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
+
+    console.log("req.body", req.body)
 
     const existingCard = await CreditCards.aggregate([
         {
@@ -122,7 +124,18 @@ const addNewCard = async (req, res) => {
         const cardDetails = ewayResponse.data.Customer;
         const existingCustomersCards = await CreditCards.findOne({ customer: req.user._id });
 
+
+
         if (existingCustomersCards) {
+
+            if (defaultCard) {
+                const existingDefaultCard = existingCustomersCards.cards.find((card) => card.defaultCard === true);
+
+                if (existingDefaultCard) {
+                    existingDefaultCard.defaultCard = false;
+                }
+            }
+
             existingCustomersCards.cards.push({
                 firstName: cardDetails.FirstName,
                 lastName: cardDetails.LastName,
@@ -130,7 +143,8 @@ const addNewCard = async (req, res) => {
                 cardNumber: cardNumber,
                 expiryMonth: cardDetails.CardDetails.ExpiryMonth,
                 expiryYear: cardDetails.CardDetails.ExpiryYear,
-                cardType: CardType
+                cardType: CardType,
+                defaultCard: defaultCard
             })
             await existingCustomersCards.save();
         } else {
@@ -143,7 +157,8 @@ const addNewCard = async (req, res) => {
                     cardNumber: cardDetails.CardDetails.Number,
                     expiryMonth: cardDetails.CardDetails.ExpiryMonth,
                     expiryYear: cardDetails.CardDetails.ExpiryYear,
-                    cardType: CardType
+                    cardType: CardType,
+                    defaultCard: defaultCard
                 }
             })
 
@@ -162,91 +177,92 @@ const addNewCard = async (req, res) => {
 }
 
 const editCardDetails = async (req, res) => {
-    const { FirstName, LastName, Email, Phone, Name, cardNumber, ExpiryMonth, ExpiryYear, CVN, TotalAmount, InvoiceReference, CardType } = req.body
+    const { cardId } = req.params; // <-- card being edited
+    const { FirstName, LastName, Email, Phone, Name, cardNumber, ExpiryMonth, ExpiryYear, CVN, TotalAmount, InvoiceReference, CardType, defaultCard } = req.body;
+
     const apiKey = process.env.EWAY_API_KEY;
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
 
-    const existingCard = await CreditCards.aggregate([
-        {
-            $match: {
-                customer: new mongoose.Types.ObjectId(req.user._id)
-            }
-        },
-        {
-            $unwind: "$cards"
-        },
-        {
-            $match: {
-                "cards.cardNumber": { $regex: `${cardNumber.slice(-4)}$` }
-            }
-        }
-    ]);
-
-    if (!existingCard.length > 0 && existingCard.length === 0) {
-        return res.json(new ApiResponse(400, null, "Card already exists"));
-    }
-
+    console.log("card id", cardId)
 
     try {
+        // Step 1: Validate card exists for this user
+        const userCards = await CreditCards.findOne({ customer: req.user._id });
+
+        if (!userCards) {
+            return res.json(new ApiResponse(404, null, "No cards found for this user"));
+        }
+
+        const cardIndex = userCards.cards.findIndex((c) => c._id.toString() === cardId);
+
+        if (cardIndex === -1) {
+            return res.json(new ApiResponse(404, null, "Card not found"));
+        }
+
+        // Step 2: Prevent duplicate card number (except the same card)
+        const duplicateCard = userCards.cards.find(
+            (c) => c.cardNumber.slice(-4) === cardNumber.slice(-4) && c._id.toString() !== cardId
+        );
+
+        if (duplicateCard) {
+            return res.json(new ApiResponse(400, null, "Card already exists"));
+        }
+
+        // Step 3: Validate card with eWay
         const ewayResponse = await axios.post(
-            'https://api.ewaypayments.com/Transaction',
+            "https://api.ewaypayments.com/Transaction",
             {
-                "Customer": {
-                    "FirstName": FirstName,
-                    "LastName": LastName,
-                    "Email": Email,
-                    "Phone": Phone,
-                    "CardDetails": {
-                        "Name": Name,
-                        "Number": cardNumber,
-                        "ExpiryMonth": ExpiryMonth,
-                        "ExpiryYear": ExpiryYear,
-                        "CVN": CVN
-                    }
+                Customer: {
+                    FirstName, LastName, Email, Phone,
+                    CardDetails: { Name, Number: cardNumber, ExpiryMonth, ExpiryYear, CVN }
                 },
-                "Payment": {
-                    "TotalAmount": TotalAmount,
-                    "InvoiceReference": InvoiceReference,
-                    "CurrencyCode": "AUD"
+                Payment: {
+                    TotalAmount, InvoiceReference,
+                    CurrencyCode: "AUD"
                 },
-                "TransactionType": "Purchase",
-                "Method": "Authorise"
+                TransactionType: "Purchase",
+                Method: "Authorise"
             },
             {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Basic ${credentials}` // Use the encoded credentials
-                }
+                headers: { Authorization: `Basic ${credentials}`, "Content-Type": "application/json" }
             }
         );
 
-        console.log("response of eway", ewayResponse.data);
-        console.log("current user", req.user._id);
-
-        if (!ewayResponse.data.TransactionStatus && !ewayResponse.data.ResponseMessage === "A2000") {
-            throw new ApiError(400, "something went wrong while adding card")
+        if (ewayResponse.data.ResponseMessage !== "A2000" || !ewayResponse.data.TransactionStatus) {
+            return res.json(new ApiResponse(400, null, "Invalid card details"));
         }
 
-        const cardDetails = ewayResponse.data.Customer;
-        existingCard[0].cards.push({
-            firstName: cardDetails.FirstName,
-            lastName: cardDetails.LastName,
-            fullName: cardDetails.CardDetails.Name,
-            cardNumber: cardDetails.CardDetails.Number,
-            expiryMonth: cardDetails.CardDetails.ExpiryMonth,
-            expiryYear: cardDetails.CardDetails.ExpiryYear,
-            cardType: CardType
-        })
+        // Step 4: Update the card fields
+        userCards.cards[cardIndex] = {
+            ...userCards.cards[cardIndex],
+            firstName: FirstName,
+            lastName: LastName,
+            fullName: Name,
+            cardNumber,
+            expiryMonth: ExpiryMonth,
+            expiryYear: ExpiryYear,
+            cardType: CardType,
+            defaultCard
+        };
 
+        // Step 5: If user marks this as default, remove default from others
+        if (defaultCard) {
+            userCards.cards.forEach((c, i) => {
+                if (i !== cardIndex) c.defaultCard = false;
+            });
+        }
 
-        res.json(new ApiResponse(200, ewayResponse.data, "Card added successfully"));
+        await userCards.save();
+
+        return res.json(new ApiResponse(200, userCards.cards, "Card updated successfully"));
 
     } catch (error) {
         console.error("eWAY API Error:", error.response?.data || error.message);
-        throw new ApiError(500, error.message);
+        return res.status(500).json(new ApiResponse(500, null, error.message));
     }
-}
+};
+
 
 const getCardById = async (req, res) => {
     const { cardId } = req.params;

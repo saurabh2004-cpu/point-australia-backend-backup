@@ -434,38 +434,19 @@ const getProductByName = async (req, res) => {
 
         // Decode URL parameter
         const decodedName = decodeURIComponent(name);
-        
+
         // Replace hyphens with spaces for the search
         const searchName = decodedName.replace(/-/g, ' ').trim();
-        
+
         console.log("Search name:", searchName);
 
         // First, try exact match with the decoded name (case insensitive)
         let product = await Product.findOne({
-            ProductName: { 
-                $regex: `^${searchName}$`, 
-                $options: "i" 
+            ProductName: {
+                $regex: `^${searchName}$`,
+                $options: "i"
             }
         })
-        .populate('pricingGroup', 'name slug')
-        .populate('commerceCategoriesOne', 'name slug')
-        .populate('commerceCategoriesTwo', 'name slug')
-        .populate('commerceCategoriesThree', 'name slug')
-        .populate('commerceCategoriesFour')
-        .populate('typesOfPacks')
-        .populate('badge');
-
-        console.log("Exact match result:", product ? "Found" : "Not found");
-
-        // If not found, try with the original hyphenated name
-        if (!product) {
-            console.log("Trying with original hyphenated name...");
-            product = await Product.findOne({
-                ProductName: { 
-                    $regex: `^${decodedName}$`, 
-                    $options: "i" 
-                }
-            })
             .populate('pricingGroup', 'name slug')
             .populate('commerceCategoriesOne', 'name slug')
             .populate('commerceCategoriesTwo', 'name slug')
@@ -473,6 +454,25 @@ const getProductByName = async (req, res) => {
             .populate('commerceCategoriesFour')
             .populate('typesOfPacks')
             .populate('badge');
+
+        console.log("Exact match result:", product ? "Found" : "Not found");
+
+        // If not found, try with the original hyphenated name
+        if (!product) {
+            console.log("Trying with original hyphenated name...");
+            product = await Product.findOne({
+                ProductName: {
+                    $regex: `^${decodedName}$`,
+                    $options: "i"
+                }
+            })
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate('typesOfPacks')
+                .populate('badge');
 
             console.log("Hyphenated match result:", product ? "Found" : "Not found");
         }
@@ -481,18 +481,18 @@ const getProductByName = async (req, res) => {
         if (!product) {
             console.log("Trying partial match without regex escaping...");
             product = await Product.findOne({
-                ProductName: { 
-                    $regex: searchName, 
-                    $options: "i" 
+                ProductName: {
+                    $regex: searchName,
+                    $options: "i"
                 }
             })
-            .populate('pricingGroup', 'name slug')
-            .populate('commerceCategoriesOne', 'name slug')
-            .populate('commerceCategoriesTwo', 'name slug')
-            .populate('commerceCategoriesThree', 'name slug')
-            .populate('commerceCategoriesFour')
-            .populate('typesOfPacks')
-            .populate('badge');
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate('typesOfPacks')
+                .populate('badge');
 
             console.log("Partial match result:", product ? "Found" : "Not found");
         }
@@ -500,23 +500,23 @@ const getProductByName = async (req, res) => {
         // If still not found, try with special characters handled differently
         if (!product) {
             console.log("Trying with special character handling...");
-            
+
             // Create a search pattern that handles special characters literally
             const literalSearch = searchName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            
+
             product = await Product.findOne({
-                ProductName: { 
-                    $regex: `^${literalSearch}$`, 
-                    $options: "i" 
+                ProductName: {
+                    $regex: `^${literalSearch}$`,
+                    $options: "i"
                 }
             })
-            .populate('pricingGroup', 'name slug')
-            .populate('commerceCategoriesOne', 'name slug')
-            .populate('commerceCategoriesTwo', 'name slug')
-            .populate('commerceCategoriesThree', 'name slug')
-            .populate('commerceCategoriesFour')
-            .populate('typesOfPacks')
-            .populate('badge');
+                .populate('pricingGroup', 'name slug')
+                .populate('commerceCategoriesOne', 'name slug')
+                .populate('commerceCategoriesTwo', 'name slug')
+                .populate('commerceCategoriesThree', 'name slug')
+                .populate('commerceCategoriesFour')
+                .populate('typesOfPacks')
+                .populate('badge');
 
             console.log("Literal match result:", product ? "Found" : "Not found");
         }
@@ -524,9 +524,9 @@ const getProductByName = async (req, res) => {
         // If still not found, try word-by-word matching
         if (!product) {
             console.log("Trying word-by-word matching...");
-            
+
             const words = searchName.split(/\s+/).filter(word => word.length > 0);
-            
+
             if (words.length > 0) {
                 // Build a query that matches all words in any order
                 const wordPatterns = words.map(word => ({
@@ -536,13 +536,13 @@ const getProductByName = async (req, res) => {
                 product = await Product.findOne({
                     $and: wordPatterns
                 })
-                .populate('pricingGroup', 'name slug')
-                .populate('commerceCategoriesOne', 'name slug')
-                .populate('commerceCategoriesTwo', 'name slug')
-                .populate('commerceCategoriesThree', 'name slug')
-                .populate('commerceCategoriesFour')
-                .populate('typesOfPacks')
-                .populate('badge');
+                    .populate('pricingGroup', 'name slug')
+                    .populate('commerceCategoriesOne', 'name slug')
+                    .populate('commerceCategoriesTwo', 'name slug')
+                    .populate('commerceCategoriesThree', 'name slug')
+                    .populate('commerceCategoriesFour')
+                    .populate('typesOfPacks')
+                    .populate('badge');
 
                 console.log("Word-by-word result:", product ? "Found" : "Not found");
             }
@@ -551,18 +551,18 @@ const getProductByName = async (req, res) => {
         // Final attempt: try with MongoDB text search if you have text index
         if (!product) {
             console.log("Trying text search...");
-            
+
             try {
                 product = await Product.findOne({
                     $text: { $search: searchName }
                 })
-                .populate('pricingGroup', 'name slug')
-                .populate('commerceCategoriesOne', 'name slug')
-                .populate('commerceCategoriesTwo', 'name slug')
-                .populate('commerceCategoriesThree', 'name slug')
-                .populate('commerceCategoriesFour')
-                .populate('typesOfPacks')
-                .populate('badge');
+                    .populate('pricingGroup', 'name slug')
+                    .populate('commerceCategoriesOne', 'name slug')
+                    .populate('commerceCategoriesTwo', 'name slug')
+                    .populate('commerceCategoriesThree', 'name slug')
+                    .populate('commerceCategoriesFour')
+                    .populate('typesOfPacks')
+                    .populate('badge');
 
                 console.log("Text search result:", product ? "Found" : "Not found");
             } catch (textSearchError) {
@@ -578,7 +578,7 @@ const getProductByName = async (req, res) => {
                 name: p.ProductName,
                 sku: p.sku
             })));
-            
+
             throw new ApiError(404, `Product not found: ${searchName}`);
         }
 
@@ -2321,7 +2321,7 @@ const getProductsByCategorySlugs = async (req, res) => {
 
         // Build filter object
         const filter = {
-            displayInWebsite: true,
+            // displayInWebsite: true,
             inactive: { $ne: true }
         };
 
@@ -2496,7 +2496,8 @@ const getProductsByCategorySlugs = async (req, res) => {
                 sequence: product.sequence,
                 createdAt: product.createdAt,
                 updatedAt: product.updatedAt,
-                comparePrice: product.comparePrice
+                comparePrice: product.comparePrice,
+                inactive: product.inactive
             })),
             pagination: {
                 currentPage: pageNum,
@@ -2970,6 +2971,43 @@ const checkBulkStock = async (req, res) => {
     }
 };
 
+const changeProductStatus = async (req, res) => {
+    try {
+        const { productId } = req.body;
+
+        // Validate if productId is provided
+        if (!productId) {
+            return res.status(400).json(new ApiResponse(400, null, "Product ID is required"));
+        }
+
+        // Find the product
+        const product = await Product.findById(productId);
+
+        if (!product) {
+            return res.status(404).json(new ApiResponse(404, null, "Product not found"));
+        }
+
+        // Toggle the inactive status
+        product.inactive = !product.inactive;
+
+        // Save the updated product
+        await product.save();
+
+        // Return the updated product
+        return res.status(200).json(new ApiResponse(200, {
+            productId: product._id,
+            sku: product.sku,
+            ProductName: product.ProductName,
+            inactive: product.inactive,
+            status: product.inactive ? "Inactive" : "Active"
+        }, `Product status updated successfully. Product is now ${product.inactive ? 'inactive' : 'active'}`));
+
+    } catch (error) {
+        console.error("Error changing product status:", error);
+        return res.status(error.statusCode || 500).json(new ApiError(error.statusCode || 500, error.message || "Internal server error"));
+    }
+};
+
 
 export {
     createProduct,
@@ -2989,6 +3027,7 @@ export {
     checkBulkStock,
     exportProductsByCategories,
     getProductsByCategorySlugs,
-    getProductByName
+    getProductByName,
+    changeProductStatus
 
 };

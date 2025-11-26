@@ -1251,7 +1251,8 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                     taxPercentages: 1,
                     isProductGroup: 1,
                     imageUrl: 1,
-                    createdAt: 1
+                    createdAt: 1,
+                    creditCard: 1
                 },
             },
         ]);
@@ -1279,7 +1280,7 @@ const updateSalesOrder = async (req, res) => {
     try {
 
         console.log("req.body", req.body)
-        const deliveryVendorId = req.body.deliveryVendor._id
+        const deliveryVendorId = req.body.deliveryVendor
 
         const salesOrder = await SalesOrder.updateMany(
             { documentNumber: req.params.id },
@@ -1744,8 +1745,20 @@ const getRecentPurchasesByCustomer = async (req, res) => {
         // 🔹 Aggregate pipeline for unique purchases with calculated total amounts
         const pipeline = [
             { $match: matchStage },
+
+            {
+                $lookup: {
+                    from: "deliveryvendors",
+                    localField: "deliveryVendor",
+                    foreignField: "_id",
+                    as: "deliveryVendorInfo"
+                }
+            },
+
             {
                 $addFields: {
+                    deliveryVendor: { $arrayElemAt: ["$deliveryVendorInfo", 0] },
+
                     // Calculate total for each line item
                     itemTotalAmount: {
                         $multiply: [
@@ -1775,6 +1788,10 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     billingAddress: { $first: "$billingAddress" },
                     customerPO: { $first: "$customerPO" },
                     createdAt: { $first: "$createdAt" },
+
+                    creditCard: { $first: "$creditCard" },
+                    deliveryVendor: { $first: "$deliveryVendor" },
+
                     // Sum all calculated amounts for this documentNumber
                     totalAmount: { $sum: "$itemTotalAmount" },
                     totalFinalAmount: { $sum: "$itemTotalFinalAmount" },
@@ -1821,7 +1838,9 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     billingAddress: 1,
                     customerPO: 1,
                     items: 1, // Include all items with their calculated totals
-                    itemCount: 1 // Number of items in this order
+                    itemCount: 1, // Number of items in this order
+                    creditCard: 1, // Include credit card in projection
+                    deliveryVendor: 1,
                 },
             },
         ];

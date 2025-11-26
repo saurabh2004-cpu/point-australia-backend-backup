@@ -20,7 +20,7 @@ router.route('/delete-card-by-id/:cardId').delete(verifyJwt, deleteCardById);
 
 router.route('/add-new-card').post(verifyJwt, addNewCard);
 
-router.route('/edit-card-details').put(verifyJwt, editCardDetails);
+router.route('/edit-card-details/:cardId').put(verifyJwt, editCardDetails);
 
 router.route('/get-card-by-id/:cardId').get(verifyJwt, getCardById);
 
