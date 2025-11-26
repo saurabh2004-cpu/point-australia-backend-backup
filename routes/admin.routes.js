@@ -113,9 +113,9 @@ router.route('/update-admin/:id').put(verifyAdmin, UpdateAdmin);
 
 router.route('/export-unapproved-customers').get(verifyAdmin, exportUnapprovedCustomersToCSV);
 
-router.route('/send-email-opt').post(verifyAdmin, sendEmailOpt);
+router.route('/send-email-opt').post(sendEmailOpt);
 
-router.route('/verify-otp').post(verifyAdmin, verifyOtp);
+router.route('/verify-otp').post(verifyOtp);
 
 
 export default router
