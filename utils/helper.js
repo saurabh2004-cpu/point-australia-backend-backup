@@ -1768,12 +1768,11 @@ const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
 </html>
 `;
 
+const buildHtmlTemplateForOtp = (otp) => { return `<h1>OTP: ${otp}</h1>` }
+
 // Fixed sendMail function in helper.js
 const sendMail = async (subject, email, htmlTemplate) => {
 
-    // console.log("subject", subject);
-    // console.log("email", email);
-    // console.log("htmlTemplate", htmlTemplate);
     try {
         const adminEmails = await AdminEmails.find({
             "email.active": true
@@ -1809,6 +1808,30 @@ const sendMail = async (subject, email, htmlTemplate) => {
     }
 };
 
+const sendMailOtp = async (subject, email, htmlTemplate) => {
+
+    try {
+        const result = await resend.emails.send({
+            from: 'PointAustralia <onboarding@thesocio.in>',
+            to: email,
+            subject: subject,
+            html: htmlTemplate,
+        });
+
+        if (!result) {
+            throw new Error(`Email sending failed: ${err.message}`);
+        }
+
+        console.log("email sennt successfully", result)
+
+        return { success: true, result };
+
+    } catch (err) {
+        console.log("error in sending email", err);
+        throw new Error(`Email sending failed: ${err.message}`);
+    }
+};
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -1820,5 +1843,7 @@ export {
     sendMail,
     buildRegistrationHtmlTemplate,
     buildBulkSalesOrderCreatedHtmlTemplate,
-    buildCustomerAccountApprovedHtmlTemplate
+    buildCustomerAccountApprovedHtmlTemplate,
+    buildHtmlTemplateForOtp,
+    sendMailOtp
 }

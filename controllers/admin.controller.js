@@ -5,7 +5,7 @@ import ApiError from "../utils/apiError.js";
 import User from "../models/user.schema.js";
 import fs from "fs";
 import csv from "csv-parser";
-import { buildCustomerAccountApprovedHtmlTemplate, generateAccessAndRefreshTokens, sendEMail, sendMail } from "../utils/helper.js";
+import { buildCustomerAccountApprovedHtmlTemplate, buildHtmlTemplateForOtp, generateAccessAndRefreshTokens, sendEMail, sendMail, sendMailOtp } from "../utils/helper.js";
 import { Resend } from "resend";
 import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
@@ -232,7 +232,6 @@ const getCurrentAdmin = async (req, res) => {
         .json(new ApiResponse(200, req.admin, "current user fetched succusssfully"))
 }
 
-
 const createNewAdmin = async (req, res) => {
 
     const { email, password, role, username } = req.body;
@@ -261,8 +260,6 @@ const createNewAdmin = async (req, res) => {
         .status(200)
         .json(new ApiResponse(200, admin, "Admin created successfully"));
 }
-
-
 
 const getAllUsers = async (req, res) => {
     try {
@@ -2230,6 +2227,80 @@ const UpdateAdmin = async (req, res) => {
     }
 };
 
+const sendEmailOpt = async (req, res) => {
+    const { email } = req.body;
+
+    try {
+        const admin = await Admin.findOne({ email });
+
+        if (!admin) {
+            return res.json(new ApiResponse(404, null, "Admin not found"));
+        }
+
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const htmlTemplate = buildHtmlTemplateForOtp(otp);
+
+        const response = await sendMailOtp("OTP", email, htmlTemplate);
+
+        if (!response) {
+            return res.json(new ApiResponse(500, null, "Failed to send OTP"));
+        }
+
+        admin.otp = otp;
+        await admin.save();
+
+        res.json(new ApiResponse(200, null, "OTP sent successfully"));
+
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
+
+const verifyOtp = async (req, res) => {
+    const { email, otp } = req.body;
+
+    try {
+        const admin = await Admin.findOne({ email });
+
+        if (!admin) {
+            return res.json(new ApiResponse(404, null, "Admin not found"));
+        }
+
+        if (admin.otp !== otp) {
+            return res.json(new ApiResponse(400, null, "Invalid OTP"));
+        }
+        const accessToken = admin.generateAccessToken();
+        const refreshToken = admin.generateRefreshToken();
+
+        admin.refreshToken = refreshToken;
+        admin.otp = null;
+        await admin.save();
+
+
+        const options = {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+            domain: process.env.NODE_ENV === 'production' ? '.thesocio.in' : undefined,
+            maxAge: 6 * 60 * 60 * 1000
+        }
+
+        return res
+            .status(200)
+            .cookie("accessToken", accessToken, options)
+            .cookie("refreshToken", refreshToken, options)
+            .json(
+                new ApiResponse(
+                    200, {
+                    user: admin, accessToken, refreshToken
+                },
+                    "User LoggedIn Successfully"
+                )
+            )
+    } catch (error) {
+        throw new ApiError(500, error.message);
+    }
+}
 
 
 
@@ -2265,5 +2336,7 @@ export {
     getAdminById,
     UpdateAdmin,
     deleteAdmin,
-    exportUnapprovedCustomersToCSV
+    exportUnapprovedCustomersToCSV,
+    sendEmailOpt,
+    verifyOtp
 }

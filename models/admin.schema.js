@@ -33,6 +33,9 @@ const AdminSchema = new mongoose.Schema(
             enum: ["ACTIVE", "INACTIVE"],
             default: "ACTIVE",
         },
+        otp: {
+            type: String
+        }
     },
     { timestamps: true }
 );

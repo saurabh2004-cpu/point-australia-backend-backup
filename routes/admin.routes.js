@@ -30,7 +30,9 @@ import {
     getAdminById,
     UpdateAdmin,
     deleteAdmin,
-    exportUnapprovedCustomersToCSV
+    exportUnapprovedCustomersToCSV,
+    sendEmailOpt,
+    verifyOtp
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -75,7 +77,7 @@ router.route('/update-user-details/:id').put(verifyAdmin, updateUserDetails);
 
 router.route('/create-single-user').post(verifyAdmin, createSingleUser);
 
-router.route('/get-all-users').get( getAllUsers);
+router.route('/get-all-users').get(getAllUsers);
 
 router.route('/chnage-user-password/:id').patch(verifyAdmin, changeUsersPassword);
 
@@ -111,8 +113,9 @@ router.route('/update-admin/:id').put(verifyAdmin, UpdateAdmin);
 
 router.route('/export-unapproved-customers').get(verifyAdmin, exportUnapprovedCustomersToCSV);
 
+router.route('/send-email-opt').post(verifyAdmin, sendEmailOpt);
 
-
+router.route('/verify-otp').post(verifyAdmin, verifyOtp);
 
 
 export default router
