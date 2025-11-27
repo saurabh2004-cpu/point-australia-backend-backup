@@ -40,14 +40,14 @@ const SalesOrderSchema = new mongoose.Schema({
         expiryYear: {
             type: String,
         },
-       
+
         transactionId: {
             type: String
         },
-        authorisationCode:{
+        authorisationCode: {
             type: String
         },
-        transactionStatus:{
+        transactionStatus: {
             type: String
         }
 
@@ -58,7 +58,8 @@ const SalesOrderSchema = new mongoose.Schema({
     },
     deliveryVendor: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'DeliveryVendor'
+        ref: 'DeliveryVendor',
+        default: null
     },
     shippingAddress: {
         type: Object,

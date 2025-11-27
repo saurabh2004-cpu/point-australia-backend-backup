@@ -1280,16 +1280,20 @@ const updateSalesOrder = async (req, res) => {
     try {
 
         console.log("req.body", req.body)
-        const deliveryVendorId = req.body.deliveryVendor
+        delete req.body.deliveryVendor;
 
         const salesOrder = await SalesOrder.updateMany(
             { documentNumber: req.params.id },
             {
                 ...req.body,
-                deliveryVendor: deliveryVendorId
             },
             { new: true, runValidators: true }
         );
+
+        if (req.body.deliveryVendor && req.body.deliveryVendor !== '') {
+            const deliveryVendorId = req?.body?.deliveryVendor
+            await SalesOrder.updateMany({ documentNumber: req.params.id }, { deliveryVendor: deliveryVendorId })
+        }
 
         if (!salesOrder) {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
