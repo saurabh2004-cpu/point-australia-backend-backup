@@ -20,7 +20,8 @@ import {
     exportSalesOrdersByDocumentNumber,
     AddProductToSalesOrder,
     getProductsBySalesOrderNumberDashboard,
-    createPayment
+    createPayment,
+    importBulkSalesOrders
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -43,9 +44,9 @@ router.route('/get-products-by-sales-document-number-dashboard/:documentNumber')
 
 router.route('/update-sales-order/:id').put(verifyAdmin, updateSalesOrder);
 
-router.route('/delete-sales-order/:id').delete(verifyAdmin, deleteSalesOrder);
+router.route('/delete-sales-order/:documentNumber').delete(verifyAdmin, deleteSalesOrder);
 
-router.route('/import-sales-orders').post(verifyAdmin, upload.single('salesOrders'), importSalesOrders);
+router.route('/import-sales-orders').post(verifyAdmin, upload.single('salesOrders'), importBulkSalesOrders);
 
 router.route('/export-sales-orders').get(verifyAdmin, exportSalesOrders);
 

@@ -944,7 +944,7 @@ const importUsers = async (req, res) => {
         const lines = fileContent.split('\n').filter(line => line.trim() !== '');
 
         // Get headers from the 3rd line (index 2)
-        const headerLine = lines[2];
+        const headerLine = lines[4];
         const headers = [];
         let currentHeader = '';
         let inQuotes = false;
@@ -1022,12 +1022,17 @@ const importUsers = async (req, res) => {
             importStats.totalProcessed++;
             try {
                 const userData = users[i];
+
+                console.log("userdata", users[i])
+
                 const customerId = userData['ID'];
 
                 console.log(`\n=== Processing customer: ${customerId} ${userData['Contact Name']} ===`);
 
                 // Validate required fields
                 const validationErrors = [];
+
+                console.log("userdata in ", userData)
 
                 if (!userData['Phone'] || userData['Phone'].trim() === '') {
                     validationErrors.push('Phone is required');
@@ -1157,9 +1162,9 @@ const importUsers = async (req, res) => {
                         // Update existing user
                         existingUser.internalId = userData['Internal ID'] || '';
                         existingUser.customerId = customerId;
-                        existingUser.customerName = userData['Name'] || '';
-                        existingUser.contactName = userData['Contact Name'] || '';
-                        existingUser.contactEmail = userData['Contact Email'] || '';
+                        existingUser.customerName = userData['Name'] || existingUser.customerName;
+                        existingUser.contactName = userData['Contact Name'] || existingUser.contactName;
+                        existingUser.contactEmail = userData['Contact Email'] || existingUser.contactEmail;
                         existingUser.customerEmail = userData['Email'] || '';
                         existingUser.CustomerPhoneNo = cleanPhone;
 
@@ -1507,6 +1512,7 @@ const exportUsersToCSV = async (req, res) => {
             }
             processedCustomerIds.add(user.customerId);
 
+        
             // Create contact combinations (from your import CSV structure)
             const contactCombinations = [];
 

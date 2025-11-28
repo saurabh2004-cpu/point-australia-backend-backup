@@ -258,7 +258,7 @@ const getWishlistByCustomerId = async (req, res) => {
             ]);
 
         if (!wishlist) {
-            return res.json(new ApiResponse(200, { wishlistItems: [] }, "Wishlist is empty"));
+            return res.json(new ApiResponse(400, { wishlistItems: [] }, "Wishlist is empty"));
         }
 
         // Process items with safe image handling

@@ -53,19 +53,23 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User already exists with the same email"));
         }
 
+        let customerId = ''
         const latestUser = await User.findOne()
             .sort({ createdAt: -1 })
             .select('customerId createdAt')
             .lean();
 
-        if (!latestUser) {
-            return res.json(new ApiResponse(400, null, "No users found"));
+        console.log("customers latest", latestUser)
+
+        if (latestUser) {
+            customerId = latestUser.customerId;
+            console.log("customerId", customerId);
+        } else {
+            console.log("Latest User:", latestUser);
+            customerId = 'CUS00000';
         }
 
-        console.log("Latest User:", latestUser);
 
-        let customerId = latestUser.customerId;
-        console.log("customerId", customerId);
 
         const prefix = customerId.match(/[A-Za-z]+/)[0];
         const numberPart = customerId.match(/\d+/)[0];

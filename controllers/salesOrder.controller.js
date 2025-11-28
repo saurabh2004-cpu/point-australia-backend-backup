@@ -12,11 +12,12 @@ import mongoose from 'mongoose';
 import ProductGroup from '../models/productGroups.schema.js';
 import { buildBulkSalesOrderCreatedHtmlTemplate, sendMail } from '../utils/helper.js';
 import Cart from '../models/Cart.schema.js';
-import path from 'path';
+import path, { dirname } from 'path';
 import { Worker } from 'worker_threads';
 import { fileURLToPath } from 'url';
 import os from 'os';
 import axios from 'axios';
+
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1359,25 +1360,25 @@ const updateSalesOrderItem = async (req, res) => {
 // Delete a sales order
 const deleteSalesOrder = async (req, res) => {
     try {
-        const { id } = req.params;
+        const { documentNumber } = req.params;
 
         // Check if the sales order exists first
-        const existingSalesOrder = await SalesOrder.findById(id);
+        const existingSalesOrder = await SalesOrder.findOne({ documentNumber });
         if (!existingSalesOrder) {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
         }
 
         // Delete the sales order
-        const result = await SalesOrder.deleteOne({ _id: id });
+        const result = await SalesOrder.deleteMany({ documentNumber });
 
         // Check if the deletion was actually successful
         if (result.deletedCount === 0) {
             return res.json(new ApiResponse(400, null, "Failed to delete sales order"));
         }
 
-        console.log("Sales order deleted successfully:", { id, deletedCount: result.deletedCount });
+        console.log("Sales order deleted successfully:", { documentNumber, deletedCount: result.deletedCount });
 
-        res.json(new ApiResponse(200, { deletedId: id }, "Sales order deleted successfully"));
+        res.json(new ApiResponse(200, { deletedId: documentNumber }, "Sales order deleted successfully"));
     } catch (error) {
         console.error("Error deleting sales order:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
@@ -1551,6 +1552,172 @@ const importSalesOrders = async (req, res) => {
     }
 };
 
+
+const importBulkSalesOrders = async (req, res) => {
+    try {
+        const file = req.file;
+        if (!file) {
+            return res.status(400).json({ error: "No file uploaded" });
+        }
+
+        const filePath = file.path;
+        const rows = [];
+
+        // Step 1: Read raw CSV
+        await new Promise((resolve, reject) => {
+            fs.createReadStream(filePath)
+                .pipe(csv({ headers: false }))
+                .on("data", (row) => rows.push(row))
+                .on("end", resolve)
+                .on("error", reject);
+        });
+
+        if (rows.length < 4) {
+            return res.status(400).json({ error: "CSV does not have enough rows" });
+        }
+
+        // Step 2: Find the actual header row
+        let headerRowIndex = -1;
+        for (let i = 0; i < rows.length; i++) {
+            if (rows[i][0] === "Date") {
+                headerRowIndex = i;
+                break;
+            }
+        }
+
+        if (headerRowIndex === -1) {
+            return res.status(400).json({ error: "Could not find header row with 'Date' column" });
+        }
+
+        // Get headers from the identified row
+        const headers = Object.values(rows[headerRowIndex]).map((h) => h.trim());
+
+        // Data starts from the row after the header
+        const dataRows = rows.slice(headerRowIndex + 1);
+
+        // Process data into structured format - DON'T filter duplicates here
+        const salesOrderData = [];
+
+        for (const rowObj of dataRows) {
+            if (!rowObj || !rowObj[0] || rowObj[0].trim() === "") continue;
+
+            const row = {};
+            headers.forEach((header, idx) => {
+                row[header] = rowObj[idx] || "";
+            });
+
+            // Skip rows that don't have essential data
+            if (!row.Date || !row["Document Number"] || !row.Item) continue;
+
+            salesOrderData.push(row);
+        }
+
+        if (salesOrderData.length === 0) {
+            return res.status(400).json({ error: "No valid records found in CSV" });
+        }
+
+        console.log(`Processing ${salesOrderData.length} rows from CSV`);
+
+        // Use fewer workers for better performance
+        const NUM_WORKERS = os.cpus().length;
+        const CHUNK_SIZE = Math.ceil(salesOrderData.length / NUM_WORKERS);
+        const chunks = [];
+        for (let i = 0; i < salesOrderData.length; i += CHUNK_SIZE) {
+            chunks.push(salesOrderData.slice(i, i + CHUNK_SIZE));
+        }
+
+        // Create workers
+        const workers = [];
+        const workerPromises = [];
+
+        for (let i = 0; i < chunks.length; i++) {
+            const workerPath = path.join(__dirname, "../workers/importSalesOrderWorker.js");
+
+            console.log("Starting worker", i, "with", chunks[i].length, "items");
+
+            const worker = new Worker(workerPath, {
+                workerData: {
+                    chunk: chunks[i]
+                }
+            });
+
+            workers.push(worker);
+
+            const promise = new Promise((resolve, reject) => {
+                worker.on('message', (message) => {
+                    if (message.type === 'success') {
+                        resolve(message.data);
+                    } else {
+                        reject(new Error(message.error));
+                    }
+                });
+
+                worker.on('error', (error) => {
+                    console.error(`Worker ${i} error:`, error);
+                    reject(error);
+                });
+
+                worker.on('exit', (code) => {
+                    if (code !== 0) {
+                        console.error(`Worker ${i} exited with code:`, code);
+                        reject(new Error(`Worker stopped with exit code ${code}`));
+                    }
+                });
+            });
+
+            workerPromises.push(promise);
+        }
+
+        // Wait for all workers to complete
+        const results = await Promise.allSettled(workerPromises);
+
+        // Aggregate results
+        let totalSuccess = 0;
+        let totalErrors = 0;
+        const allErrorMessages = [];
+
+        results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                totalSuccess += result.value.success;
+                totalErrors += result.value.errors;
+                allErrorMessages.push(...result.value.errorMessages);
+            } else {
+                totalErrors += chunks[index]?.length || 0;
+                allErrorMessages.push(`Worker ${index} failed: ${result.reason.message}`);
+            }
+        });
+
+        // Clean up workers
+        workers.forEach(worker => {
+            worker.terminate();
+        });
+
+        // Delete the uploaded file
+        fs.unlinkSync(filePath);
+
+        return res.json(new ApiResponse(
+            200,
+            {
+                totalProcessed: totalSuccess + totalErrors,
+                success: totalSuccess,
+                errors: totalErrors,
+                errorMessages: allErrorMessages.slice(0, 10)
+            },
+            `Sales orders imported successfully. Success: ${totalSuccess}, Errors: ${totalErrors}`
+        ));
+
+    } catch (err) {
+        console.error("❌ Error importing sales orders:", err);
+
+        // Clean up file on error
+        if (req.file && fs.existsSync(req.file.path)) {
+            fs.unlinkSync(req.file.path);
+        }
+
+        return res.json(new ApiResponse(500, null, "Failed to import sales orders"));
+    }
+};
+
 //  sales orders to CSV
 const exportSalesOrders = async (req, res) => {
     try {
@@ -1585,8 +1752,8 @@ const exportSalesOrders = async (req, res) => {
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddressLineOne || '',
-                order.billingAddressLineOne || '',
+                order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || order.shippingAddress,
+                order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || order.billingAddress,
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
@@ -2048,6 +2215,7 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
         // Prepare CSV content with the exact same structure
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
 
+
         // Add data rows
         for (const order of salesOrders) {
             const row = [
@@ -2056,8 +2224,8 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddressLineOne || '',
-                order.billingAddressLineOne || '',
+                order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || order.shippingAddress,
+                order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || order.billingAddress,
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
@@ -2117,15 +2285,16 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
         // Add data rows
         for (const order of salesOrders) {
             // Handle address formatting - extract line one from address objects
-            const shippingAddressLineOne = order.shippingAddress?.line1 ||
-                order.shippingAddress?.addressLine1 ||
-                order.shippingAddress?.street ||
-                '';
+            const shippingAddressLineOne = order.shippingAddress?.shippingAddressLineOne ||
+                order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip
 
-            const billingAddressLineOne = order.billingAddress?.line1 ||
-                order.billingAddress?.addressLine1 ||
-                order.billingAddress?.street ||
-                '';
+
+            const billingAddressLineOne = order.billingAddress?.billingAddressLineOne ||
+                order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip
+
+
+            console.log("Shipping address", shippingAddressLineOne);
+            console.log("Billing address", billingAddressLineOne);
 
             const row = [
                 order.date,
@@ -2252,5 +2421,6 @@ export {
     exportSalesOrdersByDocumentNumber,
     AddProductToSalesOrder,
     getProductsBySalesOrderNumberDashboard,
-    createPayment
+    createPayment,
+    importBulkSalesOrders
 };
