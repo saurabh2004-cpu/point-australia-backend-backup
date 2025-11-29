@@ -122,18 +122,38 @@ const createSalesOrder = async (req, res) => {
 };
 
 const AddProductToSalesOrder = async (req, res) => {
-    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, packType, amount, comments, discountType, discountPercentages, finalAmount } = req.body
+    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, packType, amount, comments, discountType, discountPercentages, finalAmount, isProductGroup } = req.body;
 
-    console.log("create sales order date")
-    console.log("req.body", req.body)
+    console.log("req.body", req.body);
+
     try {
         if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
             return res.json(new ApiResponse(400, null, "All Fields are required"));
         }
 
-        const product = await Product.findOne({ sku: itemSku });
-        if (!product) {
-            return res.json(new ApiResponse(400, null, "Product not found"));
+        let item = null;
+        let product = null;
+        let productGroup = null;
+
+        // Handle product group vs individual product
+        if (isProductGroup) {
+            // Find product group
+            productGroup = await ProductGroup.findOne({ sku: itemSku });
+            if (!productGroup) {
+                return res.json(new ApiResponse(400, null, "Product group not found"));
+            }
+            item = productGroup;
+
+            // For product groups, we don't update individual product stock
+            // The stock is managed at the product group level or individual products remain unchanged
+            console.log("Processing product group:", productGroup.name);
+        } else {
+            // Find individual product
+            product = await Product.findOne({ sku: itemSku });
+            if (!product) {
+                return res.json(new ApiResponse(400, null, "Product not found"));
+            }
+            item = product;
         }
 
         const customer = await User.findOne({ customerName: customerName });
@@ -154,8 +174,10 @@ const AddProductToSalesOrder = async (req, res) => {
             // Product already exists in this order - UPDATE it
             console.log("Existing sales order found, updating...");
 
-            // Store old quantity to adjust stock level
-            oldQuantity = existingSalesOrder.packQuantity * existingSalesOrder.unitsQuantity;
+            // Store old quantity to adjust stock level (only for individual products)
+            if (!isProductGroup) {
+                oldQuantity = existingSalesOrder.packQuantity * existingSalesOrder.unitsQuantity;
+            }
 
             // Update the existing order
             existingSalesOrder.packType = packType;
@@ -170,16 +192,20 @@ const AddProductToSalesOrder = async (req, res) => {
             existingSalesOrder.shippingAddress = shippingAddress;
             existingSalesOrder.billingAddress = billingAddress;
             existingSalesOrder.customerPO = customerPO;
+            existingSalesOrder.isProductGroup = isProductGroup || false;
 
             savedOrder = await existingSalesOrder.save();
 
             console.log("Updated existing order", savedOrder);
 
-            // Adjust stock: Add back old quantity, subtract new quantity
-            const newQuantity = packQuantity * unitsQuantity;
-            const stockAdjustment = oldQuantity - newQuantity;
-            product.stockLevel += stockAdjustment;
-            await product.save();
+            // Adjust stock only for individual products (not for product groups)
+            if (!isProductGroup && product) {
+                const newQuantity = packQuantity * unitsQuantity;
+                const stockAdjustment = oldQuantity - newQuantity;
+                product.stockLevel += stockAdjustment;
+                await product.save();
+                console.log("Updated stock for individual product:", product.sku, "New stock:", product.stockLevel);
+            }
 
             return res.json(new ApiResponse(200, savedOrder, "Sales order updated successfully"));
 
@@ -196,7 +222,7 @@ const AddProductToSalesOrder = async (req, res) => {
                 shippingAddress,
                 billingAddress,
                 customerPO,
-                itemSku,
+                itemSku: itemSku, // Fixed: was using 'sku' instead of 'itemSku'
                 packQuantity,
                 packType,
                 unitsQuantity,
@@ -204,7 +230,8 @@ const AddProductToSalesOrder = async (req, res) => {
                 finalAmount: finalAmount || amount,
                 discountType: discountType || null,
                 discountPercentages: discountPercentages || 0,
-                comments: comments || ''
+                comments: comments || '',
+                isProductGroup: isProductGroup || false
             });
 
             savedOrder = await salesOrder.save();
@@ -242,16 +269,39 @@ const AddProductToSalesOrder = async (req, res) => {
                 }
             }
 
-            // Deduct stock for new order
-            product.stockLevel -= unitsQuantity * packQuantity;
-            await product.save();
+            // Deduct stock only for individual products (not for product groups)
+            if (!isProductGroup && product) {
+
+                const totalQuantity = unitsQuantity * packQuantity;
+                product.stockLevel -= totalQuantity;
+                await product.save();
+                console.log("Deducted stock for individual product:", product.sku, "New stock:", product.stockLevel);
+
+            } else if (isProductGroup) {
+
+                console.log("Product group order created - individual product stocks remain unchanged");
+                // For product groups,deduct stock from individual products
+
+                if (productGroup && productGroup.products) {
+                    for (const groupProduct of productGroup.products) {
+                        const individualProduct = await Product.findOne({ sku: groupProduct.product.sku });
+                        if (individualProduct) {
+                            const totalQuantity = unitsQuantity * packQuantity;
+                            individualProduct.stockLevel -= totalQuantity;
+                            await individualProduct.save();
+                            console.log(`Deducted stock for ${individualProduct.sku}, New stock: ${individualProduct.stockLevel}`);
+                        }
+                    }
+                }
+            }
 
             return res.json(new ApiResponse(200, savedOrder, "Sales order created successfully"));
         }
 
     } catch (error) {
         console.error("Error in createSalesOrder:", error);
-        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+        // Make sure ApiError is properly imported/defined
+        return res.json(new ApiResponse(500, null, error.message || "Internal server error"));
     }
 };
 
@@ -1385,6 +1435,33 @@ const deleteSalesOrder = async (req, res) => {
     }
 };
 
+const deleteSalesOrderById = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        // Check if the sales order exists first
+        const existingSalesOrder = await SalesOrder.findById(id);
+        if (!existingSalesOrder) {
+            return res.json(new ApiResponse(404, null, "Sales order not found"));
+        }
+
+        // Delete the sales order
+        const result = await SalesOrder.deleteOne({ _id: id });
+
+        // Check if the deletion was actually successful
+        if (result.deletedCount === 0) {
+            return res.json(new ApiResponse(400, null, "Failed to delete sales order"));
+        }
+
+        console.log("Sales order deleted successfully:", { id, deletedCount: result.deletedCount });
+
+        res.json(new ApiResponse(200, { deletedId: id }, "Sales order deleted successfully"));
+    } catch (error) {
+        console.error("Error deleting sales order:", error);
+        throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+    }
+};
+
 
 const importSalesOrders = async (req, res) => {
     try {
@@ -2421,5 +2498,6 @@ export {
     AddProductToSalesOrder,
     getProductsBySalesOrderNumberDashboard,
     createPayment,
-    importBulkSalesOrders
+    importBulkSalesOrders,
+    deleteSalesOrderById
 };

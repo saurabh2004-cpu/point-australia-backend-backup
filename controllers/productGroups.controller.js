@@ -821,6 +821,13 @@ const getAllProductGroups = async (req, res, next) => {
         const productGroups = await ProductGroup.find()
             .populate('pricingGroup')
             .populate('products.product')
+            .populate({
+                path: 'products.product',
+                populate: {
+                    path: 'typesOfPacks',
+                    model: 'PacksType'
+                }
+            })
             .populate('commerceCategoriesOne')
             .populate('commerceCategoriesTwo')
             .populate('commerceCategoriesThree')

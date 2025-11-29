@@ -21,6 +21,8 @@ import {
     AddProductToSalesOrder,
     getProductsBySalesOrderNumberDashboard,
     createPayment,
+    // importBulkSalesOrdersm,
+    deleteSalesOrderById,
     importBulkSalesOrders
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
@@ -45,6 +47,7 @@ router.route('/get-products-by-sales-document-number-dashboard/:documentNumber')
 router.route('/update-sales-order/:id').put(verifyAdmin, updateSalesOrder);
 
 router.route('/delete-sales-order/:documentNumber').delete(verifyAdmin, deleteSalesOrder);
+
 
 router.route('/import-sales-orders').post(verifyAdmin, upload.single('salesOrders'), importBulkSalesOrders);
 
@@ -73,6 +76,8 @@ router.route('/export-sales-orders-by-document-number').get(exportSalesOrdersByD
 router.route('/add-product-to-sales-order').post(verifyAdmin, AddProductToSalesOrder);
 
 router.route('/create-payment').post(verifyJwt, createPayment);
+
+router.route('/delete-sales-order-by-id/:id').delete(verifyAdmin, deleteSalesOrderById);
 
 
 export default router
