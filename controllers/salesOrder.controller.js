@@ -2100,7 +2100,6 @@ const getRecentPurchasesByCustomer = async (req, res) => {
     }
 };
 
-
 const getSalesOrderByDocumentNumber = async (req, res) => {
     try {
         const salesOrder = await SalesOrder.findOne({ documentNumber: req.params.documentNumber }).lean();
