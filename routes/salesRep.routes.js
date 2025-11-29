@@ -38,7 +38,7 @@ router.route('/remove-customer-from-sales-rep/:id/:customerId').delete(removeCus
 
 router.route('/get-current-sales-rep').get(verifySalesRep, getCurrentSalesRep);
 
-router.route('/get-current-user/:id').get(verifySalesRep, getCurrentUser);
+router.route('/get-current-user/:id').get(getCurrentUser);
 
 router.route('/logout-sales-rep').post(verifySalesRep, logoutSalesRep);
 
