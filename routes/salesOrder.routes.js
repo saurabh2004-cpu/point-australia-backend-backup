@@ -55,7 +55,7 @@ router.route('/export-sales-orders').get(verifyAdmin, exportSalesOrders);
 
 router.route('/get-sales-stats').get(getSalesStats);
 
-router.route('/update-sales-order-item/:id').put(verifyAdmin, updateSalesOrderItem);
+router.route('/update-sales-order-item/:id/:documentNumber').put(verifyAdmin, updateSalesOrderItem);
 
 router.route('/get-latest-document-number').get(getLatestDocumentNumber);
 
@@ -77,7 +77,7 @@ router.route('/add-product-to-sales-order').post(verifyAdmin, AddProductToSalesO
 
 router.route('/create-payment').post(verifyJwt, createPayment);
 
-router.route('/delete-sales-order-by-id/:id').delete(verifyAdmin, deleteSalesOrderById);
+router.route('/delete-sales-order-by-id/:id/:documentNumber').delete(verifyAdmin, deleteSalesOrderById);
 
 
 export default router
