@@ -1495,6 +1495,8 @@ const updateSalesOrderItem = async (req, res) => {
         const { id, documentNumber } = req.params; // This will be the row _id
         const updateData = req.body;
 
+        delete req.body.deliveryVendor;
+        
         console.log("req.body update data", updateData);
 
         // Validate the ID format (assuming MongoDB ObjectId)
@@ -1562,9 +1564,13 @@ const updateSalesOrderItem = async (req, res) => {
         });
 
         // STEP 3: Calculate NEW item-level totals with updated data
+        // STEP 3: Calculate NEW item-level totals with updated data
         const newPackQuantity = parseFloat(updateData.packQuantity || existingSalesOrder.packQuantity);
         const newUnitsQuantity = parseFloat(updateData.unitsQuantity || existingSalesOrder.unitsQuantity);
-        const newAmount = parseFloat(updateData.amount || existingSalesOrder.amount);
+
+        // Use the ORIGINAL per-unit amount from the existing order, NOT from updateData
+        const newAmount = parseFloat(existingSalesOrder.amount); // Keep original per-unit price
+
         const newQuantity = newPackQuantity * newUnitsQuantity;
         const newItemSubTotal = newQuantity * newAmount;
 
