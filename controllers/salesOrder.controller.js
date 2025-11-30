@@ -122,44 +122,101 @@ const createSalesOrder = async (req, res) => {
 };
 
 const AddProductToSalesOrder = async (req, res) => {
-    const { date, documentNumber, customerName, salesChannel, trackingNumber, shippingAddress, billingAddress, customerPO, itemSku, unitsQuantity, packQuantity, packType, amount, comments, discountType, discountPercentages, finalAmount, isProductGroup } = req.body;
+    const {
+        date, documentNumber, customerName, customerNumber, salesChannel,
+        trackingNumber, shippingAddress, billingAddress, customerPO,
+        itemSku, unitsQuantity, packQuantity, packType, amount,
+        comments, discountType, discountPercentages, finalAmount,
+        isProductGroup, shippingRate
+    } = req.body;
 
-    console.log("req.body", req.body);
+    console.log("req.bodyyyy", req.body);
 
     try {
-        if (!date || !documentNumber || !customerName || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
+        if (!date || !documentNumber || !customerName || !customerNumber || !salesChannel || !shippingAddress || !billingAddress || !itemSku || !unitsQuantity || !packQuantity || !amount) {
             return res.json(new ApiResponse(400, null, "All Fields are required"));
         }
 
         let item = null;
         let product = null;
         let productGroup = null;
+        let taxable = false;
+        let taxPercentages = 0;
 
         // Handle product group vs individual product
         if (isProductGroup) {
-            // Find product group
             productGroup = await ProductGroup.findOne({ sku: itemSku });
             if (!productGroup) {
                 return res.json(new ApiResponse(400, null, "Product group not found"));
             }
             item = productGroup;
-
-            // For product groups, we don't update individual product stock
-            // The stock is managed at the product group level or individual products remain unchanged
+            taxable = productGroup.taxable || false;
+            taxPercentages = productGroup.taxPercentages || 0;
             console.log("Processing product group:", productGroup.name);
         } else {
-            // Find individual product
             product = await Product.findOne({ sku: itemSku });
             if (!product) {
                 return res.json(new ApiResponse(400, null, "Product not found"));
             }
             item = product;
+            taxable = product.taxable || false;
+            taxPercentages = product.taxPercentages || 0;
         }
 
-        const customer = await User.findOne({ customerName: customerName });
+        const customer = await User.findOne({ customerId: customerNumber });
         if (!customer) {
             return res.json(new ApiResponse(400, null, "Customer not found"));
         }
+
+        // STEP 1: Calculate subtotal, taxAmount, and totalAmount for this item
+        const itemSubTotal = parseFloat(unitsQuantity) * parseFloat(packQuantity) * parseFloat(amount);
+        let itemTaxAmount = 0;
+
+        if (taxable && taxPercentages > 0) {
+            itemTaxAmount = (itemSubTotal * taxPercentages) / 100;
+        }
+
+        const itemTotalAmount = itemSubTotal + itemTaxAmount;
+
+        console.log("Item calculations:", {
+            itemSubTotal,
+            itemTaxAmount,
+            itemTotalAmount
+        });
+
+        // STEP 2: Get existing totals from other items in the same document number
+        const existingOrdersWithSameDoc = await SalesOrder.find({
+            documentNumber: documentNumber,
+            itemSku: { $ne: itemSku } // Exclude current item if updating
+        });
+
+        let existingSubTotal = 0;
+        let existingTaxAmount = 0;
+        let existingTotalAmount = 0;
+        const existingShippingRate = shippingRate || 0;
+
+        existingOrdersWithSameDoc.forEach(order => {
+            existingSubTotal += order.subTotal || 0;
+            existingTaxAmount += order.taxAmount || 0;
+            existingTotalAmount += order.totalAmount || 0;
+        });
+
+        console.log("Existing totals:", {
+            existingSubTotal,
+            existingTaxAmount,
+            existingTotalAmount
+        });
+
+        // STEP 3: Calculate new cumulative totals
+        const newCumulativeSubTotal = existingSubTotal + itemSubTotal;
+        const newCumulativeTaxAmount = existingTaxAmount + itemTaxAmount;
+        const newCumulativeTotalAmount = newCumulativeSubTotal + newCumulativeTaxAmount + existingShippingRate;
+
+        console.log("New cumulative totals:", {
+            newCumulativeSubTotal,
+            newCumulativeTaxAmount,
+            newCumulativeTotalAmount
+        });
 
         // Check if the product already exists in this sales order
         const existingSalesOrder = await SalesOrder.findOne({
@@ -169,43 +226,73 @@ const AddProductToSalesOrder = async (req, res) => {
 
         let savedOrder;
         let oldQuantity = 0;
+        let oldItemSubTotal = 0;
+        let oldItemTaxAmount = 0;
 
         if (existingSalesOrder) {
             // Product already exists in this order - UPDATE it
             console.log("Existing sales order found, updating...");
 
-            // Store old quantity to adjust stock level (only for individual products)
+            // Store old values to adjust totals
+            oldItemSubTotal = existingSalesOrder.subTotal || 0;
+            oldItemTaxAmount = existingSalesOrder.taxAmount || 0;
+
             if (!isProductGroup) {
-                oldQuantity = existingSalesOrder.packQuantity * existingSalesOrder.unitsQuantity;
+                oldQuantity = parseFloat(existingSalesOrder.packQuantity) * parseFloat(existingSalesOrder.unitsQuantity);
             }
 
-            // Update the existing order
+            // Update the existing order with new item-level calculations
             existingSalesOrder.packType = packType;
             existingSalesOrder.packQuantity = packQuantity;
             existingSalesOrder.unitsQuantity = unitsQuantity;
             existingSalesOrder.amount = amount;
             existingSalesOrder.finalAmount = finalAmount || amount;
             existingSalesOrder.discountType = discountType || null;
-            existingSalesOrder.discountPercentages = discountPercentages || 0;
+            existingSalesOrder.discountPercentages = discountPercentages || '0';
             existingSalesOrder.comments = comments || '';
-            existingSalesOrder.trackingNumber = trackingNumber ?? '';
+            existingSalesOrder.trackingNumber = trackingNumber || '';
             existingSalesOrder.shippingAddress = shippingAddress;
             existingSalesOrder.billingAddress = billingAddress;
             existingSalesOrder.customerPO = customerPO;
-            existingSalesOrder.isProductGroup = isProductGroup || false;
+            existingSalesOrder.shippingRate = existingShippingRate;
+
+            // Set item-level totals
+            existingSalesOrder.subTotal = itemSubTotal;
+            existingSalesOrder.taxAmount = itemTaxAmount;
+            existingSalesOrder.totalAmount = itemTotalAmount;
 
             savedOrder = await existingSalesOrder.save();
 
-            console.log("Updated existing order", savedOrder);
-
-            // Adjust stock only for individual products (not for product groups)
+            // Adjust stock only for individual products
             if (!isProductGroup && product) {
-                const newQuantity = packQuantity * unitsQuantity;
+                const newQuantity = parseFloat(packQuantity) * parseFloat(unitsQuantity);
                 const stockAdjustment = oldQuantity - newQuantity;
                 product.stockLevel += stockAdjustment;
                 await product.save();
                 console.log("Updated stock for individual product:", product.sku, "New stock:", product.stockLevel);
             }
+
+            // STEP 4: Update all other orders with the same document number
+            const adjustedSubTotal = newCumulativeSubTotal - oldItemSubTotal;
+            const adjustedTaxAmount = newCumulativeTaxAmount - oldItemTaxAmount;
+            const adjustedTotalAmount = adjustedSubTotal + adjustedTaxAmount + existingShippingRate;
+
+            await SalesOrder.updateMany(
+                {
+                    documentNumber: documentNumber,
+                    _id: { $ne: savedOrder._id } // Don't update the current order again
+                },
+                {
+                    $set: {
+                        subTotal: adjustedSubTotal,
+                        taxAmount: adjustedTaxAmount,
+                        totalAmount: adjustedTotalAmount,
+                        shippingRate: existingShippingRate
+                    }
+                }
+            );
+
+            console.log("Updated all orders with document number:", documentNumber);
 
             return res.json(new ApiResponse(200, savedOrder, "Sales order updated successfully"));
 
@@ -214,24 +301,29 @@ const AddProductToSalesOrder = async (req, res) => {
             console.log("Creating new sales order entry...");
 
             const salesOrder = new SalesOrder({
-                date: date ? date : new Date().toISOString().split('T')[0],
+                date: date || new Date().toISOString().split('T')[0],
                 documentNumber: documentNumber,
+                customerNumber,
                 customerName,
                 salesChannel,
-                trackingNumber: trackingNumber ?? '',
+                trackingNumber: trackingNumber || '',
                 shippingAddress,
                 billingAddress,
                 customerPO,
-                itemSku: itemSku, // Fixed: was using 'sku' instead of 'itemSku'
+                itemSku: itemSku,
                 packQuantity,
                 packType,
                 unitsQuantity,
                 amount,
                 finalAmount: finalAmount || amount,
                 discountType: discountType || null,
-                discountPercentages: discountPercentages || 0,
+                discountPercentages: discountPercentages || '0',
                 comments: comments || '',
-                isProductGroup: isProductGroup || false
+                shippingRate: existingShippingRate,
+                // Set item-level totals for this new item
+                subTotal: itemSubTotal,
+                taxAmount: itemTaxAmount,
+                totalAmount: itemTotalAmount
             });
 
             savedOrder = await salesOrder.save();
@@ -242,13 +334,12 @@ const AddProductToSalesOrder = async (req, res) => {
 
             console.log("Saved new order", savedOrder);
 
-            // Check if NetTerms already exists for this document number
+            // Check if NetTerms already exists
             const existingNetTerms = await NetTerms.findOne({
                 salesOrderId: savedOrder._id
             });
 
             if (!existingNetTerms) {
-                // Create NetTerms only for the first item in the order
                 const netTermDate = savedOrder.date;
                 const netTermsDays = parseInt(customer.netTerms?.replace(/\D/g, '')) || 0;
                 const dueDate = AddDays(netTermDate, netTermsDays);
@@ -269,42 +360,57 @@ const AddProductToSalesOrder = async (req, res) => {
                 }
             }
 
-            // Deduct stock only for individual products (not for product groups)
+            // Deduct stock only for individual products
             if (!isProductGroup && product) {
-
-                const totalQuantity = unitsQuantity * packQuantity;
+                const totalQuantity = parseFloat(unitsQuantity) * parseFloat(packQuantity);
                 product.stockLevel -= totalQuantity;
                 await product.save();
                 console.log("Deducted stock for individual product:", product.sku, "New stock:", product.stockLevel);
-
-            } else if (isProductGroup) {
-
-                console.log("Product group order created - individual product stocks remain unchanged");
-                // For product groups,deduct stock from individual products
-
-                if (productGroup && productGroup.products) {
-                    for (const groupProduct of productGroup.products) {
-                        const individualProduct = await Product.findOne({ sku: groupProduct.product.sku });
-                        if (individualProduct) {
-                            const totalQuantity = unitsQuantity * packQuantity;
-                            individualProduct.stockLevel -= totalQuantity;
-                            await individualProduct.save();
-                            console.log(`Deducted stock for ${individualProduct.sku}, New stock: ${individualProduct.stockLevel}`);
-                        }
+            } else if (isProductGroup && productGroup && productGroup.products) {
+                // For product groups, deduct stock from individual products
+                for (const groupProduct of productGroup.products) {
+                    const individualProduct = await Product.findById(groupProduct.product);
+                    if (individualProduct) {
+                        const totalQuantity = parseFloat(unitsQuantity) * parseFloat(packQuantity);
+                        individualProduct.stockLevel -= totalQuantity;
+                        await individualProduct.save();
+                        console.log(`Deducted stock for ${individualProduct.sku}, New stock: ${individualProduct.stockLevel}`);
                     }
                 }
             }
+
+            // STEP 4: Update all orders with the same document number with cumulative totals
+            await SalesOrder.updateMany(
+                {
+                    documentNumber: documentNumber,
+                    _id: { $ne: savedOrder._id } // Don't update the just-created order
+                },
+                {
+                    $set: {
+                        subTotal: newCumulativeSubTotal,
+                        taxAmount: newCumulativeTaxAmount,
+                        totalAmount: newCumulativeTotalAmount,
+                        shippingRate: existingShippingRate
+                    }
+                }
+            );
+
+            // Also update the current order with cumulative totals
+            savedOrder.subTotal = newCumulativeSubTotal;
+            savedOrder.taxAmount = newCumulativeTaxAmount;
+            savedOrder.totalAmount = newCumulativeTotalAmount;
+            await savedOrder.save();
+
+            console.log("Updated all orders with cumulative totals for document number:", documentNumber);
 
             return res.json(new ApiResponse(200, savedOrder, "Sales order created successfully"));
         }
 
     } catch (error) {
-        console.error("Error in createSalesOrder:", error);
-        // Make sure ApiError is properly imported/defined
+        console.error("Error in AddProductToSalesOrder:", error);
         return res.json(new ApiResponse(500, null, error.message || "Internal server error"));
     }
 };
-
 
 const runWorker = (workerPath, workerData) => {
     return new Promise((resolve, reject) => {
@@ -353,19 +459,25 @@ const createBulkSalesOrder = async (req, res) => {
         card // Add card to destructuring
     } = req.body;
 
-    console.log("create bulk sales order body", req.body.card)
+    console.log("create bulk sales order bodyyyy", req.body)
 
-    const cart = await Cart.findOne({ customer: customer }).populate('cartItems.product cartItems.productGroup').exec();
+    const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
 
     console.log("cart items", cart.cartItems)
     console.log("cartitems product", cartItems[0].product)
 
     const items = cartItems.map(cartItem => {
-        // Extract product details
         const product = cartItem.product;
         const productGroup = cartItem.productGroup;
         const isProductGroup = !!productGroup;
+
+        // Calculate line item total first
+        const lineItemTotal = cartItem.amount * cartItem.totalQuantity;
+
+        // Calculate tax on the line item total
+        const taxPercentage = cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0;
+        const taxAmount = (lineItemTotal * taxPercentage) / 100;
 
         return {
             unitsQuantity: cartItem.unitsQuantity,
@@ -379,15 +491,22 @@ const createBulkSalesOrder = async (req, res) => {
             productName: product?.ProductName || '',
             eachPrice: cartItem?.product?.eachPrice || cartItem?.productGroup?.price || 0,
             taxable: cartItem?.product?.taxable || cartItem.productGroup?.taxable || false,
-            taxPercentage: cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0,
+            taxPercentage: cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || null,
+            taxAmount: taxAmount,
             type: isProductGroup ? 'group' : 'individual',
             product: isProductGroup ? '' : (product?._id?.toString() || ''),
             productGroup: isProductGroup ? productGroup._id.toString() : '',
-
         };
     });
 
-    console.log("transformed items", items);
+
+    const subTotal = parseFloat(items.reduce((total, item) => total + item.amount * item.totalQuantity, 0) * 100) / 100;
+    const taxAmount = parseFloat(items.reduce((total, item) => total + item.taxAmount, 0) * 100) / 100;
+    const shippingRate = parseFloat((customer?.defaultShippingRate || 0) * 100) / 100;
+    const totalAmount = parseFloat((subTotal + taxAmount + shippingRate) * 100) / 100;
+
+
+
 
     const session = await mongoose.startSession();
     session.startTransaction();
@@ -397,7 +516,7 @@ const createBulkSalesOrder = async (req, res) => {
         console.log(`Processing ${items?.length || 0} items...`);
 
         // Validate required fields
-        if (!date || !documentNumber || !customerName || !salesChannel ||
+        if (!date || !documentNumber || !customerName || !customer || !salesChannel ||
             !shippingAddress || !billingAddress || !items ||
             !Array.isArray(items) || items.length === 0) {
             await session.abortTransaction();
@@ -416,8 +535,7 @@ const createBulkSalesOrder = async (req, res) => {
         // Find customer
         const customerDoc = await User.findOne({
             $or: [
-                { customerName: customerName },
-                { _id: customer }
+                { customerId: customer.customerId },
             ]
         }).session(session);
 
@@ -589,7 +707,13 @@ const createBulkSalesOrder = async (req, res) => {
                     baseData: {
                         date,
                         documentNumber,
+                        subTotal,
+                        taxAmount,
+                        shippingRate,
+                        totalAmount,
+                        shippingRate,
                         customerName,
+                        customerNumber: customer,
                         customerId: customerDoc._id.toString(),
                         salesChannel,
                         trackingNumber: trackingNumber || '',
@@ -642,7 +766,14 @@ const createBulkSalesOrder = async (req, res) => {
 
             salesOrders = items.map(item => {
                 const baseOrder = {
-                    date, documentNumber, customerName,
+                    date,
+                    documentNumber,
+                    subTotal,
+                    taxAmount,
+                    shippingRate,
+                    totalAmount,
+                    customerName,
+                    customerNumber: customerDoc.customerId,
                     customer: customerDoc._id,
                     salesChannel, trackingNumber: trackingNumber || '',
                     shippingAddress, billingAddress,
@@ -846,7 +977,6 @@ const createBulkSalesOrder = async (req, res) => {
     }
 };
 
-
 // Get all sales orders with optional filtering
 const getSalesOrders = async (req, res) => {
     // await SalesOrder.deleteMany({});
@@ -968,7 +1098,6 @@ const getSalesOrderByCustomer = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
-
 
 //get products by-sales order
 const getProductsBySalesOrderNumber = async (req, res) => {
@@ -1303,7 +1432,12 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                     isProductGroup: 1,
                     imageUrl: 1,
                     createdAt: 1,
-                    creditCard: 1
+                    creditCard: 1,
+                    subTotal: 1,
+                    taxAmount: 1,
+                    shippingRate: 1,
+                    totalAmount: 1,
+                    customerNumber: 1
                 },
             },
         ]);
@@ -1953,9 +2087,9 @@ const getLatestDocumentNumber = async (req, res) => {
 const getRecentPurchasesByCustomer = async (req, res) => {
 
     try {
-        const customerName = req.user.customerName.trim();
+        const customerNumber = req.user.customerId.trim();
 
-        if (!customerName) {
+        if (!customerNumber) {
             return res.json(new ApiResponse(400, null, "Customer name is required"));
         }
 
@@ -1968,7 +2102,7 @@ const getRecentPurchasesByCustomer = async (req, res) => {
         console.log(`from: ${from}, to: ${to}, sortBy: ${sortBy}, sortOrder: ${sortOrder}`);
 
         // 🔹 Match conditions
-        let matchStage = { customerName };
+        let matchStage = { customerNumber };
 
         if (from && to) {
             matchStage.date = { $gte: from, $lte: to };
@@ -1980,13 +2114,6 @@ const getRecentPurchasesByCustomer = async (req, res) => {
 
         // 🔹 Sorting
         let sortStage = { createdAt: -1 };
-        // if (sortBy === "productName") {
-        //     sortStage = { "product.ProductName": sortOrder === "asc" ? 1 : -1 };
-        // } else if (sortBy === "price") {
-        //     sortStage = { totalAmount: sortOrder === "asc" ? 1 : -1 };
-        // } else if (sortBy == "date") {
-        //     sortStage = { date: sortOrder === "desc" ? -1 : 1 };
-        // }
 
         console.log("sort stage", sortStage)
 
@@ -2036,13 +2163,19 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     billingAddress: { $first: "$billingAddress" },
                     customerPO: { $first: "$customerPO" },
                     createdAt: { $first: "$createdAt" },
-
                     creditCard: { $first: "$creditCard" },
                     deliveryVendor: { $first: "$deliveryVendor" },
 
-                    // Sum all calculated amounts for this documentNumber
-                    totalAmount: { $sum: "$itemTotalAmount" },
-                    totalFinalAmount: { $sum: "$itemTotalFinalAmount" },
+                    // Get the cumulative totals from the first document (they should all be the same for same documentNumber)
+                    subTotal: { $first: "$subTotal" },
+                    taxAmount: { $first: "$taxAmount" },
+                    totalAmount: { $first: "$totalAmount" },
+                    shippingRate: { $first: "$shippingRate" },
+
+                    // Sum all calculated amounts for this documentNumber (for backward compatibility)
+                    calculatedTotalAmount: { $sum: "$itemTotalAmount" },
+                    calculatedTotalFinalAmount: { $sum: "$itemTotalFinalAmount" },
+
                     // Collect all items in this order
                     items: {
                         $push: {
@@ -2076,8 +2209,8 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     itemSku: 1,
                     packQuantity: 1,
                     unitsQuantity: 1,
-                    amount: "$totalAmount",
-                    finalAmount: "$totalFinalAmount",
+                    amount: "$calculatedTotalAmount", // For backward compatibility
+                    finalAmount: "$calculatedTotalFinalAmount", // For backward compatibility
                     createdAt: 1,
                     customerName: 1,
                     salesChannel: 1,
@@ -2085,15 +2218,23 @@ const getRecentPurchasesByCustomer = async (req, res) => {
                     shippingAddress: 1,
                     billingAddress: 1,
                     customerPO: 1,
-                    items: 1, // Include all items with their calculated totals
-                    itemCount: 1, // Number of items in this order
-                    creditCard: 1, // Include credit card in projection
+                    items: 1,
+                    itemCount: 1,
+                    creditCard: 1,
                     deliveryVendor: 1,
+
+                    // Return the cumulative totals from schema
+                    subTotal: 1,
+                    taxAmount: 1,
+                    totalAmount: 1,
+                    shippingRate: 1
                 },
             },
         ];
 
         const recentPurchases = await SalesOrder.aggregate(pipeline);
+
+        console.log("recent purchases", recentPurchases)
 
         // 🔹 Count unique total
         const totalPipeline = [

@@ -17,6 +17,10 @@ const SalesOrderSchema = new mongoose.Schema({
         required: true,
         trim: true
     },
+    customerNumber: {
+        type: String,
+        required: true
+    },
     salesChannel: {
         type: String,
         required: true
@@ -92,6 +96,22 @@ const SalesOrderSchema = new mongoose.Schema({
         min: 0
     },
     amount: {
+        type: Number,
+        default: 0
+    },
+    subTotal: {
+        type: Number,
+        default: 0
+    },
+    shippingRate: {
+        type: Number,
+        default: 0
+    },
+    totalAmount: {
+        type: Number,
+        default: 0
+    },
+    taxAmount: {
         type: Number,
         default: 0
     },

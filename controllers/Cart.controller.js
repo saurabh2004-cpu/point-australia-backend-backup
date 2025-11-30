@@ -905,6 +905,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 }
             ]);
 
+        console.log("car in paginated.cartItems", cart.cartItems)
+
         if (!cart) {
             return res.json(new ApiResponse(200, {
                 items: [],
@@ -996,7 +998,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 }
 
                 // Calculate tax for products
-                if (item.product.taxable && item.product.taxPercentages) {
+                if (item.product.taxable && item.product.taxPercentages > 0) {
                     const productSubtotal = itemQuantity * item.amount;
                     totalTax += (productSubtotal * item.product.taxPercentages) / 100;
                 }

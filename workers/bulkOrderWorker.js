@@ -398,7 +398,12 @@ const buildOrders = () => {
             const baseOrder = {
                 date: baseData.date,
                 documentNumber: baseData.documentNumber,
+                subTotal:baseData.subTotal.toFixed(2),
+                taxAmount: baseData.taxAmount.toFixed(2),
+                shippingRate: baseData.shippingRate.toFixed(2),
+                totalAmount: baseData.totalAmount.toFixed(2),
                 customerName: baseData.customerName,
+                customerNumber: baseData.customerNumber,
                 customer: baseData.customerId,
                 salesChannel: baseData.salesChannel,
                 trackingNumber: baseData.trackingNumber || '',
