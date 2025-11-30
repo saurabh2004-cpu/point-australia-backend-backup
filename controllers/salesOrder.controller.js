@@ -190,16 +190,16 @@ const AddProductToSalesOrder = async (req, res) => {
             itemSku: { $ne: itemSku } // Exclude current item if updating
         });
 
-        let existingSubTotal = 0;
-        let existingTaxAmount = 0;
-        let existingTotalAmount = 0;
-        const existingShippingRate = shippingRate || 0;
+        let existingSubTotal = existingOrdersWithSameDoc[0]?.subTotal || 0;
+        let existingTaxAmount = existingOrdersWithSameDoc[0]?.taxAmount || 0;
+        let existingTotalAmount = existingOrdersWithSameDoc[0]?.totalAmount || 0;
+        const existingShippingRate = existingOrdersWithSameDoc[0]?.shippingRate || 0;
 
-        existingOrdersWithSameDoc.forEach(order => {
-            existingSubTotal += order.subTotal || 0;
-            existingTaxAmount += order.taxAmount || 0;
-            existingTotalAmount += order.totalAmount || 0;
-        });
+        // existingOrdersWithSameDoc.forEach(order => {
+        //     existingSubTotal += order.subTotal || 0;
+        //     existingTaxAmount += order.taxAmount || 0;
+        //     existingTotalAmount += order.totalAmount || 0;
+        // });
 
         console.log("Existing totals:", {
             existingSubTotal,
