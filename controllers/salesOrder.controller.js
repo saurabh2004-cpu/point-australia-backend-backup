@@ -2231,7 +2231,7 @@ const exportSalesOrders = async (req, res) => {
         // Add data rows
         for (const order of salesOrders) {
 
-            // console.log("first sales order", salesOrders[0])
+            console.log("first sales order", salesOrders[0])
 
             const row = [
                 order.date,
@@ -2239,8 +2239,8 @@ const exportSalesOrders = async (req, res) => {
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress || order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || '',
-                order.billingAddress || order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || '',
+                order.shippingAddress instanceof Object ? order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip : order.shippingAddress,
+                order.billingAddress instanceof Object ? order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip : order.billingAddress,
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
@@ -2717,8 +2717,8 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress || order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || '',
-                order.billingAddress || order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || '',
+                order.shippingAddress instanceof Object ? order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip : order.shippingAddress,
+                order.billingAddress instanceof Object ? order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip : order.billingAddress,
                 order.customerPO || '',
                 order.customerPO || '',
                 order.itemSku || '',
@@ -2779,16 +2779,12 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
         // Add data rows
         for (const order of salesOrders) {
             // Handle address formatting - extract line one from address objects
-            const shippingAddressLineOne = 
-                order.shippingAddress?.shippingAddressLineOne ||
-                order.billingAddress ||
-                order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip
+            const shippingAddressLineOne =
+                order.billingAddress instanceof Object ? order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip : order.billingAddress
 
 
             const billingAddressLineOne =
-                order.billingAddress?.billingAddressLineOne ||
-                order.billingAddress ||
-                order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip
+                order.shippingAddress instanceof Object ? order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip : order.shippingAddress
 
 
             console.log("Shipping address", shippingAddressLineOne);
