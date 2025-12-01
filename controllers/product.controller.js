@@ -619,7 +619,8 @@ const getProductBySku = async (req, res) => {
             .populate('typesOfPacks', 'name');
 
         if (!product) {
-            throw new ApiError(404, "Product not found");
+            // throw new ApiError(404, "Product not found");
+            return new ApiResponse(404, null, "Product not found");
         }
 
         res.status(200).json(
