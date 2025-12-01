@@ -163,7 +163,10 @@ const AddProductToSalesOrder = async (req, res) => {
             taxPercentages = product.taxPercentages || 0;
         }
 
-        const customer = await User.findOne({ customerId: customerNumber });
+        let customer = await User.findOne({ customerId: customerNumber });
+        if (!customer) {
+            customer = await User.findOne({ _id: customerNumber });
+        }
         if (!customer) {
             return res.json(new ApiResponse(400, null, "Customer not found"));
         }
