@@ -59,7 +59,7 @@ const addNewCard = async (req, res) => {
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
 
-    console.log("req.body", req.body)
+    console.log("ne caed adding ", req.body)
 
     const existingCard = await CreditCards.aggregate([
         {
@@ -154,7 +154,7 @@ const addNewCard = async (req, res) => {
                     firstName: cardDetails.FirstName,
                     lastName: cardDetails.LastName,
                     fullName: cardDetails.CardDetails.Name,
-                    cardNumber: cardDetails.CardDetails.Number,
+                    cardNumber: cardNumber,
                     expiryMonth: cardDetails.CardDetails.ExpiryMonth,
                     expiryYear: cardDetails.CardDetails.ExpiryYear,
                     cardType: CardType,

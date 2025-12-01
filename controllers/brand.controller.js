@@ -160,8 +160,10 @@ export const importCommerceCategories = async (req, res) => {
         // Skip the header row
         const rows = data.slice(1);
 
-        // Use a Map to track processed brand-category combinations
+        // Use Maps to track processed combinations
+        const processedBrands = new Map();
         const processedCategories = new Map();
+        const processedSubCategories = new Map();
 
         // Process each row
         for (const [index, row] of rows.entries()) {
@@ -186,27 +188,43 @@ export const importCommerceCategories = async (req, res) => {
                 // --- PROCESS BRAND ---
                 let brandDoc = null;
                 if (brandName) {
-                    const brandSlug = slugify(brandName, { lower: true, strict: true });
-                    brandDoc = await Brand.findOne({
-                        name: { $regex: new RegExp(`^${brandName}$`, "i") }
-                    });
+                    const brandKey = brandName.toLowerCase();
 
-                    if (!brandDoc) {
-                        brandDoc = await Brand.create({
-                            name: brandName,
-                            slug: brandSlug
-                        });
-                        importStats.brandsCreated++;
-                        console.log(`✓ Created brand: ${brandName}`);
+                    // Check cache first
+                    if (processedBrands.has(brandKey)) {
+                        brandDoc = processedBrands.get(brandKey);
+                        console.log(`✓ Using cached brand: ${brandName}`);
                     } else {
-                        console.log(`✓ Found existing brand: ${brandName}`);
+                        const brandSlug = slugify(brandName, { lower: true, strict: true });
+
+                        // Find or create brand
+                        brandDoc = await Brand.findOne({
+                            $or: [
+                                { name: { $regex: new RegExp(`^${brandName}$`, "i") } },
+                                { slug: brandSlug }
+                            ]
+                        });
+
+                        if (!brandDoc) {
+                            brandDoc = await Brand.create({
+                                name: brandName,
+                                slug: brandSlug
+                            });
+                            importStats.brandsCreated++;
+                            console.log(`✓ Created brand: ${brandName}`);
+                        } else {
+                            console.log(`✓ Found existing brand: ${brandName}`);
+                        }
+
+                        // Cache the brand
+                        processedBrands.set(brandKey, brandDoc);
                     }
                 }
 
                 // --- PROCESS CATEGORY ---
                 let categoryDoc = null;
                 if (categoryName && brandDoc) {
-                    const categoryKey = `${brandDoc._id}-${categoryName}`;
+                    const categoryKey = `${brandDoc._id}-${categoryName.toLowerCase()}`;
 
                     // Check if we've already processed this category in this import session
                     if (processedCategories.has(categoryKey)) {
@@ -218,14 +236,16 @@ export const importCommerceCategories = async (req, res) => {
 
                         // Find existing category with proper brand reference
                         categoryDoc = await Category.findOne({
-                            name: { $regex: new RegExp(`^${categoryName}$`, "i") },
-                            brand: brandDoc._id  // This is crucial - link to brand
+                            $and: [
+                                { name: { $regex: new RegExp(`^${categoryName}$`, "i") } },
+                                { brand: brandDoc._id }
+                            ]
                         });
 
                         if (!categoryDoc) {
                             categoryDoc = await Category.create({
                                 name: categoryName,
-                                brand: brandDoc._id,  // Ensure brand is referenced
+                                brand: brandDoc._id,
                                 slug: categorySlug
                             });
                             importStats.categoriesCreated++;
@@ -241,24 +261,37 @@ export const importCommerceCategories = async (req, res) => {
 
                 // --- PROCESS SUBCATEGORY ---
                 if (subCategoryName && categoryDoc && brandDoc) {
-                    // CORRECTED: Subcategory slug should be brand-name/category-name/sub-category-name
-                    const subCategorySlug = `${categoryDoc.slug}/${slugify(subCategoryName, { lower: true, strict: true })}`;
+                    const subCategoryKey = `${categoryDoc._id}-${subCategoryName.toLowerCase()}`;
 
-                    const existingSubCategory = await SubCategory.findOne({
-                        name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
-                        category: categoryDoc._id
-                    });
-
-                    if (!existingSubCategory) {
-                        await SubCategory.create({
-                            name: subCategoryName,
-                            category: categoryDoc._id,
-                            slug: subCategorySlug
-                        });
-                        importStats.subCategoriesCreated++;
-                        console.log(`✓ Created subcategory: ${subCategoryName}`);
+                    // Check cache first
+                    if (processedSubCategories.has(subCategoryKey)) {
+                        console.log(`✓ Using cached subcategory: ${subCategoryName}`);
                     } else {
-                        console.log(`✓ Subcategory already exists: ${subCategoryName}`);
+                        // CORRECTED: Subcategory slug should be brand-name/category-name/sub-category-name
+                        const subCategorySlug = `${categoryDoc.slug}/${slugify(subCategoryName, { lower: true, strict: true })}`;
+
+                        // Find existing subcategory with proper category reference
+                        const existingSubCategory = await SubCategory.findOne({
+                            $and: [
+                                { name: { $regex: new RegExp(`^${subCategoryName}$`, "i") } },
+                                { category: categoryDoc._id }
+                            ]
+                        });
+
+                        if (!existingSubCategory) {
+                            await SubCategory.create({
+                                name: subCategoryName,
+                                category: categoryDoc._id, // This ensures parent category assignment
+                                slug: subCategorySlug
+                            });
+                            importStats.subCategoriesCreated++;
+                            console.log(`✓ Created subcategory: ${subCategoryName} for category: ${categoryName}`);
+
+                            // Cache the subcategory
+                            processedSubCategories.set(subCategoryKey, true);
+                        } else {
+                            console.log(`✓ Subcategory already exists: ${subCategoryName}`);
+                        }
                     }
                 }
 

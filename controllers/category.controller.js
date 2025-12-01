@@ -4,6 +4,8 @@ import ApiError from "../utils/apiError.js";
 import SubCategory from "../models/subCategory.schema.js";
 import Brand from "../models/brand.schema.js";
 import mongoose from "mongoose";
+import BrandPages from "../models/brandPages.schema.js";
+import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 
 
 const createCategory = async (req, res) => {
@@ -88,6 +90,12 @@ const getCategoryBySlug = async (req, res) => {
 }
 
 const getCategoryByBrandId = async (req, res) => {
+
+    // await Category.deleteMany({});
+    // await BrandPages.deleteMany({});
+    // await SubCategory.deleteMany({});
+    // await SubCategoryTwo.deleteMany({});
+
     try {
         const categories = await Category.aggregate([
             {

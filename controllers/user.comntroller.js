@@ -309,7 +309,7 @@ const updateContactPhoneAndStoreName = async (req, res) => {
         }
 
 
-        user.contactPhone = contactPhone;
+        user.CustomerPhoneNo = contactPhone;
         user.storeName = storeName;
         await user.save();
         res.json(new ApiResponse(200, user, "Contact phone and store name updated successfully"));

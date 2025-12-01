@@ -1496,7 +1496,7 @@ const updateSalesOrderItem = async (req, res) => {
         const updateData = req.body;
 
         delete req.body.deliveryVendor;
-        
+
         console.log("req.body update data", updateData);
 
         // Validate the ID format (assuming MongoDB ObjectId)
@@ -2230,20 +2230,23 @@ const exportSalesOrders = async (req, res) => {
 
         // Add data rows
         for (const order of salesOrders) {
+
+            // console.log("first sales order", salesOrders[0])
+
             const row = [
                 order.date,
                 order.documentNumber || '',
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || order.shippingAddress,
-                order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || order.billingAddress,
+                order.shippingAddress || order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || '',
+                order.billingAddress || order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || '',
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
                 order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
-                order.amount ? `${order.amount} ` : '0.00 ' // Add space after amount like in CSV
+                order.subTotal ? `${order.subTotal.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
             ];
 
             // Escape fields that contain commas by wrapping in quotes
@@ -2714,14 +2717,15 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || order.shippingAddress,
-                order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || order.billingAddress,
+                order.shippingAddress || order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip || '',
+                order.billingAddress || order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip || '',
+                order.customerPO || '',
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
                 order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
-                order.amount ? `${order.amount} ` : '0.00 ' // Add space after amount like in CSV
+                order.subTotal ? `${order.subTotal.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
             ];
 
             // Escape fields that contain commas by wrapping in quotes
@@ -2775,11 +2779,15 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
         // Add data rows
         for (const order of salesOrders) {
             // Handle address formatting - extract line one from address objects
-            const shippingAddressLineOne = order.shippingAddress?.shippingAddressLineOne ||
+            const shippingAddressLineOne = 
+                order.shippingAddress?.shippingAddressLineOne ||
+                order.billingAddress ||
                 order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip
 
 
-            const billingAddressLineOne = order.billingAddress?.billingAddressLineOne ||
+            const billingAddressLineOne =
+                order.billingAddress?.billingAddressLineOne ||
+                order.billingAddress ||
                 order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip
 
 
@@ -2799,7 +2807,7 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
                 // Convert pack quantity back to descriptive format
                 order.packQuantity === 1 || order.packQuantity === '1' ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
-                order.finalAmount ? `${order.finalAmount} ` : (order.amount ? `${order.amount} ` : '0.00 ') // Add space after amount like in CSV
+                order.subTotal ? `${order.subTotal.toFixed(2)} ` : (order.amount ? `${order.amount} ` : '0.00 ') // Add space after amount like in CSV
             ];
 
             // Escape fields that contain commas by wrapping in quotes
@@ -2833,11 +2841,14 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
 const createPayment = async (req, res) => {
     const { cardNumber, cvn, expiryMonth, expiryYear, firstName, fullName, lastName, totalAmount, invoiceReference } = req.body
 
-    console.log("req.body sale order", req.body);
+    console.log("req.body sale order card data", req.body);
     const apiKey = process.env.EWAY_API_KEY;
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
 
+    if (!cardNumber || !cvn || !expiryMonth || !expiryYear) {
+        return res.json(new ApiResponse(400, null, "Please Fill All Card Details"));
+    }
 
     try {
 
