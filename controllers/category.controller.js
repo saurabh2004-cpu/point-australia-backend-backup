@@ -194,14 +194,23 @@ const getCategoryByBrandSlug = async (req, res) => {
             {
                 $addFields: {
                     sortPriority: {
-                        $cond: [{ $eq: ["$sequence", 0] }, null, "$sequence"]
+                        $cond: [
+                            { $or: [{ $eq: ["$sequence", null] }, { $eq: ["$sequence", 0] }] },
+                            Number.MAX_SAFE_INTEGER, // Push null/0 to end
+                            "$sequence"
+                        ]
                     }
                 }
             },
             {
                 $sort: {
-                    sortPriority: -1,  // sort by sequence (non-zero first)
-                    createdAt: -1     // fallback: newest first
+                    sortPriority: 1,   // ✅ Sort ASCENDING (1, 2, 3...)
+                    createdAt: -1      // For items with same sequence, newest first
+                }
+            },
+            {
+                $project: {
+                    sortPriority: 0  // Remove temporary field from results
                 }
             }
         ]);
@@ -213,9 +222,7 @@ const getCategoryByBrandSlug = async (req, res) => {
         // Add hasChild field to each category
         const categoriesWithHasChild = await Promise.all(
             categories.map(async (category) => {
-                // Check if this category has any subcategories
                 const hasChild = await SubCategory.exists({ category: category._id });
-
                 return {
                     ...category,
                     hasChild: !!hasChild
@@ -228,7 +235,6 @@ const getCategoryByBrandSlug = async (req, res) => {
         throw new ApiError(500, error.message);
     }
 }
-
 
 export {
     createCategory,

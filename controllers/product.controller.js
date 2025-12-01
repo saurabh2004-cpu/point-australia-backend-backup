@@ -2531,7 +2531,6 @@ const getProductsByCategorySlugs = async (req, res) => {
 };
 
 
-
 const searchProducts = async (req, res) => {
     try {
         const {
