@@ -1492,24 +1492,24 @@ const updateSalesOrder = async (req, res) => {
 
 const updateSalesOrderItem = async (req, res) => {
     try {
-        const { id, documentNumber } = req.params; // This will be the row _id
+        const { id, documentNumber } = req.params;
         const updateData = req.body;
 
-        delete req.body.deliveryVendor;
+        delete updateData.deliveryVendor;
 
         console.log("req.body update data", updateData);
 
-        // Validate the ID format (assuming MongoDB ObjectId)
+        // Validate the ID format
         if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
             return res.json(new ApiResponse(400, null, "Invalid sales order item ID"));
         }
 
         // Validate required fields
-        if (updateData.packQuantity && updateData.packQuantity <= 0) {
+        if (updateData.packQuantity && parseFloat(updateData.packQuantity) <= 0) {
             return res.json(new ApiResponse(400, null, "Pack quantity must be greater than 0"));
         }
 
-        if (updateData.unitsQuantity && updateData.unitsQuantity <= 0) {
+        if (updateData.unitsQuantity && parseFloat(updateData.unitsQuantity) <= 0) {
             return res.json(new ApiResponse(400, null, "Units quantity must be greater than 0"));
         }
 
@@ -1521,12 +1521,12 @@ const updateSalesOrderItem = async (req, res) => {
 
         console.log("Existing sales order:", existingSalesOrder);
 
-        // STEP 2: Store old values for calculations
+        // STEP 2: Store old values
         const oldPackQuantity = parseFloat(existingSalesOrder.packQuantity);
         const oldUnitsQuantity = parseFloat(existingSalesOrder.unitsQuantity);
-        const oldAmount = parseFloat(existingSalesOrder.amount);
-        const oldQuantity = oldPackQuantity * oldUnitsQuantity;
-        const oldItemSubTotal = oldQuantity * oldAmount;
+        const perUnitPrice = parseFloat(existingSalesOrder.amount); // This is per-unit price
+        const oldTotalQuantity = oldPackQuantity * oldUnitsQuantity;
+        const oldItemSubTotal = perUnitPrice * oldTotalQuantity;
 
         // Get tax info from product or product group
         const itemSku = updateData.itemSku || existingSalesOrder.itemSku;
@@ -1548,7 +1548,7 @@ const updateSalesOrderItem = async (req, res) => {
             }
         }
 
-        // Calculate old tax amount
+        // Calculate old tax amount (based on total item amount)
         let oldItemTaxAmount = 0;
         if (taxable && taxPercentages > 0) {
             oldItemTaxAmount = (oldItemSubTotal * taxPercentages) / 100;
@@ -1557,23 +1557,22 @@ const updateSalesOrderItem = async (req, res) => {
         const oldItemTotalAmount = oldItemSubTotal + oldItemTaxAmount;
 
         console.log("Old item calculations:", {
-            oldQuantity,
+            oldTotalQuantity,
             oldItemSubTotal,
             oldItemTaxAmount,
-            oldItemTotalAmount
+            oldItemTotalAmount,
+            perUnitPrice
         });
 
-        // STEP 3: Calculate NEW item-level totals with updated data
-        // STEP 3: Calculate NEW item-level totals with updated data
+        // STEP 3: Calculate NEW item-level totals
         const newPackQuantity = parseFloat(updateData.packQuantity || existingSalesOrder.packQuantity);
         const newUnitsQuantity = parseFloat(updateData.unitsQuantity || existingSalesOrder.unitsQuantity);
 
-        // Use the ORIGINAL per-unit amount from the existing order, NOT from updateData
-        const newAmount = parseFloat(existingSalesOrder.amount); // Keep original per-unit price
+        // IMPORTANT: Keep the same per-unit price
+        const newTotalQuantity = newPackQuantity * newUnitsQuantity;
+        const newItemSubTotal = perUnitPrice * newTotalQuantity;
 
-        const newQuantity = newPackQuantity * newUnitsQuantity;
-        const newItemSubTotal = newQuantity * newAmount;
-
+        // Calculate tax on total item amount
         let newItemTaxAmount = 0;
         if (taxable && taxPercentages > 0) {
             newItemTaxAmount = (newItemSubTotal * taxPercentages) / 100;
@@ -1582,28 +1581,26 @@ const updateSalesOrderItem = async (req, res) => {
         const newItemTotalAmount = newItemSubTotal + newItemTaxAmount;
 
         console.log("New item calculations:", {
-            newQuantity,
+            newTotalQuantity,
             newItemSubTotal,
             newItemTaxAmount,
-            newItemTotalAmount
+            newItemTotalAmount,
+            perUnitPrice
         });
 
-        // STEP 4: Calculate the difference (adjustment)
+        // STEP 4: Calculate differences
         const subTotalDifference = newItemSubTotal - oldItemSubTotal;
         const taxAmountDifference = newItemTaxAmount - oldItemTaxAmount;
-        const totalAmountDifference = newItemTotalAmount - oldItemTotalAmount;
 
         console.log("Differences:", {
             subTotalDifference,
-            taxAmountDifference,
-            totalAmountDifference
+            taxAmountDifference
         });
 
         // STEP 5: Get current cumulative totals
-        const currentCumulativeSubTotal = existingSalesOrder.subTotal || 0;
-        const currentCumulativeTaxAmount = existingSalesOrder.taxAmount || 0;
-        const currentCumulativeTotalAmount = existingSalesOrder.totalAmount || 0;
-        const shippingRate = existingSalesOrder.shippingRate || 0;
+        const currentCumulativeSubTotal = parseFloat(existingSalesOrder.subTotal) || 0;
+        const currentCumulativeTaxAmount = parseFloat(existingSalesOrder.taxAmount) || 0;
+        const shippingRate = parseFloat(existingSalesOrder.shippingRate) || 0;
 
         // STEP 6: Calculate new cumulative totals
         const newCumulativeSubTotal = currentCumulativeSubTotal + subTotalDifference;
@@ -1617,15 +1614,13 @@ const updateSalesOrderItem = async (req, res) => {
         });
 
         // STEP 7: Update stock levels
-        const quantityDifference = newQuantity - oldQuantity;
+        const quantityDifference = newTotalQuantity - oldTotalQuantity;
 
         if (!isProductGroup && product) {
-            // For individual products
-            product.stockLevel -= quantityDifference; // Subtract if increased, add if decreased
+            product.stockLevel -= quantityDifference;
             await product.save();
             console.log("Updated stock for product:", product.sku, "Change:", -quantityDifference, "New stock:", product.stockLevel);
         } else if (isProductGroup && productGroup && productGroup.products) {
-            // For product groups, update each product in the group
             for (const groupProduct of productGroup.products) {
                 const individualProduct = await Product.findById(groupProduct.product);
                 if (individualProduct) {
@@ -1636,11 +1631,12 @@ const updateSalesOrderItem = async (req, res) => {
             }
         }
 
-        // STEP 8: Update the sales order with new data and cumulative totals
+        // STEP 8: Update the sales order
         const updatedSalesOrder = await SalesOrder.findByIdAndUpdate(
             id,
             {
                 ...updateData,
+                amount: perUnitPrice, // Keep per-unit price unchanged
                 subTotal: newCumulativeSubTotal,
                 taxAmount: newCumulativeTaxAmount,
                 totalAmount: newCumulativeTotalAmount,
@@ -1663,7 +1659,7 @@ const updateSalesOrderItem = async (req, res) => {
             await SalesOrder.updateMany(
                 {
                     documentNumber: documentNumber,
-                    _id: { $ne: id } // Don't update the current order again
+                    _id: { $ne: id }
                 },
                 {
                     $set: {
@@ -2246,7 +2242,7 @@ const exportSalesOrders = async (req, res) => {
                 // Convert pack quantity back to descriptive format
                 order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
-                order.subTotal ? `${order.subTotal.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
+                order.totalAmount ? `${order.totalAmount.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
             ];
 
             // Escape fields that contain commas by wrapping in quotes
@@ -2725,7 +2721,7 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
                 // Convert pack quantity back to descriptive format
                 order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
-                order.subTotal ? `${order.subTotal.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
+                order.totalAmount ? `${order.totalAmount.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
             ];
 
             // Escape fields that contain commas by wrapping in quotes
@@ -2803,7 +2799,7 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
                 // Convert pack quantity back to descriptive format
                 order.packQuantity === 1 || order.packQuantity === '1' ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
-                order.subTotal ? `${order.subTotal.toFixed(2)} ` : (order.amount ? `${order.amount} ` : '0.00 ') // Add space after amount like in CSV
+                order.totalAmount ? `${order.totalAmount.toFixed(2)} ` : (order.amount ? `${order.amount} ` : '0.00 ') // Add space after amount like in CSV
             ];
 
             // Escape fields that contain commas by wrapping in quotes

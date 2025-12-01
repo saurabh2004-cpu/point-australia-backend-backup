@@ -296,17 +296,17 @@ const updateContactPhoneAndStoreName = async (req, res) => {
             throw new ApiError(404, "User not found");
         }
 
-        const existingUserWithPhone = await User.findOne({
-            $or: [
-                { CustomerPhoneNo: contactPhone },
-                // { contactPhone: contactPhone }
-            ],
-            _id: { $ne: user._id }
-        });
+        // const existingUserWithPhone = await User.findOne({
+        //     $or: [
+        //         { CustomerPhoneNo: contactPhone },
+        //         // { contactPhone: contactPhone }
+        //     ],
+        //     _id: { $ne: user._id }
+        // });
 
-        if (existingUserWithPhone) {
-            return res.json(new ApiResponse(400, null, "Phone number already in use by another user"));
-        }
+        // if (existingUserWithPhone) {
+        //     return res.json(new ApiResponse(400, null, "Phone number already in use by another user"));
+        // }
 
 
         user.CustomerPhoneNo = contactPhone;

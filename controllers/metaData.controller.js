@@ -89,10 +89,10 @@ export const createMetaData = async (req, res) => {
 
 export const updateMetaData = async (req, res) => {
     try {
-        const { page } = req.params;
+        const { id } = req.params;
         const { title, description, keywords } = req.body;
 
-        const metaData = await MetaData.findOne({ page });
+        const metaData = await MetaData.findById(id);
 
         if (!metaData) {
             return res.json(new ApiResponse(404, null, `Meta data not found for page: ${page}`));
@@ -168,3 +168,5 @@ export const getBulkMetaData = async (req, res) => {
         });
     }
 };
+
+export const getMetaDataPageById = async (req, res) => {}

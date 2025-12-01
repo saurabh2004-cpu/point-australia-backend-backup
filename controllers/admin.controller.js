@@ -1512,7 +1512,7 @@ const exportUsersToCSV = async (req, res) => {
             }
             processedCustomerIds.add(user.customerId);
 
-        
+
             // Create contact combinations (from your import CSV structure)
             const contactCombinations = [];
 
@@ -2241,6 +2241,10 @@ const sendEmailOpt = async (req, res) => {
 
         if (!admin) {
             return res.json(new ApiResponse(404, null, "Admin not found"));
+        }
+
+        if (admin.status !== "ACTIVE") {
+            return res.json(new ApiResponse(400, null, "Admin account is not active"));
         }
 
         const otp = Math.floor(100000 + Math.random() * 900000).toString();
