@@ -603,7 +603,10 @@ const createBulkSalesOrder = async (req, res) => {
                 ]
             }).session(session).lean(),
             ProductGroup.find({ _id: { $in: allProductGroupIds } })
-                .populate('products')
+                .populate({
+                    path: 'products.product',
+                    select: '_id sku ProductName stockLevel eachPrice' // Select only needed fields
+                })
                 .session(session)
                 .lean()
         ]);
@@ -635,10 +638,16 @@ const createBulkSalesOrder = async (req, res) => {
                         name: g.name,
                         sku: g.sku,
                         products: g.products ? g.products.map(p => ({
-                            _id: p._id.toString(),
-                            sku: p.sku,
-                            ProductName: p.ProductName,
-                            stockLevel: p.stockLevel
+                            // Access the populated product
+                            product: p.product ? {
+                                _id: p.product._id.toString(),
+                                sku: p.product.sku,
+                                ProductName: p.product.ProductName,
+                                stockLevel: p.product.stockLevel
+                            } : null,
+                            packType: p.packType,
+                            packQuantity: p.packQuantity,
+                            unitsQuantity: p.unitsQuantity
                         })) : []
                     })),
                     chunkIndex: index

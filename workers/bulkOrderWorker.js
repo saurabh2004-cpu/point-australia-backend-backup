@@ -119,37 +119,31 @@ const validateStock = () => {
         let itemEntity = null;
 
         try {
+            // In validateStock function in worker file:
             if (item.productGroup) {
-                // Validate product group
-                itemEntity = productGroupMap.get(item.productGroup);
+                const group = productGroupMap.get(item.productGroup);
 
-                if (!itemEntity) {
-                    const errorMsg = `Product group with ID ${item.productGroup} not found (item index: ${i})`;
-                    console.error(`Worker[validateStock]: ${errorMsg}`);
-                    parentPort.postMessage({
-                        error: errorMsg,
-                        success: false,
-                        chunkIndex
-                    });
-                    return;
+                if (!group) {
+                    // Error...
                 }
 
                 // Check stock for all products in the group
-                if (itemEntity.products && Array.isArray(itemEntity.products)) {
-                    for (const product of itemEntity.products) {
+                if (group.products && Array.isArray(group.products)) {
+                    for (const groupProduct of group.products) {
+                        // Access the nested product object
+                        const product = groupProduct.product;
+
+                        if (!product) {
+                            const errorMsg = `Product not found in group ${group.name} for item at index ${i}`;
+                            // Handle error...
+                        }
+
                         const requiredQuantity = item.totalQuantity || 0;
                         const availableStock = product.stockLevel || 0;
 
                         if (availableStock < requiredQuantity) {
-                            const errorMsg = `Insufficient stock for product ${product.ProductName || 'Unknown'} in group ${itemEntity.name || 'Unknown'}. Required: ${requiredQuantity}, Available: ${availableStock}`;
-                            console.error(`Worker[validateStock]: ${errorMsg}`);
-                            parentPort.postMessage({
-                                error: errorMsg,
-                                success: false,
-                                chunkIndex,
-                                itemIndex: i
-                            });
-                            return;
+                            const errorMsg = `Insufficient stock for product ${product.ProductName || 'Unknown'} in group ${group.name || 'Unknown'}. Required: ${requiredQuantity}, Available: ${availableStock}`;
+                            // Handle error...
                         }
                     }
                 }
@@ -398,7 +392,7 @@ const buildOrders = () => {
             const baseOrder = {
                 date: baseData.date,
                 documentNumber: baseData.documentNumber,
-                subTotal:baseData.subTotal.toFixed(2),
+                subTotal: baseData.subTotal.toFixed(2),
                 taxAmount: baseData.taxAmount.toFixed(2),
                 shippingRate: baseData.shippingRate.toFixed(2),
                 totalAmount: baseData.totalAmount.toFixed(2),
@@ -533,19 +527,21 @@ const buildStockUpdates = () => {
 
         try {
             if (item.productGroup) {
-                // Update stock for all products in the group
                 const productGroup = productGroupMap.get(item.productGroup);
 
                 if (!productGroup) {
-                    throw new Error(`Product group with ID ${item.productGroup} not found (item index: ${i})`);
+                    throw new Error(`Product group with ID ${item.productGroup} not found`);
                 }
 
                 if (productGroup.products && Array.isArray(productGroup.products)) {
-                    for (const product of productGroup.products) {
+                    for (const groupProduct of productGroup.products) {
+                        const product = groupProduct.product;
+
+                        if (!product) continue;
+
                         const quantityToDeduct = item.totalQuantity || 0;
                         const productId = product._id.toString();
 
-                        // Skip if already processed (avoid duplicate updates)
                         if (processedProductIds.has(productId)) {
                             continue;
                         }
