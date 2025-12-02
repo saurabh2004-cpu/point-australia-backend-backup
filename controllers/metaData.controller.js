@@ -117,6 +117,20 @@ export const updateMetaData = async (req, res) => {
     }
 };
 
+export const getMetaDataPageById = async (req, res) => {
+    const { id } = req.params;
+
+
+    try {
+        const metaData = await MetaData.findById(id);
+        if (!metaData) {
+            return res.json(new ApiResponse(404, null, `Meta data not found for page: ${id}`));
+        }
+        res.json(new ApiResponse(200, metaData, "Meta data fetched successfully"));
+    } catch (error) {
+        throw new ApiError(500, "Server Error");
+    }
+}
 
 export const deleteMetaData = async (req, res) => {
     try {
@@ -139,7 +153,7 @@ export const deleteMetaData = async (req, res) => {
 
 export const getBulkMetaData = async (req, res) => {
     try {
-        const { pages } = req.body; 
+        const { pages } = req.body;
 
         if (!Array.isArray(pages) || pages.length === 0) {
             return res.status(400).json({
@@ -169,4 +183,3 @@ export const getBulkMetaData = async (req, res) => {
     }
 };
 
-export const getMetaDataPageById = async (req, res) => {}
