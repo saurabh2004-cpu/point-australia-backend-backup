@@ -13,7 +13,12 @@ const csvStorage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: csvStorage })
+const upload = multer({
+  storage: csvStorage,
+  limits: {
+    fileSize: 500 * 1024 * 1024 // 500 MB
+  }
+})
 
 //images upload
 const storage = multer.memoryStorage();
