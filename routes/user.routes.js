@@ -10,7 +10,8 @@ import {
     updateContactPhoneAndStoreName,
     sendPasswordResetEmail,
     changePassword,
-    changeEmailAddresses
+    changeEmailAddresses,
+    getUserByCustomerId
 } from "../controllers/user.comntroller.js";
 
 
@@ -35,5 +36,9 @@ router.route('/send-password-reset-email').post(sendPasswordResetEmail);
 router.route('/change-password').put(verifyUser, changePassword);
 
 router.route('/change-email-addresses').put(verifyUser, changeEmailAddresses);
+
+router.route('/get-user-by-customer-id/:customerId').get(getUserByCustomerId);
+
+
 
 export default router

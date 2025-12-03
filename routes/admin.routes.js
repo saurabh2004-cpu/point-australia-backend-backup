@@ -32,7 +32,8 @@ import {
     deleteAdmin,
     exportUnapprovedCustomersToCSV,
     sendEmailOpt,
-    verifyOtp
+    verifyOtp,
+    getLatestCustomerId
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -117,5 +118,6 @@ router.route('/send-email-opt').post(sendEmailOpt);
 
 router.route('/verify-otp').post(verifyOtp);
 
+router.route('/get-latest-customer-id').get(getLatestCustomerId);
 
 export default router

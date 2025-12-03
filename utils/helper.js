@@ -1,10 +1,11 @@
 import { Resend } from 'resend'
 import User from '../models/user.schema.js'
-import { s3 } from '../app.js'
+import { cloudfrontClient, s3 } from '../app.js'
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import dotenv from 'dotenv'
 import AdminEmails from '../models/adminEmail.schema.js'
+import { CreateInvalidationCommand } from '@aws-sdk/client-cloudfront'
 
 dotenv.config()
 
@@ -93,162 +94,92 @@ const parsePackTypes = async (typesOfPacksString) => {
 const resetPasswordEmailHtml = (resetLink) => {
     return `
     <!DOCTYPE html>
-    <html lang="en">
-    <head>
+        <html lang="en">
+        <head>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Password Reset</title>
-        <style>
-            * {
-                margin: 0;
-                padding: 0;
-                box-sizing: border-box;
-            }
-            
-            body {
-                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
-                line-height: 1.6;
-                color: #333;
-                background-color: #f8f9fa;
-                padding: 20px;
-            }
-            
-            .email-container {
-                max-width: 600px;
-                margin: 0 auto;
-                background-color: #ffffff;
-                border-radius: 12px;
-                box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-                overflow: hidden;
-            }
-            
-            .header {
-                background: linear-gradient(135deg, #2E2F7F, #4A4CA8);
-                color: white;
-                padding: 30px;
-                text-align: center;
-            }
-            
-            .header h1 {
-                font-size: 24px;
-                font-weight: 600;
-                margin-bottom: 5px;
-            }
-            
-            .header p {
-                font-size: 14px;
-                opacity: 0.9;
-            }
-            
-            .content {
-                padding: 40px 30px;
-                text-align: center;
-            }
-            
-            .message {
-                font-size: 16px;
-                color: #555;
-                margin-bottom: 30px;
-                line-height: 1.5;
-            }
-            
-            .reset-button {
-                display: inline-block;
-                background-color: #2E2F7F;
-                color: white !important;
-                text-decoration: none;
-                padding: 15px 35px;
-                border-radius: 8px;
-                font-size: 16px;
-                font-weight: 600;
-                text-transform: uppercase;
-                letter-spacing: 0.5px;
-                transition: all 0.3s ease;
-                box-shadow: 0 4px 15px rgba(46, 47, 127, 0.3);
-                border: none;
-                cursor: pointer;
-            }
-            
-            .reset-button:hover {
-                background-color: #252669;
-                transform: translateY(-2px);
-                box-shadow: 0 6px 20px rgba(46, 47, 127, 0.4);
-            }
-            
-            .reset-button:active {
-                transform: translateY(0);
-                box-shadow: 0 2px 10px rgba(46, 47, 127, 0.3);
-            }
-            
-            .footer {
-                background-color: #f8f9fa;
-                padding: 25px 30px;
-                text-align: center;
-                border-top: 1px solid #e9ecef;
-            }
-            
-            .footer p {
-                font-size: 12px;
-                color: #6c757d;
-                margin-bottom: 5px;
-            }
-            
-            .security-note {
-                background-color: #fff3cd;
-                border: 1px solid #ffeaa7;
-                border-radius: 6px;
-                padding: 15px;
-                margin: 25px 0;
-                font-size: 13px;
-                color: #856404;
-            }
-            
-            @media (max-width: 600px) {
-                .email-container {
-                    margin: 10px;
-                    border-radius: 8px;
-                }
-                
-                .header, .content, .footer {
-                    padding: 20px;
-                }
-                
-                .reset-button {
-                    padding: 12px 25px;
-                    font-size: 14px;
-                }
-            }
-        </style>
-    </head>
-    <body>
-        <div class="email-container">
-            <div class="header">
-                <h1>🔐 Password Reset</h1>
-                <p>Secure password reset request</p>
-            </div>
-            
-            <div class="content">
-                <p class="message">
-                    We received a request to reset your password.<br>
-                    Click the button below to create a new password.
-                </p>
-                
-                <a href="${resetLink}" class="reset-button">
-                    Reset Password
+        <title>Password Reset Request</title>
+        </head>
+        <body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
+
+        <table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8" style="font-family:'Open Sans',sans-serif;">
+        <tr>
+        <td>
+        <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f2f3f8; max-width:670px; margin:0 auto;">
+
+            <tr><td style="height:80px"></td></tr>
+
+            <!-- Logo -->
+            <tr>
+             <td style="text-align:center">
+                <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
+                <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" alt="logo" width="150" height="100">
                 </a>
+            </td>
+            </tr>
+
+            <tr><td style="height:20px"></td></tr>
+
+            <!-- Main Card -->
+            <tr>
+            <td>
+                <table align="center" width="95%" border="0" cellpadding="0" cellspacing="0" 
+                style="max-width:670px; background:#fff; border-radius:3px; text-align:center;">
                 
-                <div class="security-note">
-                    <strong>⚠️ Security Notice:</strong> This link expires in 1 hour for your security.
-                </div>
-            </div>
-            
-            <div class="footer">
-                <p>If you didn't request this password reset, please ignore this email.</p>
-                <p>Your password will remain unchanged.</p>
-            </div>
-        </div>
+                <tr><td style="height:40px"></td></tr>
+
+                <tr>
+                    <td style="padding:0 35px;">
+                    
+                    <h1 style="color:#1e1e2d; font-weight:500; margin:0; font-size:32px; font-family:'Rubik',sans-serif;">
+                        Password Recovery
+                    </h1>
+
+                    <p style="color:#455056; font-size:15px; line-height:24px; margin:20px 0 0;">
+                        Click the link below to change your password for <strong>Point Australia</strong>.<br>
+                        If you have any questions, feel free to call us on
+                        <a href="tel:07 5678 2010" style="color:#2d2b70; font-weight:600; text-decoration:none;">
+                        (07) 5678 2010
+                        </a>.
+                    </p>
+
+                    <!-- Reset Link Button -->
+                    <a 
+                        href=${resetLink}
+                        target="_blank" rel="noreferrer"
+                        style="background:#74adff; color:#fff; text-transform:uppercase; font-size:14px; padding:10px 24px; display:inline-block; border-radius:50px; font-weight:500; text-decoration:none; margin-top:35px;">
+                        Reset Password
+                    </a>
+
+                    </td>
+                </tr>
+
+                <tr><td style="height:40px"></td></tr>
+
+                </table>
+            </td>
+            </tr>
+
+            <tr><td style="height:20px"></td></tr>
+
+            <!-- Footer -->
+            <tr>
+            <td style="text-align:center;">
+                <p style="font-size:14px; color:rgba(69,80,86,0.74); line-height:18px; margin:0;">
+                © <strong>Point Australia</strong>
+                </p>
+            </td>
+            </tr>
+
+            <tr><td style="height:80px"></td></tr>
+
+        </table>
+        </td>
+        </tr>
+        </table>
+
         </body>
-        </html>`;
+</html>
+`;
 }
 
 
@@ -404,284 +335,95 @@ const htmlTemplate = `
   `;
 
 
-const buildRegistrationHtmlTemplate = (name, email) => {
+const buildRegistrationHtmlTemplate = (name, email, logo) => {
     return `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Welcome to Our Platform</title>
-    <style>
-        /* Reset styles */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
-            line-height: 1.6;
-            color: #333333;
-            background-color: #f6f6f6;
-            margin: 0;
-            padding: 0;
-        }
-        
-        .email-container {
-            max-width: 600px;
-            margin: 0 auto;
-            background-color: #ffffff;
-            border-radius: 8px;
-            overflow: hidden;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-        }
-        
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            padding: 30px 20px;
-            text-align: center;
-            color: white;
-        }
-        
-        .header h1 {
-            font-size: 28px;
-            margin-bottom: 10px;
-            font-weight: bold;
-        }
-        
-        .header p {
-            font-size: 16px;
-            opacity: 0.9;
-        }
-        
-        .content {
-            padding: 40px 30px;
-        }
-        
-        .welcome-text {
-            font-size: 18px;
-            margin-bottom: 25px;
-            color: #333;
-            line-height: 1.8;
-        }
-        
-        .highlight {
-            color: #667eea;
-            font-weight: bold;
-        }
-        
-        .user-info {
-            background-color: #f8f9fa;
-            border-left: 4px solid #667eea;
-            padding: 20px;
-            margin: 25px 0;
-            border-radius: 4px;
-        }
-        
-        .info-item {
-            margin-bottom: 8px;
-            font-size: 15px;
-        }
-        
-        .info-label {
-            font-weight: bold;
-            color: #555;
-        }
-        
-        .next-steps {
-            background-color: #e8f4fd;
-            border-radius: 8px;
-            padding: 25px;
-            margin: 30px 0;
-        }
-        
-        .next-steps h3 {
-            color: #2c5aa0;
-            margin-bottom: 15px;
-            font-size: 18px;
-        }
-        
-        .steps-list {
-            list-style: none;
-        }
-        
-        .steps-list li {
-            margin-bottom: 12px;
-            padding-left: 25px;
-            position: relative;
-        }
-        
-        .steps-list li:before {
-            content: "✓";
-            position: absolute;
-            left: 0;
-            color: #28a745;
-            font-weight: bold;
-        }
-        
-        .cta-button {
-            display: inline-block;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 14px 35px;
-            text-decoration: none;
-            border-radius: 5px;
-            font-weight: bold;
-            font-size: 16px;
-            margin: 20px 0;
-            text-align: center;
-        }
-        
-        .support-section {
-            text-align: center;
-            margin-top: 30px;
-            padding-top: 20px;
-            border-top: 1px solid #eaeaea;
-        }
-        
-        .support-text {
-            color: #666;
-            font-size: 14px;
-            margin-bottom: 15px;
-        }
-        
-        .footer {
-            background-color: #2c3e50;
-            color: #ecf0f1;
-            padding: 25px 20px;
-            text-align: center;
-        }
-        
-        .footer p {
-            margin-bottom: 10px;
-            font-size: 13px;
-        }
-        
-        .social-links {
-            margin: 15px 0;
-        }
-        
-        .social-links a {
-            display: inline-block;
-            margin: 0 10px;
-            color: #ecf0f1;
-            text-decoration: none;
-            font-size: 13px;
-        }
-        
-        .company-info {
-            font-size: 12px;
-            color: #bdc3c7;
-            margin-top: 15px;
-        }
-        
-        @media only screen and (max-width: 600px) {
-            .content {
-                padding: 30px 20px;
-            }
-            
-            .header h1 {
-                font-size: 24px;
-            }
-            
-            .welcome-text {
-                font-size: 16px;
-            }
-            
-            .cta-button {
-                display: block;
-                margin-left: auto;
-                margin-right: auto;
-            }
-        }
-    </style>
-</head>
-<body>
-    <div class="email-container">
-        <!-- Header Section -->
-        <div class="header">
-            <h1>Welcome Aboard! 🎉</h1>
-            <p>Your account has been successfully created</p>
-        </div>
-        
-        <!-- Main Content -->
-        <div class="content">
-            <p class="welcome-text">
-                Hello <span class="highlight">${name}</span>,
-            </p>
-            
-            <p class="welcome-text">
-                Thank you for registering with us! We're excited to have you join our community. 
-                Your account has been successfully created and you're now ready to explore all the features we offer.
-            </p>
-            
-            <!-- User Information -->
-            <div class="user-info">
-                <div class="info-item">
-                    <span class="info-label">Full Name:</span> ${name}
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Email Address:</span> ${email}
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Registration Date:</span> ${new Date().toLocaleDateString('en-US', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-    })}
-                </div>
-            </div>
-            
-            <!-- Next Steps -->
-            <div class="next-steps">
-                <h3>🚀 Get Started</h3>
-                <ul class="steps-list">
-                    <li>Complete your profile setup</li>
-                    <li>Explore our platform features</li>
-                    <li>Connect with other members</li>
-                    <li>Check out our getting started guide</li>
-                </ul>
-            </div>
-            
-            <!-- CTA Button -->
-            <div style="text-align: center;">
-                <a href="#" class="cta-button">Access Your Account</a>
-            </div>
-            
-            <!-- Support Section -->
-            <div class="support-section">
-                <p class="support-text">
-                    Need help? Our support team is here for you
+            <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="UTF-8">
+        <title>Wholesale Access Request Received</title>
+        </head>
+        <body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
+
+        <table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8" style="font-family:'Open Sans',sans-serif;">
+        <tr>
+        <td>
+        <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width:670px; background-color:#f2f3f8;">
+            <tr><td style="height:80px"></td></tr>
+
+            <tr>
+            <td style="text-align:center">
+                <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
+                <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" alt="logo" width="150" height="100">
+                </a>
+            </td>
+            </tr>
+
+            <tr><td style="height:20px"></td></tr>
+
+            <tr>
+            <td>
+                <table align="center" width="95%" border="0" cellpadding="0" cellspacing="0"
+                style="max-width:670px; background:#ffffff; border-radius:3px; text-align:center;">
+                <tr><td style="height:40px"></td></tr>
+
+                <tr>
+                    <td style="padding:0 35px">
+                    <h1 style="font-size:32px; font-weight:500; margin:0; color:#1e1e2d; font-family:'Rubik',sans-serif;">
+                        Wholesale Access Request Received
+                    </h1>
+
+                    <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
+                        <strong>Thank you for registering your interest!</strong><br>
+                        We have received your registration form and are reviewing your information.<br>
+                        We will get back to you shortly with your login credentials.
+                    </p>
+
+                    <a href="https://www.pointaustralia.com.au/contact-us" target="_blank" rel="noreferrer"
+                        style="background:#74adff; color:#fff; text-transform:uppercase; font-size:14px;
+                        padding:10px 24px; margin-top:35px; display:inline-block; border-radius:50px;
+                        font-weight:500; text-decoration:none;">
+                        Contact Us
+                    </a>
+
+                    <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
+                        If you have questions or need additional information, please contact us using the link above.
+                    </p>
+                    </td>
+                </tr>
+
+                <tr><td style="height:40px"></td></tr>
+                </table>
+            </td>
+            </tr>
+
+            <tr><td style="height:20px"></td></tr>
+
+            <tr>
+            <td style="text-align:center">
+                <p style="font-size:14px; color:rgba(69,80,86,0.74); margin:0;">
+                © <strong>Point Australia</strong>
                 </p>
-                <p style="color: #666; font-size: 14px;">
-                    Email: support@yourcompany.com<br>
-                    Phone: +1 (555) 123-4567
-                </p>
-            </div>
-        </div>
-        
-        <!-- Footer -->
-        <div class="footer">
-            <p>Follow us on social media</p>
-            <div class="social-links">
-                <a href="#">Twitter</a>
-                <a href="#">Facebook</a>
-                <a href="#">LinkedIn</a>
-                <a href="#">Instagram</a>
-            </div>
-            <p class="company-info">
-                © ${new Date().getFullYear()} Your Company Name. All rights reserved.<br>
-                123 Business Street, City, State 12345<br>
-                <a href="#" style="color: #bdc3c7; text-decoration: underline;">Unsubscribe</a> | 
-                <a href="#" style="color: #bdc3c7; text-decoration: underline;">Privacy Policy</a>
-            </p>
-        </div>
-    </div>
-</body>
-</html>
+            </td>
+            </tr>
+
+            <tr>
+            <td style="height:80px; text-align:center; color:rgba(69,80,86,0.74); font-size:14px; line-height:20px;">
+                This email was sent because you filled in a form requesting access to become a new customer with
+                <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer" style="color:#455056">
+                Point Australia.
+                </a>
+            </td>
+            </tr>
+
+        </table>
+        </td>
+        </tr>
+        </table>
+
+        </body>
+        </html>
+
     `;
 }
 
@@ -699,574 +441,191 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
         summary
     } = orderDetails;
 
-    // Calculate totals
-    const orderSubtotal = savedOrders.reduce((sum, order) => sum + (order.amount || 0), 0);
-    const totalTax = savedOrders.reduce((sum, order) => {
-        if (order.taxable && order.taxPercentages > 0) {
-            return sum + (order.amount * (order.taxPercentages / 100));
-        }
-        return sum;
-    }, 0);
-    const orderTotal = orderSubtotal + totalTax;
+    // Calculate totals from saved orders
+    const orderSubtotal = savedOrders.length > 0 ? savedOrders[0].subTotal : 0;
+    const shippingRate = savedOrders.length > 0 ? savedOrders[0].shippingRate : 0;
+    const taxAmount = savedOrders.length > 0 ? savedOrders[0].taxAmount : 0;
+    const totalAmount = savedOrders.length > 0 ? savedOrders[0].totalAmount : 0;
 
-    // Group orders by type for better organization
-    const individualOrders = savedOrders.filter(order => order.type === 'individual');
-    const groupOrders = savedOrders.filter(order => order.type === 'group');
+    // Calculate discount (if totalAmount doesn't match subTotal + shipping + tax, there's a discount)
+    const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
+    const discountAmount = calculatedTotal - totalAmount;
 
-    // Format address function
-    const formatAddress = (address) => {
-        if (typeof address === 'string') return address;
-        if (address && typeof address === 'object') {
-            const lines = [
-                address.shippingAddressLineOne || address.billingAddressLineOne,
-                address.shippingAddressLineTwo || address.billingAddressLineTwo,
-                address.shippingAddressLineThree || address.billingAddressLineThree,
-                `${address.shippingCity || address.billingCity || ''} ${address.shippingState || address.billingState || ''} ${address.shippingZip || address.billingZip || ''}`.trim(),
-                address.shippingCountry || address.billingCountry
-            ].filter(line => line && line.trim() !== '');
 
-            return lines.join('<br>');
-        }
-        return 'Not specified';
-    };
+
+
 
     return `
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bulk Sales Orders Confirmation</title>
-    <style>
-        /* Reset styles */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
-            line-height: 1.6;
-            color: #333333;
-            background-color: #f6f6f6;
-            margin: 0;
-            padding: 0;
-        }
-        
-        .email-container {
-            max-width: 800px;
-            margin: 0 auto;
-            background-color: #ffffff;
-            border-radius: 8px;
-            overflow: hidden;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-        }
-        
-        .header {
-            background: linear-gradient(135deg, #2c5aa0 0%, #1e3d72 100%);
-            padding: 30px 20px;
-            text-align: center;
-            color: white;
-        }
-        
-        .header h1 {
-            font-size: 28px;
-            margin-bottom: 10px;
-            font-weight: bold;
-        }
-        
-        .header p {
-            font-size: 16px;
-            opacity: 0.9;
-        }
-        
-        .order-number {
-            background: rgba(255,255,255,0.1);
-            display: inline-block;
-            padding: 8px 20px;
-            border-radius: 20px;
-            margin-top: 10px;
-            font-weight: bold;
-        }
-        
-        .bulk-badge {
-            background: #28a745;
-            color: white;
-            padding: 4px 12px;
-            border-radius: 12px;
-            font-size: 12px;
-            font-weight: bold;
-            margin-left: 10px;
-        }
-        
-        .content {
-            padding: 40px 30px;
-        }
-        
-        .section {
-            margin-bottom: 30px;
-        }
-        
-        .section-title {
-            color: #2c5aa0;
-            border-bottom: 2px solid #2c5aa0;
-            padding-bottom: 8px;
-            margin-bottom: 15px;
-            font-size: 18px;
-            font-weight: bold;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-        
-        .order-summary-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 25px;
-        }
-        
-        .summary-card {
-            background: #f8f9fa;
-            padding: 15px;
-            border-radius: 6px;
-            text-align: center;
-            border: 1px solid #e0e0e0;
-        }
-        
-        .summary-number {
-            font-size: 24px;
-            font-weight: bold;
-            color: #2c5aa0;
-            margin-bottom: 5px;
-        }
-        
-        .summary-label {
-            font-size: 14px;
-            color: #666;
-        }
-        
-        .info-card {
-            background: #f8f9fa;
-            padding: 15px;
-            border-radius: 6px;
-            border-left: 4px solid #2c5aa0;
-            margin-bottom: 10px;
-        }
-        
-        .info-label {
-            font-weight: bold;
-            color: #555;
-            font-size: 14px;
-            margin-bottom: 5px;
-        }
-        
-        .info-value {
-            color: #333;
-            font-size: 15px;
-        }
-        
-        /* Items Table */
-        .items-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 20px 0;
-            background: white;
-            font-size: 14px;
-        }
-        
-        .items-table th {
-            background: #2c5aa0;
-            color: white;
-            padding: 12px 10px;
-            text-align: left;
-            font-weight: bold;
-        }
-        
-        .items-table td {
-            padding: 10px 10px;
-            border-bottom: 1px solid #e0e0e0;
-        }
-        
-        .items-table tr:hover {
-            background: #f8f9fa;
-        }
-        
-        .text-right {
-            text-align: right;
-        }
-        
-        .text-center {
-            text-align: center;
-        }
-        
-        .type-badge {
-            padding: 2px 8px;
-            border-radius: 10px;
-            font-size: 11px;
-            font-weight: bold;
-        }
-        
-        .type-individual {
-            background: #e3f2fd;
-            color: #1976d2;
-        }
-        
-        .type-group {
-            background: #f3e5f5;
-            color: #7b1fa2;
-        }
-        
-        /* Totals Section */
-        .totals-section {
-            background: #f8f9fa;
-            padding: 20px;
-            border-radius: 6px;
-            margin: 25px 0;
-        }
-        
-        .total-row {
-            display: flex;
-            justify-content: space-between;
-            padding: 8px 0;
-            border-bottom: 1px solid #e0e0e0;
-        }
-        
-        .total-row:last-child {
-            border-bottom: none;
-            font-weight: bold;
-            font-size: 18px;
-            color: #2c5aa0;
-        }
-        
-        .grand-total {
-            font-size: 20px;
-            font-weight: bold;
-            color: #2c5aa0;
-        }
-        
-        /* Address Section */
-        .address-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-        }
-        
-        .address-card {
-            background: #f8f9fa;
-            padding: 15px;
-            border-radius: 6px;
-            border: 1px solid #e0e0e0;
-        }
-        
-        .address-title {
-            font-weight: bold;
-            color: #2c5aa0;
-            margin-bottom: 10px;
-            font-size: 16px;
-        }
-        
-        /* Comments Section */
-        .comments-section {
-            background: #fff8e1;
-            padding: 20px;
-            border-radius: 6px;
-            border-left: 4px solid #ffc107;
-        }
-        
-        .comments-title {
-            font-weight: bold;
-            color: #333;
-            margin-bottom: 10px;
-        }
-        
-        .cta-section {
-            text-align: center;
-            margin: 30px 0;
-            padding: 25px;
-            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-            border-radius: 8px;
-        }
-        
-        .cta-button {
-            display: inline-block;
-            background: linear-gradient(135deg, #2c5aa0 0%, #1e3d72 100%);
-            color: white;
-            padding: 14px 35px;
-            text-decoration: none;
-            border-radius: 5px;
-            font-weight: bold;
-            font-size: 16px;
-            margin: 10px;
-        }
-        
-        .support-section {
-            text-align: center;
-            margin-top: 30px;
-            padding-top: 20px;
-            border-top: 1px solid #eaeaea;
-        }
-        
-        .support-text {
-            color: #666;
-            font-size: 14px;
-            margin-bottom: 15px;
-        }
-        
-        .footer {
-            background-color: #2c3e50;
-            color: #ecf0f1;
-            padding: 25px 20px;
-            text-align: center;
-        }
-        
-        .footer p {
-            margin-bottom: 10px;
-            font-size: 13px;
-        }
-        
-        .company-info {
-            font-size: 12px;
-            color: #bdc3c7;
-            margin-top: 15px;
-        }
-        
-        @media only screen and (max-width: 600px) {
-            .content {
-                padding: 20px 15px;
-            }
-            
-            .order-summary-grid {
-                grid-template-columns: repeat(2, 1fr);
-            }
-            
-            .address-grid {
-                grid-template-columns: 1fr;
-            }
-            
-            .items-table {
-                font-size: 12px;
-            }
-            
-            .items-table th,
-            .items-table td {
-                padding: 6px 8px;
-            }
-            
-            .header h1 {
-                font-size: 24px;
-            }
-            
-            .cta-button {
-                display: block;
-                margin: 10px auto;
-            }
-        }
-    </style>
+<meta charset="UTF-8">
+<title>Order Confirmation Email</title>
 </head>
-<body>
-    <div class="email-container">
-        <!-- Header Section -->
-        <div class="header">
-            <h1>Bulk Sales Orders Confirmed 🚀</h1>
-            <p>Multiple orders have been successfully processed</p>
-            <div class="order-number">
-                Master Order #${documentNumber}
-                <span class="bulk-badge">${savedOrders.length} Orders</span>
-            </div>
-        </div>
-        
-        <!-- Main Content -->
-        <div class="content">
-            <!-- Order Summary -->
-            <div class="section">
-                <h2 class="section-title">
-                    Order Summary
-                    <span style="font-size: 14px; color: #666;">Total: ${savedOrders.length} items</span>
-                </h2>
-                
-                <div class="order-summary-grid">
-                    <div class="summary-card">
-                        <div class="summary-number">${individualOrders.length}</div>
-                        <div class="summary-label">Individual Products</div>
-                    </div>
-                    <div class="summary-card">
-                        <div class="summary-number">${groupOrders.length}</div>
-                        <div class="summary-label">Product Groups</div>
-                    </div>
-                    <div class="summary-card">
-                        <div class="summary-number">$${orderSubtotal.toFixed(2)}</div>
-                        <div class="summary-label">Subtotal</div>
-                    </div>
-                    <div class="summary-card">
-                        <div class="summary-number">$${orderTotal.toFixed(2)}</div>
-                        <div class="summary-label">Grand Total</div>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Order Information -->
-            <div class="section">
-                <h2 class="section-title">Order Details</h2>
-                <div class="order-summary-grid">
-                    <div class="info-card">
-                        <div class="info-label">Master Order Number</div>
-                        <div class="info-value">${documentNumber}</div>
-                    </div>
-                    <div class="info-card">
-                        <div class="info-label">Order Date</div>
-                        <div class="info-value">${new Date(date).toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-    })}</div>
-                    </div>
-                    <div class="info-card">
-                        <div class="info-label">Customer Name</div>
-                        <div class="info-value">${customerName}</div>
-                    </div>
-                    <div class="info-card">
-                        <div class="info-label">Sales Channel</div>
-                        <div class="info-value">${salesChannel}</div>
-                    </div>
-                    ${trackingNumber ? `
-                    <div class="info-card">
-                        <div class="info-label">Tracking Number</div>
-                        <div class="info-value">${trackingNumber}</div>
-                    </div>
-                    ` : ''}
-                    ${customerPO ? `
-                    <div class="info-card">
-                        <div class="info-label">Customer PO</div>
-                        <div class="info-value">${customerPO}</div>
-                    </div>
-                    ` : ''}
-                </div>
-            </div>
-            
-            <!-- Order Items -->
-            <div class="section">
-                <h2 class="section-title">Order Items (${savedOrders.length} Items)</h2>
-                <table class="items-table">
-                    <thead>
-                        <tr>
-                            <th>Type</th>
-                            <th>SKU</th>
-                            <th>Product Name</th>
-                            <th>Pack Type</th>
-                            <th class="text-right">Quantity</th>
-                            <th class="text-right">Unit Price</th>
-                            <th class="text-right">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${savedOrders.map(order => {
-        const unitPrice = order.amount / (order.packQuantity * order.unitsQuantity);
-        const typeClass = order.type === 'individual' ? 'type-individual' : 'type-group';
-        const typeLabel = order.type === 'individual' ? 'Product' : 'Group';
+<body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
 
-        return `
-                        <tr>
-                            <td>
-                                <span class="type-badge ${typeClass}">${typeLabel}</span>
-                            </td>
-                            <td>${order.itemSku}</td>
-                            <td>${order.productName || 'Product'}</td>
-                            <td>${order.packType || 'Standard'}</td>
-                            <td class="text-right">${order.packQuantity || 1} × ${order.unitsQuantity || 1}</td>
-                            <td class="text-right">$${unitPrice.toFixed(2)}</td>
-                            <td class="text-right">$${(order.amount || 0).toFixed(2)}</td>
-                        </tr>
-                            `;
-    }).join('')}
-                    </tbody>
-                </table>
-            </div>
+<table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8" style="font-family:'Open Sans',sans-serif;">
+<tr>
+<td>
+  <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f2f3f8; max-width:670px; margin:0 auto;">
+
+    <tr><td style="height:80px"></td></tr>
+
+    <tr>
+      <td style="text-align:center">
+        <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
+          <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" width="150" height="100" alt="logo">
+        </a>
+      </td>
+    </tr>
+
+    <tr><td style="height:20px"></td></tr>
+
+    <tr>
+      <td>
+        <table align="center" width="95%" border="0" cellpadding="0" cellspacing="0" style="max-width:670px; background:#fff; border-radius:3px; text-align:center;">
+
+          <tr><td style="height:40px"></td></tr>
+
+          <tr>
+            <td style="padding:0 35px;">
+              <h1 style="font-family:'Rubik',sans-serif; color:#1e1e2d; font-weight:500; margin:0; font-size:32px;">
+                Order Received
+              </h1>
+
+              <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
+                Dear ${customerName || 'N/A'},<br>
+                We have received your order and we are working on it. You can find your order details on your account history.<br><br>
+
+                Please 
+                <a href="https://www.pointaustralia.com.au/app/checkout.ssp" target="_blank" rel="noreferrer" style="color:#2d2b70; font-weight:600; text-decoration:none;">
+                  log in
+                </a>
+                to your account to view or download a PDF copy of your order.<br><br>
+
+                Thank you for shopping at Point Australia.
+              </p>
+            </td>
+          </tr>
+
+          <tr><td style="height:20px;"></td></tr>
+
+          <!-- ORDER SUMMARY -->
+         <tr>
+  <td style="padding:0 35px;">
+    <h2 style="text-align:center; font-size:18px; font-weight:600; color:#1e1e2d; margin-top:25px; font-family:'Rubik',sans-serif;">
+      Order Summary
+    </h2>
+
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:15px;">
+      <tr>
+        <td align="center">
+          <table border="0" cellpadding="0" cellspacing="0" style="font-family:'Open Sans',sans-serif; line-height:16px; margin:7px 0;">
             
-            <!-- Order Totals -->
-            <div class="section">
-                <h2 class="section-title">Financial Summary</h2>
-                <div class="totals-section">
-                    <div class="total-row">
-                        <span>Subtotal (${savedOrders.length} items):</span>
-                        <span>$${orderSubtotal.toFixed(2)}</span>
-                    </div>
-                    ${totalTax > 0 ? `
-                    <div class="total-row">
-                        <span>Tax:</span>
-                        <span>$${totalTax.toFixed(2)}</span>
-                    </div>
-                    ` : ''}
-                    <div class="total-row grand-total">
-                        <span>Grand Total:</span>
-                        <span>$${orderTotal.toFixed(2)}</span>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Shipping & Billing Address -->
-            <div class="section">
-                <h2 class="section-title">Delivery Information</h2>
-                <div class="address-grid">
-                    <div class="address-card">
-                        <div class="address-title">Shipping Address</div>
-                        <div class="info-value">${formatAddress(shippingAddress)}</div>
-                    </div>
-                    <div class="address-card">
-                        <div class="address-title">Billing Address</div>
-                        <div class="info-value">${formatAddress(billingAddress)}</div>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Comments -->
-            ${comments ? `
-            <div class="section">
-                <h2 class="section-title">Order Comments</h2>
-                <div class="comments-section">
-                    <div class="comments-title">Special Instructions:</div>
-                    <div class="info-value">${comments}</div>
-                </div>
-            </div>
-            ` : ''}
-            
-            <!-- CTA Section -->
-            <div class="cta-section">
-                <h3>Multiple Orders Processed Successfully</h3>
-                <p>All ${savedOrders.length} orders have been created under master order #${documentNumber}. You can track each order individually using their respective order numbers.</p>
-                <a href="mailto:support@yourcompany.com" class="cta-button">Contact Support</a>
-                <a href="#" class="cta-button" style="background: linear-gradient(135deg, #28a745 0%, #20c997 100%);">View Order Dashboard</a>
-            </div>
-            
-            <!-- Support Section -->
-            <div class="support-section">
-                <p class="support-text">
-                    For any questions about your bulk order, please contact our customer service team
-                </p>
-                <p style="color: #666; font-size: 14px;">
-                    📧 Email: orders@yourcompany.com<br>
-                    📞 Phone: +1 (555) 123-4567<br>
-                    🕒 Hours: Mon-Fri 9AM-6PM EST
-                </p>
-            </div>
-        </div>
-        
-        <!-- Footer -->
-        <div class="footer">
-            <p>Thank you for your business! Your ${savedOrders.length} orders are being processed.</p>
-            <p class="company-info">
-                © ${new Date().getFullYear()} Your Company Name. All rights reserved.<br>
-                123 Business Street, City, State 12345<br>
-                <a href="#" style="color: #bdc3c7; text-decoration: underline;">Privacy Policy</a> | 
-                <a href="#" style="color: #bdc3c7; text-decoration: underline;">Terms of Service</a>
-            </p>
-        </div>
-    </div>
+            <tr>
+              <td style="padding:5px 20px 5px 0; text-align:right;">
+                <span style="color:#81878c; font-size:12px;">Subtotal:</span>
+              </td>
+              <td style="min-width:80px;">
+                <span style="color:#4d5256; font-size:14px;">$${orderSubtotal.toFixed(2)}</span>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:5px 20px 5px 0; text-align:right;">
+                <span style="color:#81878c; font-size:12px;">Discount:</span>
+              </td>
+              <td>
+                <span style="color:#4d5256; font-size:14px;">$${discountAmount.toFixed(2)}</span>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:5px 20px 5px 0; text-align:right;">
+                <span style="color:#81878c; font-size:12px;">Shipping:</span>
+              </td>
+              <td>
+                <span style="color:#4d5256; font-size:14px;">$${shippingRate.toFixed(2)}</span>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:5px 20px 5px 0; text-align:right;">
+                <span style="color:#81878c; font-size:12px;">Tax:</span>
+              </td>
+              <td>
+                <span style="color:#4d5256; font-size:14px;">$${taxAmount.toFixed(2)}</span>
+              </td>
+            </tr>
+
+            <tr style="border-top:2px solid #e8e8e8;">
+              <td style="padding:10px 20px 5px 0; text-align:right;">
+                <span style="color:#1e1e2d; font-size:14px; font-weight:600;">TOTAL:</span>
+              </td>
+              <td style="padding-top:10px;">
+                <span style="color:#1e1e2d; font-size:16px; font-weight:700;">$${totalAmount.toFixed(2)}</span>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>
+
+          ${comments && comments.trim() !== '' ? `
+          <tr><td style="height:20px;"></td></tr>
+          <tr>
+            <td style="padding:0 35px;">
+              <h3 style="color:#1e1e2d; font-size:14px; margin:0 0 10px 0; font-family:'Rubik',sans-serif; text-align:left;">Comments</h3>
+              <p style="color:#4d5256; font-size:13px; line-height:20px; margin:0; text-align:left; padding:10px; background-color:#f8f9fa; border-radius:5px;">
+                ${comments}
+              </p>
+            </td>
+          </tr>
+          ` : ''}
+
+          <tr><td style="height:40px;"></td></tr>
+
+        </table>
+      </td>
+    </tr>
+
+    <tr><td style="height:20px;"></td></tr>
+
+    <!-- LOGIN BUTTON -->
+    <tr>
+      <td style="text-align:center;">
+        <a href="https://www.pointaustralia.com.au/app/checkout.ssp" target="_blank" rel="noreferrer"
+          style="background:#74adff; text-decoration:none; font-weight:500; margin-top:35px;
+          color:#fff; text-transform:uppercase; font-size:14px; padding:10px 24px;
+          display:inline-block; border-radius:50px;">
+          Login to Your Account
+        </a>
+      </td>
+    </tr>
+
+    <!-- FOOTER -->
+    <tr>
+      <td style="text-align:center;">
+        <p style="font-size:14px; color:rgba(69,80,86,0.74); line-height:18px; margin:20px 0 0;">
+          © <strong>Point Australia</strong>
+        </p>
+      </td>
+    </tr>
+
+    <tr><td style="height:80px"></td></tr>
+
+  </table>
+</td>
+</tr>
+</table>
+
 </body>
 </html>
     `;
-}
+};
 
 const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
 <!DOCTYPE html>
@@ -1801,6 +1160,7 @@ const sendMail = async (subject, email, htmlTemplate) => {
         console.log("emails also sent to ", adminEmailAddresses);
 
         return { success: true, result };
+        return { success: true, result };
 
     } catch (err) {
         console.log("error in sending email", err);
@@ -1832,6 +1192,30 @@ const sendMailOtp = async (subject, email, htmlTemplate) => {
     }
 };
 
+
+///DELET FROM CLAUDE FRONT
+
+async function invalidateImageFromCloudFront(key) {
+
+    if (!key.startsWith('/')) {
+        key = '/' + key;
+    }
+
+    const command = new CreateInvalidationCommand({
+        DistributionId: process.env.CLAUDE_FRONT_DISTRIBUTION_ID || 'E31HSYNT2QBGOT',
+        InvalidationBatch: {
+            CallerReference: Date.now().toString(),
+            Paths: {
+                Quantity: 1,
+                Items: [key],
+            },
+        },
+    });
+
+    const response = await cloudfrontClient.send(command);
+    return response;
+}
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -1845,5 +1229,6 @@ export {
     buildBulkSalesOrderCreatedHtmlTemplate,
     buildCustomerAccountApprovedHtmlTemplate,
     buildHtmlTemplateForOtp,
-    sendMailOtp
+    sendMailOtp,
+    invalidateImageFromCloudFront
 }

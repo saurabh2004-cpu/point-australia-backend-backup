@@ -297,7 +297,8 @@ const createSingleUser = async (req, res) => {
             billingAddresses,
             password,
             inactive,
-            markupDiscount
+            markupDiscount,
+            isBillingSameAsShipping
         } = req.body;
 
         // Validate required fields from schema
@@ -368,7 +369,10 @@ const createSingleUser = async (req, res) => {
             password,
             inactive: inactive || false,
             role: "CUSTOMER",
-            markupDiscount
+            markupDiscount,
+            country: "Australia",
+            state: billingAddresses[0].billingState || "N/A",
+            postcode: billingAddresses[0].billingZip || "NA",
         });
 
         if (!user) {
@@ -533,7 +537,12 @@ const updateUserDetails = async (req, res) => {
 
         const updatedUser = await User.findByIdAndUpdate(
             id,
-            userUpdateData,
+            {
+                ...userUpdateData,
+                country: updateData.shippingAddresses[0].country || existingUser.country,
+                state: updateData.shippingAddresses[0].shippingState || existingUser.state,
+                postcode: updateData.shippingAddresses[0].shippingZip || existingUser.postcode
+            },
             { new: true, runValidators: true }
         ).populate('markupDiscount.pricingGroup');
 
@@ -2312,6 +2321,26 @@ const verifyOtp = async (req, res) => {
     }
 }
 
+const getLatestCustomerId = async (req, res) => {
+    try {
+        const customer = await User.findOne()
+            .sort({ createdAt: -1 })
+            .select('customerId createdAt')
+            .lean();
+
+        if (!customer) {
+            return res.json(new ApiResponse(200, null, "No sales orders found"));
+        }
+
+        res.json(new ApiResponse(200, {
+            customerId: customer.customerId,
+            createdAt: customer.createdAt
+        }, "Latest customer id retrieved successfully"));
+
+    } catch (error) {
+        throw new ApiError(500, 'Failed to retrieve latest document number');
+    }
+};
 
 
 export {
@@ -2348,5 +2377,6 @@ export {
     deleteAdmin,
     exportUnapprovedCustomersToCSV,
     sendEmailOpt,
-    verifyOtp
+    verifyOtp,
+    getLatestCustomerId
 }

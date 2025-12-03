@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser'
 import bodyParser from 'body-parser'
 
 
+
 config()
 const app = express()
 
@@ -51,6 +52,7 @@ import contactUsDataRoutes from './routes/contactUsData.routes.js'
 import adminEmailRoutes from './routes/adminEmails.routes.js'
 import homeCarouselRoutes from './routes/homeCarousel.routes.js'
 import { S3Client } from '@aws-sdk/client-s3'
+import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 
 
 export const s3 = new S3Client({
@@ -60,6 +62,8 @@ export const s3 = new S3Client({
         secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
     },
 });
+
+export const cloudfrontClient = new CloudFrontClient({ region: process.env.AWS_REGION });
 
 app.use('/api/v1/admin', adminRoutes)
 

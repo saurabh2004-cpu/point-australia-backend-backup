@@ -11,7 +11,7 @@ import csv from "csv-parser";
 import fs from "fs";
 import mongoose from "mongoose";
 import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
-import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import ItemBadge from "../models/badge.schema.js";
 import { s3 } from '../app.js';
 import { getProductImagesPaths, getSignedImageUrl } from "../utils/helper.js";
@@ -19,7 +19,7 @@ import { getExtensionFromMime } from "../utils/helper.js";
 import Tax from "../models/tax.schema.js";
 import { compare } from "bcrypt";
 import CSVProcessor from "../utils/csvProcessor.js";
-
+import { invalidateImageFromCloudFront } from "../utils/helper.js";
 
 
 // Create a new product
@@ -632,13 +632,13 @@ const getProductBySku = async (req, res) => {
     }
 };
 
-// Update product
 const updateProduct = async (req, res) => {
     try {
         const { id } = req.params;
         const updateData = req.body;
 
         console.log("Sequence value received:", updateData.sequence);
+        console.log("Images to delete:", updateData.imagesToDelete);
 
         // Find product
         const product = await Product.findById(id);
@@ -720,18 +720,16 @@ const updateProduct = async (req, res) => {
             updateData.typesOfPacks = packTypesObjects;
         }
 
-        // FIXED: Handle taxable field and tax percentages
+        // Handle taxable field and tax percentages
         if (updateData.taxable !== undefined) {
             console.log("Processing taxable field:", updateData.taxable);
 
-            // Convert string "true"/"false" to boolean if needed
             if (typeof updateData.taxable === 'string') {
                 updateData.taxable = updateData.taxable.toLowerCase() === 'true';
             }
 
             console.log("Processed taxable value:", updateData.taxable);
 
-            // If taxable is true, get the tax percentage from the Tax collection
             if (updateData.taxable) {
                 const taxExists = await Tax.findOne({});
                 if (!taxExists) {
@@ -741,7 +739,6 @@ const updateProduct = async (req, res) => {
                 updateData.taxPercentages = taxExists.percentage;
                 console.log("Setting tax percentage to:", taxExists.percentage);
             } else {
-                // If taxable is false, set tax percentage to 0
                 updateData.taxPercentages = 0;
                 updateData.taxable = false;
                 console.log("Setting tax percentage to 0 (not taxable)");
@@ -750,11 +747,10 @@ const updateProduct = async (req, res) => {
             console.log("Taxable field not provided in update data");
         }
 
-        // FIXED: Handle sequence field - process even when undefined
+        // Handle sequence field
         if (updateData.sequence !== undefined) {
             console.log("Processing sequence field:", updateData.sequence);
 
-            // Convert empty string to null, or convert to number
             if (updateData.sequence === '' || updateData.sequence === null) {
                 updateData.sequence = null;
                 console.log("Setting sequence to null");
@@ -764,19 +760,91 @@ const updateProduct = async (req, res) => {
             }
         } else {
             console.log("Sequence field is undefined - not sent from frontend");
-            // If sequence is not sent, set it to null to clear any existing value
             updateData.sequence = null;
         }
 
-        // Handle image uploads
+        // **STEP 1: Handle image deletions from S3 FIRST**
+        let imageUrls = [...product.images]; // Start with existing images
+
+        if (updateData.imagesToDelete) {
+            const imagesToDeleteArray = Array.isArray(updateData.imagesToDelete)
+                ? updateData.imagesToDelete
+                : [updateData.imagesToDelete];
+
+            console.log("Processing images to delete:", imagesToDeleteArray);
+
+            // Delete images from S3 and remove from array
+            for (const imageUrlOrFilename of imagesToDeleteArray) {
+                try {
+                    // Extract filename from URL if it's a full URL
+                    let filename = imageUrlOrFilename;
+
+                    // Check if it's a URL (contains http or cloudfront)
+                    if (imageUrlOrFilename.includes('http') || imageUrlOrFilename.includes('cloudfront')) {
+                        // Extract filename from URL
+                        const urlParts = imageUrlOrFilename.split('/');
+                        filename = urlParts[urlParts.length - 1];
+                        console.log(`Extracted filename from URL: ${filename}`);
+                    }
+
+                    const imageKey = `product-images/${filename}`;
+
+                    const deleteCommand = new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: imageKey,
+                    });
+
+                    await s3.send(deleteCommand);
+                    console.log(`Deleted image from S3: ${imageKey}`);
+
+                    const invalidationResponse = await invalidateImageFromCloudFront(imageKey);
+                    console.log(`Invalidation response:`, invalidationResponse);
+
+                    // Remove from imageUrls array using the extracted filename
+                    imageUrls = imageUrls.filter(url => {
+                        // Handle both full URLs and filenames in the array
+                        const urlFilename = url.includes('http') || url.includes('cloudfront')
+                            ? url.split('/').pop()
+                            : url;
+                        return urlFilename !== filename;
+                    });
+
+                    console.log(`Removed ${filename} from images array`);
+                } catch (error) {
+                    console.error(`Error deleting image ${imageUrlOrFilename}:`, error);
+                    // Continue with other deletions even if one fails
+                }
+            }
+
+            console.log("Remaining images after deletion:", imageUrls);
+        }
+
+        // **STEP 2: Now handle image uploads with CORRECTED indices**
         if (req.files) {
             const sku = updateData.sku || product.sku;
-            const imageUrls = [...product.images]; // Start with existing images
 
             // Handle thumbnail update
             if (req.files.thumbnail && req.files.thumbnail.length > 0) {
                 const thumbnailFile = req.files.thumbnail[0];
                 const ext = getExtensionFromMime(thumbnailFile.mimetype);
+
+                // Delete old thumbnail from S3 if it exists and is different
+                if (imageUrls[0]) {
+                    const oldFilename = imageUrls[0].includes('http') || imageUrls[0].includes('cloudfront')
+                        ? imageUrls[0].split('/').pop()
+                        : imageUrls[0];
+                    const oldKey = `product-images/${oldFilename}`;
+
+                    try {
+                        await s3.send(new DeleteObjectCommand({
+                            Bucket: process.env.S3_BUCKET_NAME,
+                            Key: oldKey,
+                        }));
+                        console.log(`Deleted old thumbnail: ${oldKey}`);
+                    } catch (err) {
+                        console.error('Error deleting old thumbnail:', err);
+                    }
+                }
 
                 const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
                 const thumbnailCommand = new PutObjectCommand({
@@ -787,6 +855,7 @@ const updateProduct = async (req, res) => {
                 });
 
                 await s3.send(thumbnailCommand);
+                console.log(`Uploaded new thumbnail: ${thumbnailKey}`);
 
                 thumbnailFile.buffer = null;
 
@@ -796,15 +865,41 @@ const updateProduct = async (req, res) => {
                 imageUrls[0] = thumbnailUrl;
             }
 
-            // Handle replacement images
-            const replacementKeys = Object.keys(req.files).filter(key => key.startsWith('replaceImage_'));
+            // **FIXED: Handle replacement images - indices now map to CURRENT array positions**
+            const replacementKeys = Object.keys(req.files)
+                .filter(key => key.startsWith('replaceImage_'))
+                .sort((a, b) => {
+                    const indexA = parseInt(a.split('_')[1]);
+                    const indexB = parseInt(b.split('_')[1]);
+                    return indexA - indexB;
+                });
+
+            console.log("Processing replacement keys:", replacementKeys);
 
             for (const key of replacementKeys) {
-                const imageIndex = parseInt(key.split('_')[1]);
+                const imageIndex = parseInt(key.split('_')[1]); // This is now the CURRENT index
                 const file = req.files[key][0];
+
+                console.log(`Processing replacement at index ${imageIndex}`);
 
                 if (file && imageIndex >= 0 && imageIndex < imageUrls.length) {
                     const ext = getExtensionFromMime(file.mimetype);
+
+                    // Delete old image from S3
+                    const oldFilename = imageUrls[imageIndex].includes('http') || imageUrls[imageIndex].includes('cloudfront')
+                        ? imageUrls[imageIndex].split('/').pop()
+                        : imageUrls[imageIndex];
+                    const oldKey = `product-images/${oldFilename}`;
+
+                    try {
+                        await s3.send(new DeleteObjectCommand({
+                            Bucket: process.env.S3_BUCKET_NAME,
+                            Key: oldKey,
+                        }));
+                        console.log(`Deleted old image for replacement: ${oldKey}`);
+                    } catch (err) {
+                        console.error('Error deleting old image:', err);
+                    }
 
                     const replaceKey = `product-images/${sku.toUpperCase().trim()}_${imageIndex + 1}.${ext}`;
 
@@ -816,11 +911,14 @@ const updateProduct = async (req, res) => {
                     });
 
                     await s3.send(command);
+                    console.log(`Uploaded replacement image: ${replaceKey}`);
 
                     file.buffer = null;
                     const fileUrl = `${sku.toUpperCase().trim()}_${imageIndex + 1}.${ext}`;
 
                     imageUrls[imageIndex] = fileUrl;
+                } else {
+                    console.log(`Skipping replacement at index ${imageIndex} - out of bounds or no file`);
                 }
             }
 
@@ -829,6 +927,8 @@ const updateProduct = async (req, res) => {
                 const imageFiles = req.files.images;
 
                 let startIndex = imageUrls.length + 1;
+
+                console.log(`Adding ${imageFiles.length} new images starting at index ${startIndex}`);
 
                 for (let i = 0; i < imageFiles.length; i++) {
                     const file = imageFiles[i];
@@ -844,12 +944,16 @@ const updateProduct = async (req, res) => {
                     });
 
                     await s3.send(command);
+                    console.log(`Uploaded new image: ${key}`);
 
                     const fileUrl = `${sku.toUpperCase().trim()}_${startIndex + i}.${ext}`;
                     imageUrls.push(fileUrl);
                 }
             }
 
+            updateData.images = imageUrls;
+        } else {
+            // If no new files uploaded, but images were deleted, update the images array
             updateData.images = imageUrls;
         }
 
@@ -862,8 +966,12 @@ const updateProduct = async (req, res) => {
             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
         }
 
+        // Remove imagesToDelete from updateData as it's already processed
+        delete updateData.imagesToDelete;
+
         console.log("Final update data:", updateData);
         console.log("sequence in updateData:", updateData.sequence);
+        console.log("Final images array:", updateData.images);
 
         const updatedProduct = await Product.findByIdAndUpdate(
             id,
@@ -880,6 +988,7 @@ const updateProduct = async (req, res) => {
         ]);
 
         console.log("updated product sequence:", updatedProduct.sequence);
+        console.log("updated product images:", updatedProduct.images);
 
         res.status(200).json(
             new ApiResponse(200, updatedProduct, "Product updated successfully")
@@ -890,6 +999,9 @@ const updateProduct = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
+
+
+
 
 // Delete product
 const deleteProduct = async (req, res) => {

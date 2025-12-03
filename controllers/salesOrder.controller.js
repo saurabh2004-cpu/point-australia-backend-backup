@@ -981,7 +981,9 @@ const createBulkSalesOrder = async (req, res) => {
         res.json(new ApiResponse(200, responseData, `Successfully created ${savedOrders.length} sales orders`));
 
     } catch (error) {
-        await session.abortTransaction();
+        if (session.inTransaction()) {
+            await session.abortTransaction();
+        }
         console.error("Error in bulk sales order creation:", error);
         res.json(new ApiResponse(500, null, error.message || "Internal server error"));
     } finally {

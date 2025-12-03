@@ -106,7 +106,8 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User creation failed"));
         }
 
-        const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail);
+        const logo = 'https://d2x8w9o0be0lcl.cloudfront.net/logo/logo.png'
+        const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail, logo);
         sendMail(
             'Registration Successful',
             user.customerEmail,
@@ -409,6 +410,18 @@ const changeEmailAddresses = async (req, res) => {
     }
 };
 
+const getUserByCustomerId = async (req, res) => {
+    try {
+        const { customerId } = req.params;
+        const user = await User.findOne({ customerId: customerId });
+        if (!user) {
+            return res.json(new ApiResponse(404, "User not found"));
+        }
+        res.json(new ApiResponse(200, user.netTerms, "User fetched successfully"));
+    } catch (err) {
+        throw new ApiError(500, err.message);
+    }
+}
 
 
 export {
@@ -421,7 +434,8 @@ export {
     changeCurrentPassword,
     sendPasswordResetEmail,
     changePassword,
-    changeEmailAddresses
+    changeEmailAddresses,
+    getUserByCustomerId
 }
 
 
