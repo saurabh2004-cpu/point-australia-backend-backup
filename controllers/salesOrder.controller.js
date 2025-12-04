@@ -462,7 +462,7 @@ const createBulkSalesOrder = async (req, res) => {
         card // Add card to destructuring
     } = req.body;
 
-    console.log("create bulk sales order bodyyyy", req.body)
+    console.log("create bulk sales order", customer);
 
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
@@ -725,8 +725,8 @@ const createBulkSalesOrder = async (req, res) => {
                         totalAmount,
                         shippingRate,
                         customerName,
-                        customerNumber: customer,
-                        customerId: customerDoc._id.toString(),
+                        customerNumber: customer.customerId,
+                        // customerId: customerDoc._id.toString(),
                         salesChannel,
                         trackingNumber: trackingNumber || '',
                         shippingAddress,
@@ -786,7 +786,6 @@ const createBulkSalesOrder = async (req, res) => {
                     totalAmount,
                     customerName,
                     customerNumber: customerDoc.customerId,
-                    customer: customerDoc._id,
                     salesChannel, trackingNumber: trackingNumber || '',
                     shippingAddress, billingAddress,
                     customerPO: customerPO || '',
@@ -2374,6 +2373,8 @@ const getRecentPurchasesByCustomer = async (req, res) => {
 
     try {
         const customerNumber = req.user.customerId.trim();
+
+        console.log("customerNumber", customerNumber)
 
         if (!customerNumber) {
             return res.json(new ApiResponse(400, null, "Customer name is required"));

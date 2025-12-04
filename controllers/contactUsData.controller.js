@@ -1,6 +1,7 @@
 import ContactUsData from '../models/contactUsData.schema.js';
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
+import { buildHtmlTemplateContactUs, sendMail } from '../utils/helper.js';
 
 
 // Create new contact us entry
@@ -34,6 +35,10 @@ const createContactUs = async (req, res) => {
         if (!savedContactUs) {
             return res.json(new ApiResponse(400, null, "Failed to create contact us entry"));
         }
+
+        const htmlTemplate = buildHtmlTemplateContactUs(savedContactUs);
+
+        await sendMail("New Contact Us Entry", 'no-reply@thesocio.in', htmlTemplate);
 
         res.json(new ApiResponse(201, savedContactUs, "Contact us entry created successfully"));
 

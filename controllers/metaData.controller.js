@@ -134,15 +134,15 @@ export const getMetaDataPageById = async (req, res) => {
 
 export const deleteMetaData = async (req, res) => {
     try {
-        const { page } = req.params;
+        const { id } = req.params;
 
-        const metaData = await MetaData.findOne({ page });
+        const metaData = await MetaData.findById(id);
 
         if (!metaData) {
-            return res.json(new ApiResponse(404, null, `Meta data not found for page: ${page}`));
+            return res.json(new ApiResponse(404, null, `Meta data not found for page: ${id}`));
         }
 
-        await MetaData.deleteOne({ page });
+        await MetaData.deleteOne({ _id: id });
 
         res.json(new ApiResponse(200, null, "Meta data deleted successfully"));
     } catch (error) {

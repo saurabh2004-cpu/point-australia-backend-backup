@@ -33,7 +33,10 @@ router.route('/create-product-group').post(
 
 router.route('/update-product-group/:id').put(
     verifyAdmin,
-    Imageupload.single('productGroupThumbnail'),
+    Imageupload.fields([
+        { name: "productGroupThumbnail", maxCount: 1 },
+        { name: "images" }
+    ]),
     updateProductGroup);
 
 router.route('/get-product-group/:id').get(getProductGroupById);

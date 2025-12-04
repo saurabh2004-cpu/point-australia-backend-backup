@@ -51,6 +51,7 @@ import metaDataRoutes from './routes/metaData.routes.js'
 import contactUsDataRoutes from './routes/contactUsData.routes.js'
 import adminEmailRoutes from './routes/adminEmails.routes.js'
 import homeCarouselRoutes from './routes/homeCarousel.routes.js'
+import netTermsListRoutes from './routes/netTErmsList.routes.js'
 import { S3Client } from '@aws-sdk/client-s3'
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 
@@ -120,6 +121,8 @@ app.use('/api/v1/contact-us-data', contactUsDataRoutes);
 app.use('/api/v1/admin-emails', adminEmailRoutes)
 
 app.use('/api/v1/home-carousel', homeCarouselRoutes)
+
+app.use('/api/v1/net-terms-list', netTermsListRoutes)
 
 
 

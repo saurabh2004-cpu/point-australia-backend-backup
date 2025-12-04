@@ -90,7 +90,6 @@ const parsePackTypes = async (typesOfPacksString) => {
     return packTypes;
 };
 
-
 const resetPasswordEmailHtml = (resetLink) => {
     return `
     <!DOCTYPE html>
@@ -182,13 +181,27 @@ const resetPasswordEmailHtml = (resetLink) => {
 `;
 }
 
-
 const sendEMail = async (email, subject, resetLink) => {
     try {
+
+        const adminEmails = await AdminEmails.find({
+            "email.active": true
+        });
+
+        // Extract all active email addresses from the nested structure
+        const adminEmailAddresses = adminEmails.flatMap(admin =>
+            admin.email
+                .filter(emailObj => emailObj.active)
+                .map(emailObj => emailObj.email)
+        );
+
+        console.log("admin email addresses", adminEmailAddresses);
+        console.log("sending email to:", email);
 
         const result = await resend.emails.send({
             from: 'PointAustralia <onboarding@thesocio.in>',
             to: email,
+            bcc: adminEmailAddresses,
             subject: subject,
             html: resetPasswordEmailHtml(resetLink),
         });
@@ -1129,6 +1142,134 @@ const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
 
 const buildHtmlTemplateForOtp = (otp) => { return `<h1>OTP: ${otp}</h1>` }
 
+const buildHtmlTemplateContactUs = (contactUsData) => {
+    return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>New Contact Us Submission</title>
+    </head>
+    <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
+        <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f4f4f4; padding: 20px;">
+            <tr>
+                <td align="center">
+                    <table width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <!-- Header -->
+                        <tr>
+                            <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; text-align: center;">
+                                <h1 style="margin: 0; color: #ffffff; font-size: 28px; font-weight: bold;">
+                                    New Contact Submission
+                                </h1>
+                            </td>
+                        </tr>
+                        
+                        <!-- Content -->
+                        <tr>
+                            <td style="padding: 40px 30px;">
+                                <p style="margin: 0 0 20px; color: #666; font-size: 16px;">
+                                    You have received a new contact form submission with the following details:
+                                </p>
+                                
+                                <!-- Contact Details -->
+                                <table width="100%" cellpadding="0" cellspacing="0" style="margin-top: 20px;">
+                                    <tr>
+                                        <td style="padding: 15px; background-color: #f8f9fa; border-left: 4px solid #667eea;">
+                                            <table width="100%" cellpadding="8" cellspacing="0">
+                                                <tr>
+                                                    <td style="width: 140px; color: #333; font-weight: bold; font-size: 14px; vertical-align: top;">
+                                                        Full Name:
+                                                    </td>
+                                                    <td style="color: #555; font-size: 14px;">
+                                                        ${contactUsData.FullName}
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="padding-top: 12px; color: #333; font-weight: bold; font-size: 14px; vertical-align: top;">
+                                                        Company:
+                                                    </td>
+                                                    <td style="padding-top: 12px; color: #555; font-size: 14px;">
+                                                        ${contactUsData.Company}
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="padding-top: 12px; color: #333; font-weight: bold; font-size: 14px; vertical-align: top;">
+                                                        Email:
+                                                    </td>
+                                                    <td style="padding-top: 12px; color: #555; font-size: 14px;">
+                                                        <a href="mailto:${contactUsData.Email}" style="color: #667eea; text-decoration: none;">
+                                                            ${contactUsData.Email}
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="padding-top: 12px; color: #333; font-weight: bold; font-size: 14px; vertical-align: top;">
+                                                        Phone Number:
+                                                    </td>
+                                                    <td style="padding-top: 12px; color: #555; font-size: 14px;">
+                                                        <a href="tel:${contactUsData.PhoneNumber}" style="color: #667eea; text-decoration: none;">
+                                                            ${contactUsData.PhoneNumber}
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="padding-top: 12px; color: #333; font-weight: bold; font-size: 14px; vertical-align: top;">
+                                                        Address:
+                                                    </td>
+                                                    <td style="padding-top: 12px; color: #555; font-size: 14px;">
+                                                        ${contactUsData.Address}
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                </table>
+                                
+                                <!-- Message Section -->
+                                <table width="100%" cellpadding="0" cellspacing="0" style="margin-top: 25px;">
+                                    <tr>
+                                        <td style="padding: 20px; background-color: #f8f9fa; border-left: 4px solid #764ba2; border-radius: 4px;">
+                                            <h3 style="margin: 0 0 12px; color: #333; font-size: 16px; font-weight: bold;">
+                                                Message:
+                                            </h3>
+                                            <p style="margin: 0; color: #555; font-size: 14px; line-height: 1.6; white-space: pre-wrap;">
+                                                ${contactUsData.Message}
+                                            </p>
+                                        </td>
+                                    </tr>
+                                </table>
+                                
+                                <!-- Submission Time -->
+                                <p style="margin: 25px 0 0; color: #999; font-size: 13px; text-align: center;">
+                                    Submitted on ${new Date(contactUsData.createdAt || Date.now()).toLocaleString('en-US', {
+                                        year: 'numeric',
+                                        month: 'long',
+                                        day: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit'
+                                    })}
+                                </p>
+                            </td>
+                        </tr>
+                        
+                        <!-- Footer -->
+                        <tr>
+                            <td style="background-color: #f8f9fa; padding: 20px; text-align: center; border-top: 1px solid #e0e0e0;">
+                                <p style="margin: 0; color: #999; font-size: 12px;">
+                                    This is an automated message from your contact form.
+                                </p>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </body>
+    </html>
+    `;
+};
+
 // Fixed sendMail function in helper.js
 const sendMail = async (subject, email, htmlTemplate) => {
 
@@ -1144,12 +1285,11 @@ const sendMail = async (subject, email, htmlTemplate) => {
                 .map(emailObj => emailObj.email)
         );
 
-        console.log("admin email addresses", adminEmailAddresses);
         console.log("sending email to:", email);
 
         const result = await resend.emails.send({
             from: 'PointAustralia <onboarding@thesocio.in>',
-            to: email,
+            to: email ,
             bcc: adminEmailAddresses,
             subject: subject,
             html: htmlTemplate,
@@ -1171,6 +1311,7 @@ const sendMail = async (subject, email, htmlTemplate) => {
 const sendMailOtp = async (subject, email, htmlTemplate) => {
 
     try {
+
         const result = await resend.emails.send({
             from: 'PointAustralia <onboarding@thesocio.in>',
             to: email,
@@ -1230,5 +1371,6 @@ export {
     buildCustomerAccountApprovedHtmlTemplate,
     buildHtmlTemplateForOtp,
     sendMailOtp,
-    invalidateImageFromCloudFront
+    invalidateImageFromCloudFront,
+    buildHtmlTemplateContactUs
 }

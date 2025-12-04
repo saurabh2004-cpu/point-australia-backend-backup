@@ -10,11 +10,8 @@ import User from "../models/user.schema.js";
 const userSignup = async (req, res) => {
     try {
         const {
-            customerName,
             contactName,
             contactEmail,
-            customerEmail,
-            CustomerPhoneNo,
             contactPhone,
             shippingAddresses,
             billingAddresses,
@@ -28,15 +25,13 @@ const userSignup = async (req, res) => {
             category // Add this for business type
         } = req.body;
 
+        console.log("req.body", req.body)
+
         if (
-            !customerName ||
             !contactName ||
             !contactEmail ||
-            !customerEmail ||
-            !CustomerPhoneNo ||
             !shippingAddresses ||
-            !billingAddresses ||
-            !password
+            !billingAddresses
         ) {
             return res.status(400).json({ message: "All required fields must be provided" });
         }
@@ -44,8 +39,8 @@ const userSignup = async (req, res) => {
         // Check for unique fields - FIXED: use correct variable names
         const existingUser = await User.findOne({
             $or: [
-                { customerEmail },
-                // { CustomerPhoneNo }
+                { contactEmail: contactEmail },
+                { customerEmail: contactEmail },
             ],
         });
 
@@ -78,11 +73,11 @@ const userSignup = async (req, res) => {
 
 
         const user = await User.create({
-            customerName,
+            customerName: storeName,
             contactName,
             contactEmail,
-            customerEmail,
-            CustomerPhoneNo,
+            customerEmail: contactEmail,
+            CustomerPhoneNo: contactPhone,
             contactPhone,
             shippingAddresses,
             billingAddresses,
@@ -413,6 +408,9 @@ const changeEmailAddresses = async (req, res) => {
 const getUserByCustomerId = async (req, res) => {
     try {
         const { customerId } = req.params;
+
+        console.log("customerId in getUserByCustomerId", customerId)
+
         const user = await User.findOne({ customerId: customerId });
         if (!user) {
             return res.json(new ApiResponse(404, "User not found"));

@@ -4,7 +4,7 @@ import ApiError from "../utils/apiError.js";
 import Product from "../models/products.schema.js";
 import { exportPricingGroupDiscounts } from "./pricingGroupsDiscounts.controller.js";
 import { s3 } from '../app.js';
-import { getExtensionFromMime } from "../utils/helper.js";
+import { getExtensionFromMime, invalidateImageFromCloudFront } from "../utils/helper.js";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import PricingGroups from "../models/pricingGroups.schema.js";
 import Brand from "../models/brand.schema.js";
@@ -304,11 +304,13 @@ const updateProductGroup = async (req, res, next) => {
             eachBarcodes,
             packBarcodes,
             taxable,
-            sequence
+            sequence,
+            imagesToDelete // Added for tracking images to delete
         } = req.body;
 
         console.log("Updating product group:", req.body);
         console.log("Files received:", req.files);
+        console.log("Images to delete:", imagesToDelete);
 
         // Validate required fields
         if ([name, slug, sku].some((field) => !field || field.trim() === "")) {
@@ -439,31 +441,133 @@ const updateProductGroup = async (req, res, next) => {
             throw new ApiError(400, "Invalid products format. Expected array of objects with product, packType, packQuantity, unitsQuantity");
         }
 
-        // Handle image uploads
-        let imageUrls = [...(productGroup.images || [])];
-        let thumbnailUrl = productGroup.thumbnail;
+        // **HELPER FUNCTION: Get next available image number**
+        const getNextImageNumber = (images) => {
+            if (!images || images.length === 0) return 1;
 
-        // Handle thumbnail update
-        if (req.files && req.files.productGroupThumbnail) {
-            const thumbnailFile = req.files.productGroupThumbnail[0];
-            const thumbnailExt = getExtensionFromMime(thumbnailFile.mimetype);
-            const thumbnailKey = `product-group-images/${sku}_thumbnail.${thumbnailExt}`;
+            const numbers = [];
+            images.forEach(img => {
+                // Extract number from filename like SKU_1.jpg or SKU_1.png
+                const match = img.match(/_(\d+)\./);
+                if (match) {
+                    numbers.push(parseInt(match[1]));
+                }
+            });
 
-            // Delete old thumbnail from S3 if it exists and has different name
-            if (productGroup.thumbnail && productGroup.thumbnail !== `${sku}_thumbnail.${thumbnailExt}`) {
-                const oldThumbnailKey = `product-group-images/${productGroup.thumbnail}`;
+            if (numbers.length === 0) return 1;
+
+            const maxNumber = Math.max(...numbers);
+            return maxNumber + 1;
+        };
+
+        // **STEP 1: Handle image deletions from S3 and CloudFront FIRST**
+        let currentImages = [...(productGroup.images || [])];
+        let currentThumbnail = productGroup.thumbnail;
+
+        console.log("Current images in DB:", currentImages);
+        console.log("Current thumbnail:", currentThumbnail);
+
+        // Handle images to delete
+        if (imagesToDelete) {
+            const imagesToDeleteArray = Array.isArray(imagesToDelete) ? imagesToDelete : [imagesToDelete];
+
+            console.log("Processing images to delete:", imagesToDeleteArray);
+
+            for (const imageUrlOrFilename of imagesToDeleteArray) {
                 try {
+                    // Extract filename from URL if it's a full URL
+                    let filename = imageUrlOrFilename;
+
+                    // Check if it's a URL (contains http or cloudfront)
+                    if (imageUrlOrFilename.includes('http') || imageUrlOrFilename.includes('cloudfront')) {
+                        // Extract filename from URL
+                        const urlParts = imageUrlOrFilename.split('/');
+                        filename = urlParts[urlParts.length - 1];
+                        console.log(`Extracted filename from URL: ${filename}`);
+                    }
+
+                    const imageKey = `product-group-images/${filename}`;
+
+                    // Delete from S3
                     const deleteCommand = new DeleteObjectCommand({
                         Bucket: process.env.S3_BUCKET_NAME,
-                        Key: oldThumbnailKey,
+                        Key: imageKey,
                     });
+
                     await s3.send(deleteCommand);
+                    console.log(`Deleted image from S3: ${imageKey}`);
+
+                    // Invalidate from CloudFront
+                    try {
+                        await invalidateImageFromCloudFront(imageKey);
+                        console.log(`Invalidated image from CloudFront: ${imageKey}`);
+                    } catch (cfError) {
+                        console.error(`CloudFront invalidation error for ${imageKey}:`, cfError);
+                    }
+
+                    // Remove from current images array
+                    currentImages = currentImages.filter(img => {
+                        const imgFilename = img.includes('http') || img.includes('cloudfront')
+                            ? img.split('/').pop()
+                            : img;
+                        return imgFilename !== filename;
+                    });
+
+                    // If deleted image is the thumbnail, clear thumbnail
+                    if (currentThumbnail &&
+                        (currentThumbnail.includes(filename) ||
+                            (currentThumbnail.includes('http') ?
+                                currentThumbnail.split('/').pop() === filename :
+                                currentThumbnail === filename))) {
+                        currentThumbnail = null;
+                    }
+
+                    console.log(`Removed ${filename} from images array`);
                 } catch (error) {
-                    console.log("Error deleting old thumbnail:", error);
+                    console.error(`Error deleting image ${imageUrlOrFilename}:`, error);
+                    // Continue with other deletions even if one fails
+                }
+            }
+
+            console.log("Images after deletions:", currentImages);
+            console.log("Thumbnail after deletions:", currentThumbnail);
+        }
+
+        // **STEP 2: Handle thumbnail update**
+        let newThumbnail = currentThumbnail;
+
+        if (req.files && req.files.productGroupThumbnail && req.files.productGroupThumbnail.length > 0) {
+            const thumbnailFile = req.files.productGroupThumbnail[0];
+            const thumbnailExt = getExtensionFromMime(thumbnailFile.mimetype);
+
+            // Delete old thumbnail from S3 and CloudFront if it exists and is different
+            if (currentThumbnail) {
+                const oldFilename = currentThumbnail.includes('http') || currentThumbnail.includes('cloudfront')
+                    ? currentThumbnail.split('/').pop()
+                    : currentThumbnail;
+                const oldKey = `product-group-images/${oldFilename}`;
+
+                try {
+                    await s3.send(new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: oldKey,
+                    }));
+                    console.log(`Deleted old thumbnail from S3: ${oldKey}`);
+
+                    // Invalidate old thumbnail from CloudFront
+                    try {
+                        await invalidateImageFromCloudFront(oldKey);
+                        console.log(`Invalidated old thumbnail from CloudFront: ${oldKey}`);
+                    } catch (cfError) {
+                        console.error(`CloudFront invalidation error for old thumbnail:`, cfError);
+                    }
+                } catch (err) {
+                    console.error('Error deleting old thumbnail:', err);
                 }
             }
 
             // Upload new thumbnail
+            const thumbnailKey = `product-group-images/${sku.trim()}_1.${thumbnailExt}`;
             const thumbnailCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
                 Key: thumbnailKey,
@@ -472,51 +576,133 @@ const updateProductGroup = async (req, res, next) => {
             });
 
             await s3.send(thumbnailCommand);
-            thumbnailUrl = `${sku}_thumbnail.${thumbnailExt}`;
+            console.log(`Uploaded new thumbnail to S3: ${thumbnailKey}`);
 
-            // Update thumbnail in images array
-            if (imageUrls.length > 0) {
-                const oldThumbnailIndex = imageUrls.findIndex(img => img === productGroup.thumbnail);
+            // Invalidate new thumbnail in CloudFront
+            try {
+                await invalidateImageFromCloudFront(thumbnailKey);
+                console.log(`Invalidated new thumbnail in CloudFront: ${thumbnailKey}`);
+            } catch (cfError) {
+                console.error(`CloudFront invalidation error for new thumbnail:`, cfError);
+            }
+
+            thumbnailFile.buffer = null;
+            newThumbnail = `${sku.trim()}_1.${thumbnailExt}`;
+
+            // Ensure thumbnail is in images array
+            if (currentImages.length === 0) {
+                currentImages = [newThumbnail];
+            } else if (currentImages[0] !== newThumbnail) {
+                // Check if old thumbnail is in images array and replace it
+                const oldThumbnailIndex = currentImages.findIndex(img =>
+                    img === currentThumbnail ||
+                    (img.includes('http') ? img.split('/').pop() === currentThumbnail : false)
+                );
+
                 if (oldThumbnailIndex !== -1) {
-                    imageUrls[oldThumbnailIndex] = thumbnailUrl;
+                    currentImages[oldThumbnailIndex] = newThumbnail;
                 } else {
-                    imageUrls.unshift(thumbnailUrl);
+                    // Add new thumbnail at the beginning
+                    currentImages.unshift(newThumbnail);
                 }
-            } else {
-                imageUrls = [thumbnailUrl];
             }
         }
 
-        // Handle additional images update
-        if (req.files && req.files.images) {
-            const imageFiles = req.files.images || [];
+        // **STEP 3: Handle replacement images for existing images**
+        const replacementKeys = Object.keys(req.files || {})
+            .filter(key => key.startsWith('replaceImage_'))
+            .sort((a, b) => {
+                const indexA = parseInt(a.split('_')[1]);
+                const indexB = parseInt(b.split('_')[1]);
+                return indexA - indexB;
+            });
 
-            // Delete old additional images from S3
-            if (productGroup.images && productGroup.images.length > 1) {
-                for (let i = 1; i < productGroup.images.length; i++) {
-                    const oldImage = productGroup.images[i];
-                    if (oldImage !== thumbnailUrl) {
-                        const oldImageKey = `product-group-images/${oldImage}`;
-                        try {
-                            const deleteCommand = new DeleteObjectCommand({
-                                Bucket: process.env.S3_BUCKET_NAME,
-                                Key: oldImageKey,
-                            });
-                            await s3.send(deleteCommand);
-                        } catch (error) {
-                            console.log("Error deleting old image:", error);
-                        }
-                    }
+        console.log("Processing replacement keys:", replacementKeys);
+
+        for (const key of replacementKeys) {
+            const imageIndex = parseInt(key.split('_')[1]);
+            const file = req.files[key][0];
+
+            console.log(`Processing replacement at index ${imageIndex}`);
+
+            if (file && imageIndex >= 0 && imageIndex < currentImages.length) {
+                const ext = getExtensionFromMime(file.mimetype);
+
+                // Get the old image filename
+                const oldImage = currentImages[imageIndex];
+                let oldFilename = oldImage;
+
+                if (oldImage.includes('http') || oldImage.includes('cloudfront')) {
+                    oldFilename = oldImage.split('/').pop();
                 }
+
+                const oldKey = `product-group-images/${oldFilename}`;
+
+                // Delete old image from S3
+                try {
+                    await s3.send(new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: oldKey,
+                    }));
+                    console.log(`Deleted old image for replacement: ${oldKey}`);
+
+                    // Invalidate old image from CloudFront
+                    try {
+                        await invalidateImageFromCloudFront(oldKey);
+                        console.log(`Invalidated old image from CloudFront: ${oldKey}`);
+                    } catch (cfError) {
+                        console.error(`CloudFront invalidation error for old image:`, cfError);
+                    }
+                } catch (err) {
+                    console.error('Error deleting old image:', err);
+                }
+
+                // Extract number from old filename or use index + 1
+                const match = oldFilename.match(/_(\d+)\./);
+                const imageNumber = match ? match[1] : (imageIndex + 1);
+
+                // Upload new replacement image
+                const newKey = `product-group-images/${sku.trim()}_${imageNumber}.${ext}`;
+                const command = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: newKey,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                });
+
+                await s3.send(command);
+                console.log(`Uploaded replacement image: ${newKey}`);
+
+                // Invalidate new image in CloudFront
+                try {
+                    await invalidateImageFromCloudFront(newKey);
+                    console.log(`Invalidated new image in CloudFront: ${newKey}`);
+                } catch (cfError) {
+                    console.error(`CloudFront invalidation error for new image:`, cfError);
+                }
+
+                file.buffer = null;
+
+                // Update the image in the array
+                currentImages[imageIndex] = `${sku.trim()}_${imageNumber}.${ext}`;
             }
+        }
 
-            const newImageUrls = thumbnailUrl ? [thumbnailUrl] : [];
+        // **STEP 4: Handle additional new images with sequential numbering**
+        if (req.files && req.files.images && req.files.images.length > 0) {
+            const imageFiles = req.files.images;
 
-            // Upload new additional images
+            // Get the next available sequential number
+            let nextNumber = getNextImageNumber(currentImages);
+
+            console.log(`Adding ${imageFiles.length} new images starting from number ${nextNumber}`);
+
             for (let i = 0; i < imageFiles.length; i++) {
                 const file = imageFiles[i];
-                const imageExt = getExtensionFromMime(file.mimetype);
-                const key = `product-group-images/${sku}_${i + 1}.${imageExt}`;
+                const ext = getExtensionFromMime(file.mimetype);
+
+                const imageNumber = nextNumber + i;
+                const key = `product-group-images/${sku.trim()}_${imageNumber}.${ext}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -526,15 +712,39 @@ const updateProductGroup = async (req, res, next) => {
                 });
 
                 await s3.send(command);
+                console.log(`Uploaded new image: ${key}`);
+
+                // Invalidate new image in CloudFront
+                try {
+                    await invalidateImageFromCloudFront(key);
+                    console.log(`Invalidated new image in CloudFront: ${key}`);
+                } catch (cfError) {
+                    console.error(`CloudFront invalidation error for new image:`, cfError);
+                }
+
                 file.buffer = null;
 
-                const fileUrl = `${sku}_${i + 1}.${imageExt}`;
-                console.log("Image uploaded to S3:", fileUrl);
-                newImageUrls.push(fileUrl);
+                // Add to images array
+                currentImages.push(`${sku.trim()}_${imageNumber}.${ext}`);
             }
-
-            imageUrls = newImageUrls;
         }
+
+        // **STEP 5: Ensure thumbnail is the first image in the array**
+        if (newThumbnail && currentImages.length > 0) {
+            // Remove thumbnail from its current position if it exists elsewhere
+            currentImages = currentImages.filter(img => {
+                const imgFilename = img.includes('http') || img.includes('cloudfront')
+                    ? img.split('/').pop()
+                    : img;
+                return imgFilename !== newThumbnail;
+            });
+
+            // Add thumbnail at the beginning
+            currentImages.unshift(newThumbnail);
+        }
+
+        console.log("Final images array:", currentImages);
+        console.log("Final thumbnail:", newThumbnail);
 
         // Parse taxable field properly
         let isTaxable = productGroup.taxable;
@@ -618,7 +828,7 @@ const updateProductGroup = async (req, res, next) => {
                         const quantityToDeduct = newTotalQuantity - oldTotalQuantity;
                         await Product.findByIdAndUpdate(
                             newProductData.product,
-                            { $inc: { stockLevel: - quantityToDeduct } },
+                            { $inc: { stockLevel: -quantityToDeduct } },
                             { new: true }
                         );
                         console.log(`Deducted ${quantityToDeduct} units for increased quantity product ${newProductData.product}`);
@@ -637,8 +847,8 @@ const updateProductGroup = async (req, res, next) => {
         productGroup.price = parseFloat(price);
         productGroup.eachPrice = parseFloat(eachPrice);
         productGroup.comparePrice = comparePrice ? parseFloat(comparePrice) : null;
-        productGroup.thumbnail = thumbnailUrl;
-        productGroup.images = imageUrls;
+        productGroup.thumbnail = newThumbnail;
+        productGroup.images = currentImages;
         productGroup.commerceCategoriesOne = commerceCategoriesOne && commerceCategoriesOne.trim() !== '' ? commerceCategoriesOne : null;
         productGroup.commerceCategoriesTwo = commerceCategoriesTwo && commerceCategoriesTwo.trim() !== '' ? commerceCategoriesTwo : null;
         productGroup.commerceCategoriesThree = commerceCategoriesThree && commerceCategoriesThree.trim() !== '' ? commerceCategoriesThree : null;
