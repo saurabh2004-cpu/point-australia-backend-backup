@@ -33,6 +33,9 @@ const processSalesOrders = async () => {
 
     try {
         for (const row of chunk) {
+
+            console.log("row of chunk", row)
+
             try {
                 // Extract numbers from pack description
                 const packText = row.Units || "";
@@ -67,6 +70,7 @@ const processSalesOrders = async () => {
                     date: new Date(row.Date).toISOString().split('T')[0],
                     documentNumber: row["Document Number"],
                     customerName: row.Name,
+                    customerNumber: row["Customer Id"],
                     salesChannel: row["Sales Channel"],
                     trackingNumber: row["Tracking #1"] || null,
                     shippingAddress: shippingAddress,
@@ -77,17 +81,19 @@ const processSalesOrders = async () => {
                     unitsQuantity: qty.toString(),
                     amount: amount,
                     finalAmount: amount,
+                    totalAmount: amount,
                     packType: row.Units || "Pack of " + packQty,
                 };
 
                 console.log(`Processing line item: ${row["Document Number"]} - ${row.Item}`);
 
                 // Check if this specific line item already exists
-                const existingLineItem = await SalesOrder.findOne({ 
+                const existingLineItem = await SalesOrder.findOne({
                     documentNumber: row["Document Number"],
-                    itemSku: row.Item
+                    itemSku: row.Item,
+                    customerNumber: row["Customer Id"]
                 });
-                
+
                 if (existingLineItem) {
                     console.log(`Skipping existing line item: ${row["Document Number"]} - ${row.Item}`);
                     continue;
@@ -130,7 +136,7 @@ const processSalesOrders = async () => {
                             netTerms: customer.netTerms,
                             dueDate: dueDate
                         });
-                        
+
                         ordersWithNetTerms.add(row["Document Number"]);
                         console.log(`Created net terms for order ${row["Document Number"]}`);
                     } else {

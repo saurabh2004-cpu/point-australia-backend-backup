@@ -51,7 +51,8 @@ const UserSchema = new mongoose.Schema(
         },
 
         netTerms: {
-            type: String,
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "NetTermsList",
             // required: true
         },
 

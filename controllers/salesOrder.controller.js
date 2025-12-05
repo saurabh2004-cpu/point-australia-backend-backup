@@ -10,7 +10,7 @@ import NetTerms from '../models/netTerms.schema.js';
 import { create } from 'domain';
 import mongoose from 'mongoose';
 import ProductGroup from '../models/productGroups.schema.js';
-import { buildBulkSalesOrderCreatedHtmlTemplate, sendMail } from '../utils/helper.js';
+import { buildBulkSalesOrderCreatedHtmlTemplate, formatAddress, sendMail } from '../utils/helper.js';
 import Cart from '../models/Cart.schema.js';
 import path, { dirname } from 'path';
 import { Worker } from 'worker_threads';
@@ -1478,12 +1478,26 @@ const updateSalesOrder = async (req, res) => {
     try {
 
         console.log("req.body", req.body)
+        const {
+            customerName,
+            salesChannel,
+            billingAddress,
+            shippingAddress,
+            trackingNumber,
+            date,
+            deliveryVendor,
+        } = req.body;
         // delete req.body.deliveryVendor;
 
         const salesOrder = await SalesOrder.updateMany(
             { documentNumber: req.params.id },
             {
-                ...req.body,
+                customerName,
+                salesChannel,
+                billingAddress,
+                shippingAddress,
+                trackingNumber,
+                date,
             },
             { new: true, runValidators: true }
         );
@@ -2100,7 +2114,7 @@ const importBulkSalesOrders = async (req, res) => {
             });
 
             // Skip rows that don't have essential data
-            if (!row.Date || !row["Document Number"] || !row.Item) continue;
+            if (!row.Date || !row["Document Number"] || !row.Item || !row["Customer Id"]) continue;
 
             salesOrderData.push(row);
         }
@@ -2230,12 +2244,17 @@ const exportSalesOrders = async (req, res) => {
         }
 
         // Create the exact same header structure as the import CSV
-        const headerRow1 = ',Order number,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
+        const headerRow1 = ',Order number,,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
         const headerRow2 = ',,,,,,,,,,,';
-        const headerRow3 = 'Date,Document Number,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
+        const headerRow3 = 'Date,Document Number,Customer Id,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
 
         // Prepare CSV content with the exact same structure
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
+
+
+
+
+
 
         // Add data rows
         for (const order of salesOrders) {
@@ -2245,11 +2264,17 @@ const exportSalesOrders = async (req, res) => {
             const row = [
                 order.date,
                 order.documentNumber || '',
+                order.customerNumber || '',
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress instanceof Object ? order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip : order.shippingAddress,
-                order.billingAddress instanceof Object ? order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip : order.billingAddress,
+
+                // For shipping address
+                formatAddress(order.shippingAddress),
+
+                // For billing address  
+                formatAddress(order.billingAddress, 'billing'),
+
                 order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
@@ -2351,23 +2376,36 @@ const getSalesStats = async (req, res) => {
 
 const getLatestDocumentNumber = async (req, res) => {
     try {
-        const latestSalesOrder = await SalesOrder.findOne()
-            .sort({ createdAt: -1 })
-            .select('documentNumber createdAt')
-            .lean();
+        const result = await SalesOrder.aggregate([
+            {
+                $addFields: {
+                    numericDocNo: {
+                        $toInt: { $substr: ["$documentNumber", 2, -1] }
+                    }
+                }
+            },
+            { $sort: { numericDocNo: -1 } },
+            { $limit: 1 },
+            { $project: { documentNumber: 1 } }
+        ]);
 
-        if (!latestSalesOrder) {
+        if (!result.length) {
             return res.json(new ApiResponse(200, null, "No sales orders found"));
         }
 
-        res.json(new ApiResponse(200, {
-            documentNumber: latestSalesOrder.documentNumber,
-            createdAt: latestSalesOrder.createdAt
-        }, "Latest document number retrieved successfully"));
+        res.json(
+            new ApiResponse(
+                200,
+                { documentNumber: result[0].documentNumber },
+                "Latest document number retrieved successfully"
+            )
+        );
+
     } catch (error) {
-        throw new ApiError(500, 'Failed to retrieve latest document number');
+        throw new ApiError(500, "Failed to retrieve latest document number");
     }
 };
+
 
 const getRecentPurchasesByCustomer = async (req, res) => {
 
@@ -2712,9 +2750,9 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
         }
 
         // Create the exact same header structure as the import CSV
-        const headerRow1 = ',Order number,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
+        const headerRow1 = ',Order number,,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
         const headerRow2 = ',,,,,,,,,,,';
-        const headerRow3 = 'Date,Document Number,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
+        const headerRow3 = 'Date,Document Number,Customer Id,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
 
         // Prepare CSV content with the exact same structure
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -2725,11 +2763,12 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
             const row = [
                 order.date,
                 order.documentNumber || '',
+                order.customerNumber || '',
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',
-                order.shippingAddress instanceof Object ? order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip : order.shippingAddress,
-                order.billingAddress instanceof Object ? order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip : order.billingAddress,
+                formatAddress(order.shippingAddress),
+                formatAddress(order.billingAddress, 'billing'),
                 order.customerPO || '',
                 order.customerPO || '',
                 order.itemSku || '',
@@ -2780,9 +2819,9 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
         }
 
         // Create the exact same header structure as the import CSV
-        const headerRow1 = ',Order number,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
+        const headerRow1 = ',Order number,,Customer Name,Dropdown Menu,Tracking Number,,,Text Field (Customer Gives PO number to add in Invoice),Item SKU,Pack Quantity,Units Quantity,Final Item Amount';
         const headerRow2 = ',,,,,,,,,,,';
-        const headerRow3 = 'Date,Document Number,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
+        const headerRow3 = 'Date,Document Number,Customer Id,Name,Sales Channel,Tracking #1,Shipping Address,Billing Address,Customer PO#,Item,Units,Quantity,Amount';
 
         // Prepare CSV content with the exact same structure
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -2790,20 +2829,14 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
         // Add data rows
         for (const order of salesOrders) {
             // Handle address formatting - extract line one from address objects
-            const shippingAddressLineOne =
-                order.billingAddress instanceof Object ? order.billingAddress?.billingAddressOne + order.billingAddress?.billingAddressTwo + "," + order.billingAddress?.billingAddressThree + "," + order.billingAddress?.billingCity + "," + order.billingAddress?.billingState + "," + order.billingAddress?.billingZip : order.billingAddress
+            const shippingAddressLineOne = formatAddress(order.shippingAddress);
 
-
-            const billingAddressLineOne =
-                order.shippingAddress instanceof Object ? order.shippingAddress?.shippingAddressOne + "," + order.shippingAddress?.shippingAddressTwo + "," + order.shippingAddress?.shippingAddressThree + "," + order.shippingAddress?.shippingCity + "," + order.shippingAddress?.shippingState + "," + order.shippingAddress?.shippingZip : order.shippingAddress
-
-
-            console.log("Shipping address", shippingAddressLineOne);
-            console.log("Billing address", billingAddressLineOne);
+            const billingAddressLineOne = formatAddress(order.billingAddress, 'billing');
 
             const row = [
                 order.date,
                 order.documentNumber || '',
+                order.customerNumber || '',
                 order.customerName || '',
                 order.salesChannel || '',
                 order.trackingNumber || '',

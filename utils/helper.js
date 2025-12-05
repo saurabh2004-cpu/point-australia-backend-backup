@@ -1243,12 +1243,12 @@ const buildHtmlTemplateContactUs = (contactUsData) => {
                                 <!-- Submission Time -->
                                 <p style="margin: 25px 0 0; color: #999; font-size: 13px; text-align: center;">
                                     Submitted on ${new Date(contactUsData.createdAt || Date.now()).toLocaleString('en-US', {
-                                        year: 'numeric',
-                                        month: 'long',
-                                        day: 'numeric',
-                                        hour: '2-digit',
-                                        minute: '2-digit'
-                                    })}
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    })}
                                 </p>
                             </td>
                         </tr>
@@ -1289,7 +1289,7 @@ const sendMail = async (subject, email, htmlTemplate) => {
 
         const result = await resend.emails.send({
             from: 'PointAustralia <onboarding@thesocio.in>',
-            to: email ,
+            to: email,
             bcc: adminEmailAddresses,
             subject: subject,
             html: htmlTemplate,
@@ -1357,6 +1357,68 @@ async function invalidateImageFromCloudFront(key) {
     return response;
 }
 
+const formatAddress = (address, addressType = 'shipping') => {
+    // Case 1: If address is null/undefined/empty
+    if (!address) return '';
+
+    // Case 2: If address is already a string, return as-is
+    if (typeof address === 'string') return address.trim();
+
+    // Case 3: If address is not an object, convert to string
+    if (typeof address !== 'object') return String(address).trim();
+
+    // Determine field names based on address type
+    const isShipping = addressType.toLowerCase() === 'shipping';
+
+    // Case 4: Object with addressLineOne format (from CSV import)
+    const addressLineField = isShipping ? 'shippingAddressLineOne' : 'billingAddressLineOne';
+    if (address[addressLineField]) {
+        return address[addressLineField].trim();
+    }
+
+    // Case 5: Object with separate fields
+    const addressParts = [];
+
+    // Define field names based on address type
+    const fieldOne = isShipping ? 'shippingAddressOne' : 'billingAddressOne';
+    const fieldTwo = isShipping ? 'shippingAddressTwo' : 'billingAddressTwo';
+    const fieldThree = isShipping ? 'shippingAddressThree' : 'billingAddressThree';
+    const fieldCity = isShipping ? 'shippingCity' : 'billingCity';
+    const fieldState = isShipping ? 'shippingState' : 'billingState';
+    const fieldZip = isShipping ? 'shippingZip' : 'billingZip';
+
+    // Add non-empty fields to address parts
+    if (address[fieldOne] && address[fieldOne].trim()) {
+        addressParts.push(address[fieldOne].trim());
+    }
+    if (address[fieldTwo] && address[fieldTwo].trim()) {
+        addressParts.push(address[fieldTwo].trim());
+    }
+    if (address[fieldThree] && address[fieldThree].trim()) {
+        addressParts.push(address[fieldThree].trim());
+    }
+
+    // Add city, state, zip if they exist
+    const cityStateZipParts = [];
+    if (address[fieldCity] && address[fieldCity].trim()) {
+        cityStateZipParts.push(address[fieldCity].trim());
+    }
+    if (address[fieldState] && address[fieldState].trim()) {
+        cityStateZipParts.push(address[fieldState].trim());
+    }
+    if (address[fieldZip] && address[fieldZip].trim()) {
+        cityStateZipParts.push(address[fieldZip].trim());
+    }
+
+    // Combine address lines with city/state/zip
+    if (cityStateZipParts.length > 0) {
+        addressParts.push(cityStateZipParts.join(', '));
+    }
+
+    // Return formatted address or empty string
+    return addressParts.length > 0 ? addressParts.join(', ') : '';
+};
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -1372,5 +1434,6 @@ export {
     buildHtmlTemplateForOtp,
     sendMailOtp,
     invalidateImageFromCloudFront,
-    buildHtmlTemplateContactUs
+    buildHtmlTemplateContactUs,
+    formatAddress
 }

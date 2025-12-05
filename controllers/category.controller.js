@@ -11,7 +11,7 @@ import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 const createCategory = async (req, res) => {
     const { name, brand, slug, description, descriptionColour } = req.body;
 
-    if ([name, brand, description].some((field) => field?.trim() === "")) {
+    if ([name, brand].some((field) => field?.trim() === "")) {
         return res.json(new ApiResponse(400, null, "All fields are required"));
     }
 

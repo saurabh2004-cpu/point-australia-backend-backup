@@ -82,7 +82,7 @@ router.route('/get-all-users').get(getAllUsers);
 
 router.route('/chnage-user-password/:id').patch(verifyAdmin, changeUsersPassword);
 
-router.route('/customer-addresses/:customerName').get(verifyAdmin, getUserAddresses);
+router.route('/customer-addresses/:customerId').get(verifyAdmin, getUserAddresses);
 
 router.route('/change-password').put(verifyJwt, changePassword);
 

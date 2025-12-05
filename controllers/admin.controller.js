@@ -10,6 +10,7 @@ import { Resend } from "resend";
 import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
 import SalesRep from "../models/salesRep.schema.js";
+import NetTermsList from "../models/netTermsList.schema.js";
 
 
 const signup = async (req, res) => {
@@ -263,7 +264,9 @@ const createNewAdmin = async (req, res) => {
 
 const getAllUsers = async (req, res) => {
     try {
-        const users = await User.find({ inactive: false }).sort({ createdAt: -1 });
+        const users = await User.find(
+            { inactive: false }
+        ).populate('netTerms').sort({ createdAt: -1 });
 
         if (!users || users.length === 0) {
             return res.json(new ApiResponse(404, [], "No active users found"));
@@ -953,7 +956,7 @@ const importUsers = async (req, res) => {
         const lines = fileContent.split('\n').filter(line => line.trim() !== '');
 
         // Get headers from the 3rd line (index 2)
-        const headerLine = lines[4];
+        const headerLine = lines[2];
         const headers = [];
         let currentHeader = '';
         let inQuotes = false;
@@ -1032,7 +1035,7 @@ const importUsers = async (req, res) => {
             try {
                 const userData = users[i];
 
-                console.log("userdata", users[i])
+                console.log("userdataaaa", users)
 
                 const customerId = userData['ID'];
 
@@ -1041,7 +1044,6 @@ const importUsers = async (req, res) => {
                 // Validate required fields
                 const validationErrors = [];
 
-                console.log("userdata in ", userData)
 
                 if (!userData['Phone'] || userData['Phone'].trim() === '') {
                     validationErrors.push('Phone is required');
@@ -1152,7 +1154,7 @@ const importUsers = async (req, res) => {
 
                 // Clean and validate data
                 const cleanPhone = userData['Phone'].replace(/\D/g, '');
-                const cleanContactPhone = userData['Contact Phone'] ? userData['Contact Phone'].replace(/\D/g, '') : null;
+                const cleanContactPhone = userData['Phone'] ? userData['Phone'].replace(/\D/g, '') : null;
 
                 if (!cleanPhone) {
                     console.log(`❌ Invalid phone number for ${customerId}`);
@@ -1172,8 +1174,8 @@ const importUsers = async (req, res) => {
                         existingUser.internalId = userData['Internal ID'] || '';
                         existingUser.customerId = customerId;
                         existingUser.customerName = userData['Name'] || existingUser.customerName;
-                        existingUser.contactName = userData['Contact Name'] || existingUser.contactName;
-                        existingUser.contactEmail = userData['Contact Email'] || existingUser.contactEmail;
+                        existingUser.contactName = userData['Name'] || existingUser.contactName;
+                        existingUser.contactEmail = userData['Email'] || existingUser.contactEmail;
                         existingUser.customerEmail = userData['Email'] || '';
                         existingUser.CustomerPhoneNo = cleanPhone;
 
@@ -1266,8 +1268,22 @@ const importUsers = async (req, res) => {
                 // Process net terms
                 let netTermsValue = null;
                 if (userData['Terms']) {
-                    const cleanTerms = userData['Terms'].replace(/\D/g, '');
-                    netTermsValue = cleanTerms ? cleanTerms : null;
+                    const cleanTerms = userData['Terms'].replace(/\s*\([^)]*\)/, "").trim();
+
+
+
+                    if (cleanTerms && cleanTerms !== '') {
+                        const netTermsDoc = await NetTermsList.findOne({ netTermName: cleanTerms }).exec();
+
+                        console.log("users net terms", netTermsDoc);
+
+
+                        if (netTermsDoc) {
+                            netTermsValue = netTermsDoc._id;
+                        } else {
+                            console.log(`⚠️ Net terms not found for days: ${daysCount}`);
+                        }
+                    }
                 }
 
                 // Create new user
@@ -1275,8 +1291,8 @@ const importUsers = async (req, res) => {
                     internalId: userData['Internal ID'] || '',
                     customerId: customerId,
                     customerName: userData['Name'] || '',
-                    contactName: userData['Contact Name'] || '',
-                    contactEmail: userData['Contact Email'] || '',
+                    contactName: userData['Name'] || '',
+                    contactEmail: userData['Email'] || '',
                     customerEmail: userData['Email'] || '',
                     CustomerPhoneNo: cleanPhone,
                     contactPhone: cleanContactPhone ? parseInt(cleanContactPhone) : null,
@@ -1514,13 +1530,27 @@ const exportUsersToCSV = async (req, res) => {
         const processedCustomerIds = new Set();
 
         // Add user data - create multiple rows for each contact combination
-        users.forEach(user => {
+        for (const userDoc of users) {
+
+            const user = userDoc.toObject();
+
             // Skip if customer already processed (avoid duplicates)
             if (processedCustomerIds.has(user.customerId)) {
                 return;
             }
+
             processedCustomerIds.add(user.customerId);
 
+            const netTerms = await NetTermsList.findById(user.netTerms);
+
+            console.log("netTerms", netTerms);
+
+            if (netTerms) {
+                user.netTerms = `${netTerms.netTermName} (${netTerms.daysCount} days)`;
+            } else {
+                user.netTerms = '';
+            }
+            console.log("users netTerms", user.netTerms);
 
             // Create contact combinations (from your import CSV structure)
             const contactCombinations = [];
@@ -1651,7 +1681,7 @@ const exportUsersToCSV = async (req, res) => {
 
                 csvContent += escapedRow.join(',') + '\n';
             });
-        });
+        };
 
         // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
@@ -1903,7 +1933,8 @@ const getUserByCustomerId = async (req, res) => {
 
 const getUserAddresses = async (req, res) => {
     try {
-        const user = await User.findOne({ customerName: req.params.customerName });
+        const user = await User.findOne({ customerId: req.params.customerId });
+
         if (!user) {
             return res.json(new ApiResponse(404, null, "User not found"));
         }
