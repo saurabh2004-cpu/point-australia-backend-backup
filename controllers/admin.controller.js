@@ -1488,11 +1488,7 @@ const exportUsersToCSV = async (req, res) => {
             return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
         }
 
-        // Prepare CSV content with exact same structure as import file
-        let csvContent = '"Reason for multiple entries for same customer is due to contact(name,email, phone)"\n';
-        csvContent += '\n'; // Empty line
-
-        // Dynamic headers for pricing groups - find the maximum number of pricing groups
+        // Find the maximum number of pricing groups across all users
         let maxPricingGroups = 0;
         users.forEach(user => {
             if (user.markupDiscount && user.markupDiscount.length > maxPricingGroups) {
@@ -1500,111 +1496,115 @@ const exportUsersToCSV = async (req, res) => {
             }
         });
 
-        // Create dynamic header columns for pricing groups
-        const pricingGroupHeaders = [];
-        for (let i = 1; i <= maxPricingGroups; i++) {
-            pricingGroupHeaders.push(`Customer - Group Pricing ${i} : Pricing Group`);
-            pricingGroupHeaders.push(`Customer - Group Pricing ${i} : Price Level`);
-        }
-
-        // Second header row
-        let secondHeaderRow = 'Text Field,Unique Customer ID,Customer Name,,,Dropdown Menu,Net Terms,,,,,,,,,,,,,Contact name,Contact Email,Contact Phone,Primary Brand,Default Shipping Rate,Text Field,Text Field,Tick Box';
-        for (let i = 0; i < maxPricingGroups; i++) {
-            secondHeaderRow += ',,';
-        }
-        csvContent += secondHeaderRow + '\n';
-
-        csvContent += '\n'; // Empty line
-
-        // Third header row - main column headers
-        let thirdHeaderRow = 'Internal ID,ID,Name,Email,Phone,Category,Terms,Shipping Address 1,Shipping Address 2,Shipping Address 3,Shipping City,Shipping State/Province,Shipping Zip,Billing Address 1,Billing Address 2,Billing Address 3,Billing City,Billing State/Province,Billing Zip,Name,Email,Phone,Default Invoice Brand,Default Shipping Method,Order Approval,Comments,Inactive';
+        // Prepare CSV header - single row per user
+        let csvContent = '';
+        
+        // Create header row
+        let headerRow = [
+            'Internal ID',
+            'Unique Customer ID',
+            'Customer Name',
+            'Customer Email',
+            'Customer Phone',
+            'Category',
+            'Net Terms',
+            'Shipping Address 1',
+            'Shipping Address 2',
+            'Shipping Address 3',
+            'Shipping City',
+            'Shipping State/Province',
+            'Shipping Zip',
+            'Billing Address 1',
+            'Billing Address 2',
+            'Billing Address 3',
+            'Billing City',
+            'Billing State/Province',
+            'Billing Zip',
+            'Contact name',
+            'Contact Email',
+            'Contact Phone',
+            'Primary Brand',
+            'Default Shipping Rate',
+            'Order Approval',
+            'Comments',
+            'Inactive'
+        ];
 
         // Add dynamic pricing group columns
         for (let i = 1; i <= maxPricingGroups; i++) {
-            thirdHeaderRow += `,Customer - Group Pricing ${i} : Pricing Group,Customer - Group Pricing ${i} : Price Level`;
+            headerRow.push(`Pricing Group Level ${i}`);
+            headerRow.push(`Pricing Group Discount Level ${i}`);
         }
 
-        csvContent += thirdHeaderRow + '\n';
+        csvContent += headerRow.join(',') + '\n';
 
-        // Track processed customer IDs to avoid duplicates
-        const processedCustomerIds = new Set();
-
-        // Add user data - create multiple rows for each contact combination
+        // Add user data - one row per user
         for (const userDoc of users) {
-
             const user = userDoc.toObject();
 
-            // Skip if customer already processed (avoid duplicates)
-            if (processedCustomerIds.has(user.customerId)) {
-                return;
-            }
-
-            processedCustomerIds.add(user.customerId);
-
             const netTerms = await NetTermsList.findById(user.netTerms);
-
-            console.log("netTerms", netTerms);
-
             if (netTerms) {
                 user.netTerms = `${netTerms.netTermName} (${netTerms.daysCount} days)`;
             } else {
                 user.netTerms = '';
             }
-            console.log("users netTerms", user.netTerms);
 
-            // Create contact combinations (from your import CSV structure)
-            const contactCombinations = [];
+            // Use first shipping and billing addresses
+            const shippingAddr = user.shippingAddresses[0] || {};
+            const billingAddr = user.billingAddresses[0] || {};
 
-            // Add the main contact
-            if (user.contactName || user.contactEmail || user.contactPhone) {
-                contactCombinations.push({
-                    contactName: user.contactName || '',
-                    contactEmail: user.contactEmail || '',
-                    contactPhone: user.contactPhone || ''
-                });
-            }
+            // Base row data
+            const baseRow = [
+                user.internalId || '',
+                user.customerId || '',
+                user.customerName || '',
+                user.customerEmail || '',
+                user.CustomerPhoneNo || '',
+                user.category || '',
+                user.netTerms || '',
+                // Shipping Address fields
+                shippingAddr.shippingAddressOne || '',
+                shippingAddr.shippingAddressTwo || '',
+                shippingAddr.shippingAddressThree || '',
+                shippingAddr.shippingCity || '',
+                shippingAddr.shippingState || '',
+                shippingAddr.shippingZip || '',
+                // Billing Address fields
+                billingAddr.billingAddressOne || '',
+                billingAddr.billingAddressTwo || '',
+                billingAddr.billingAddressThree || '',
+                billingAddr.billingCity || '',
+                billingAddr.billingState || '',
+                billingAddr.billingZip || '',
+                // Contact fields
+                user.contactName || '',
+                user.contactEmail || '',
+                user.contactPhone || '',
+                user.primaryBrand || '',
+                // Format default shipping rate
+                user.defaultShippingRate === '0' ? 'Free' : 
+                (user.defaultShippingRate ? `Flat Rate $${user.defaultShippingRate}` : ''),
+                user.orderApproval || '',
+                user.comments || '',
+                user.inactive ? 'Yes' : 'No'
+            ];
 
-            // Add customer as contact (like in your import CSV)
-            contactCombinations.push({
-                contactName: user.customerName || '',
-                contactEmail: user.customerEmail || '',
-                contactPhone: user.CustomerPhoneNo || ''
-            });
-
-            // Add additional contacts if available
-            if (user.comments && user.comments.includes('Office 2')) {
-                contactCombinations.push({
-                    contactName: 'Office 2',
-                    contactEmail: 'shamanicmedicine.earth@gmail.com',
-                    contactPhone: ''
-                });
-            }
-
-            // If no contacts found, add at least one empty contact
-            if (contactCombinations.length === 0) {
-                contactCombinations.push({
-                    contactName: '',
-                    contactEmail: '',
-                    contactPhone: ''
-                });
-            }
-
-            // Prepare all pricing groups data
+            // Prepare pricing groups data
             const pricingGroupsData = [];
             if (user.markupDiscount && user.markupDiscount.length > 0) {
                 user.markupDiscount.forEach((discount, index) => {
                     if (discount.pricingGroup && discount.percentage) {
                         // Add percentage symbol and format the value
-                        let formattedPercentage = discount.percentage;
-
+                        let formattedPercentage = discount.percentage.toString();
+                        
                         // Remove existing percentage symbol if present
                         formattedPercentage = formattedPercentage.replace('%', '');
-
+                        
                         // Add percentage symbol at the end
                         if (formattedPercentage !== '') {
                             formattedPercentage = `${formattedPercentage}%`;
                         }
-
+                        
                         pricingGroupsData.push({
                             pricingGroup: discount.pricingGroup.name || '',
                             priceLevel: formattedPercentage
@@ -1613,79 +1613,38 @@ const exportUsersToCSV = async (req, res) => {
                 });
             }
 
-            // Use first shipping and billing addresses
-            const shippingAddr = user.shippingAddresses[0] || {};
-            const billingAddr = user.billingAddresses[0] || {};
-
-            // Create a row for each contact combination
-            contactCombinations.forEach(contact => {
-                const baseRow = [
-                    user.internalId || '',
-                    user.customerId || '',
-                    user.customerName || '',
-                    user.customerEmail || '',
-                    user.CustomerPhoneNo || '',
-                    user.category || '',
-                    user.netTerms || '',
-                    // Shipping Address fields
-                    shippingAddr.shippingAddressOne || '',
-                    shippingAddr.shippingAddressTwo || '',
-                    shippingAddr.shippingAddressThree || '',
-                    shippingAddr.shippingCity || '',
-                    shippingAddr.shippingState || '',
-                    shippingAddr.shippingZip || '',
-                    // Billing Address fields
-                    billingAddr.billingAddressOne || '',
-                    billingAddr.billingAddressTwo || '',
-                    billingAddr.billingAddressThree || '',
-                    billingAddr.billingCity || '',
-                    billingAddr.billingState || '',
-                    billingAddr.billingZip || '',
-                    // Contact fields (different for each row)
-                    contact.contactName,
-                    contact.contactEmail,
-                    contact.contactPhone,
-                    user.primaryBrand || '',
-                    // Format default shipping rate like in import CSV
-                    user.defaultShippingRate === '0' ? 'Free' : (user.defaultShippingRate ? `Flat Rate $${user.defaultShippingRate}` : ''),
-                    user.orderApproval || '',
-                    user.comments || '',
-                    user.inactive ? 'Yes' : 'No'
-                ];
-
-                // Add pricing groups data to the row
-                const row = [...baseRow];
-
-                // Add existing pricing groups
-                for (let i = 0; i < maxPricingGroups; i++) {
-                    if (pricingGroupsData[i]) {
-                        row.push(pricingGroupsData[i].pricingGroup);
-                        row.push(pricingGroupsData[i].priceLevel);
-                    } else {
-                        row.push('', ''); // Empty columns for missing pricing groups
-                    }
+            // Combine base row with pricing groups data
+            const row = [...baseRow];
+            
+            // Add pricing groups to the row
+            for (let i = 0; i < maxPricingGroups; i++) {
+                if (pricingGroupsData[i]) {
+                    row.push(pricingGroupsData[i].pricingGroup);
+                    row.push(pricingGroupsData[i].priceLevel);
+                } else {
+                    row.push('', ''); // Empty columns for missing pricing groups
                 }
+            }
 
-                // Escape fields that might contain commas, quotes, or newlines
-                const escapedRow = row.map(field => {
-                    if (typeof field === 'string') {
-                        // Handle multi-line fields (like comments) - preserve newlines for import compatibility
-                        const cleanedField = field; // Don't replace newlines to maintain import format
-                        if (cleanedField.includes(',') || cleanedField.includes('"') || cleanedField.includes('\n')) {
-                            return `"${cleanedField.replace(/"/g, '""')}"`;
-                        }
-                        return cleanedField;
+            // Escape fields for CSV
+            const escapedRow = row.map(field => {
+                if (typeof field === 'string') {
+                    // Handle multi-line fields and special characters
+                    const cleanedField = field;
+                    if (cleanedField.includes(',') || cleanedField.includes('"') || cleanedField.includes('\n')) {
+                        return `"${cleanedField.replace(/"/g, '""')}"`;
                     }
-                    return field;
-                });
-
-                csvContent += escapedRow.join(',') + '\n';
+                    return cleanedField;
+                }
+                return field;
             });
-        };
+
+            csvContent += escapedRow.join(',') + '\n';
+        }
 
         // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', `attachment; filename=customer_export_${Date.now()}.csv`);
+        res.setHeader('Content-Disposition', `attachment; filename=customers_export_${Date.now()}.csv`);
 
         // Send the CSV content
         res.send(csvContent);
