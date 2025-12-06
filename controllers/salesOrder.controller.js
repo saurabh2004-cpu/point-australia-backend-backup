@@ -1528,7 +1528,7 @@ const updateSalesOrderItem = async (req, res) => {
 
         delete updateData.deliveryVendor;
 
-        console.log("req.body update data", updateData);
+        console.log("req.body edit so item", updateData);
 
         // Validate the ID format
         if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
