@@ -736,8 +736,8 @@ const updateProduct = async (req, res) => {
                     throw new ApiError(400, "Tax configuration not found");
                 }
                 console.log("Found tax configuration:", taxExists);
-                updateData.taxPercentages = taxExists.percentage;
-                console.log("Setting tax percentage to:", taxExists.percentage);
+                updateData.taxPercentages = taxExists?.percentage;
+                console.log("Setting tax percentage to:", taxExists?.percentage);
             } else {
                 updateData.taxPercentages = 0;
                 updateData.taxable = false;

@@ -25,7 +25,7 @@ const storage = multer.memoryStorage();
 const Imageupload = multer({
   storage: storage,
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB per file
+    fileSize: 50 * 1024 * 1024, // 50MB per file
   }
 });
 
