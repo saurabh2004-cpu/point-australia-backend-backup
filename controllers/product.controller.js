@@ -204,8 +204,8 @@ const createProduct = async (req, res) => {
             }
             product.taxable = taxable || true,
                 console.log("taxExists", taxExists);
-            console.log("taxExists percentage", taxExists[0].percentage);
-            product.taxPercentages = taxExists[0].percentage
+            console.log("taxExists percentage", taxExists[0]?.percentage);
+            product.taxPercentages = taxExists[0]?.percentage
             await product.save();
         }
 
