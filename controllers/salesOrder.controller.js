@@ -467,8 +467,7 @@ const createBulkSalesOrder = async (req, res) => {
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
 
-    console.log("cart items", cart.cartItems)
-    console.log("cartitems product", cartItems[0].product)
+
 
     const items = cartItems.map(cartItem => {
         const product = cartItem.product;
@@ -540,7 +539,11 @@ const createBulkSalesOrder = async (req, res) => {
             $or: [
                 { customerId: customer.customerId },
             ]
-        }).session(session);
+        }).populate('netTerms')
+            .session(session)
+
+
+        console.log("customer doc in create sales orders", customerDoc)
 
         if (!customerDoc) {
             await session.abortTransaction();
@@ -703,7 +706,8 @@ const createBulkSalesOrder = async (req, res) => {
 
         // Calculate net terms
         const netTermDate = date;
-        const netTermsDays = parseInt(customerDoc.netTerms?.replace(/\D/g, '')) || 0;
+        const netTermsDays = parseInt(customerDoc.netTerms?.daysCount) || 0;
+        console.log("net term dayss", netTermsDays)
         const dueDate = AddDays(netTermDate, netTermsDays);
 
         // Build sales orders
