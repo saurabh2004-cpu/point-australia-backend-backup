@@ -163,7 +163,7 @@ const AddProductToSalesOrder = async (req, res) => {
             taxPercentages = product.taxPercentages || 0;
         }
 
-        let customer = await User.findOne({ customerId: customerNumber });
+        let customer = await User.findOne({ customerId: customerNumber }).populate('netTerms');
         if (!customer) {
             customer = await User.findOne({ _id: customerNumber });
         }
@@ -324,9 +324,9 @@ const AddProductToSalesOrder = async (req, res) => {
                 comments: comments || '',
                 shippingRate: existingShippingRate,
                 // Set item-level totals for this new item
-                subTotal: itemSubTotal,
-                taxAmount: itemTaxAmount,
-                totalAmount: itemTotalAmount
+                subTotal: newCumulativeSubTotal,
+                taxAmount: newCumulativeTaxAmount,
+                totalAmount: newCumulativeTotalAmount
             });
 
             savedOrder = await salesOrder.save();
@@ -344,7 +344,7 @@ const AddProductToSalesOrder = async (req, res) => {
 
             if (!existingNetTerms) {
                 const netTermDate = savedOrder.date;
-                const netTermsDays = parseInt(customer.netTerms?.replace(/\D/g, '')) || 0;
+                const netTermsDays = parseInt(customer.netTerms?.daysCount) || 0;
                 const dueDate = AddDays(netTermDate, netTermsDays);
 
                 console.log("due date", dueDate);

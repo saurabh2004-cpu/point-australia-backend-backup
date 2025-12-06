@@ -411,7 +411,7 @@ const getUserByCustomerId = async (req, res) => {
 
         console.log("customerId in getUserByCustomerId", customerId)
 
-        const user = await User.findOne({ customerId: customerId });
+        const user = await User.findOne({ customerId: customerId }).populate('netTerms');
         if (!user) {
             return res.json(new ApiResponse(404, "User not found"));
         }
