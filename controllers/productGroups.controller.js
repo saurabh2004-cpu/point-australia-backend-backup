@@ -1651,7 +1651,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
-        console.log("Slug parameters received for Product Groups:", {
+        console.log("Slug parameters received:", {
             brandSlug,
             categorySlug,
             subCategorySlug,
@@ -1660,24 +1660,27 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
 
         // Build filter object
         const filter = {
-            displayInWebsite: true,
+            // displayInWebsite: true,
             inactive: { $ne: true }
         };
 
-        // Fetch category IDs from slugs - Use full slugs for lookup
+        // Fetch category IDs from slugs - Handle nested slug structure
         const categoryPromises = [];
 
-        // For brand
+        // For brand: "brand_name"
         if (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') {
+            // Extract just the brand name from the slug (remove any category parts)
+            const cleanBrandSlug = brandSlug.split('/')[0];
             categoryPromises.push(
-                Brand.findOne({ slug: brandSlug }).select('_id name slug').lean()
+                Brand.findOne({ slug: cleanBrandSlug }).select('_id name slug').lean()
             );
         } else {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For category - Use the full slug as provided
+        // For category: "brand_name/category_name"
         if (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') {
+            // Extract just the category name from the nested slug
             categoryPromises.push(
                 Category.findOne({ slug: categorySlug }).select('_id name slug').lean()
             );
@@ -1685,8 +1688,9 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For subcategory - Use the full slug as provided
+        // For subcategory: "brand_name/category_name/subcategory_name"
         if (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') {
+            // Extract just the subcategory name from the nested slug
             categoryPromises.push(
                 SubCategory.findOne({ slug: subCategorySlug }).select('_id name slug').lean()
             );
@@ -1694,7 +1698,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For subcategory two - Use the full slug as provided
+        // For subcategory two: "brand_name/category_name/subcategory_name/subcategoryTwo_name"
         if (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '') {
             categoryPromises.push(
                 SubCategoryTwo.findOne({ slug: subCategoryTwoSlug }).select('_id name slug').lean()
@@ -1706,12 +1710,49 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
         // Wait for all category lookups
         const [brand, category, subCategory, subCategoryTwo] = await Promise.all(categoryPromises);
 
-        console.log("Found categories for Product Groups:", {
+        console.log("Found categories:", {
             brand: brand ? { _id: brand._id, name: brand.name, slug: brand.slug } : null,
             category: category ? { _id: category._id, name: category.name, slug: category.slug } : null,
             subCategory: subCategory ? { _id: subCategory._id, name: subCategory.name, slug: subCategory.slug } : null,
             subCategoryTwo: subCategoryTwo ? { _id: subCategoryTwo._id, name: subCategoryTwo.name, slug: subCategoryTwo.slug } : null
         });
+
+        // Check if any category slug was provided
+        const anyCategorySlugProvided =
+            (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') ||
+            (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') ||
+            (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') ||
+            (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '');
+
+        // If any category slug was provided but none were found, return empty array
+        if (anyCategorySlugProvided && !brand && !category && !subCategory && !subCategoryTwo) {
+            console.log("Category slugs provided but no matching categories found. Returning empty array.");
+
+            return res.status(200).json(
+                new ApiResponse(200, {
+                    products: [],
+                    pagination: {
+                        currentPage: parseInt(page),
+                        totalPages: 0,
+                        totalProducts: 0,
+                        hasNext: false,
+                        hasPrev: false
+                    },
+                    appliedFilters: {
+                        brandSlug,
+                        categorySlug,
+                        subCategorySlug,
+                        subCategoryTwoSlug
+                    },
+                    categoryInfo: {
+                        brand: null,
+                        category: null,
+                        subCategory: null,
+                        subCategoryTwo: null
+                    }
+                }, "No products found for the specified categories")
+            );
+        }
 
         // Add filters based on found categories
         if (brand) {
@@ -1730,7 +1771,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             filter.commerceCategoriesFour = subCategoryTwo._id;
         }
 
-        console.log("Final MongoDB filter for Product Groups:", JSON.stringify(filter, null, 2));
+        console.log("Final MongoDB filter:", JSON.stringify(filter, null, 2));
 
         // Validate pagination
         const pageNum = parseInt(page);
@@ -1744,36 +1785,28 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
         // Build sort object
         const sortOptions = {};
         switch (sortBy) {
-            case "price":
-                sortOptions.price = sortOrder === "asc" ? 1 : -1;
-                break;
             case "eachPrice":
                 sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
                 break;
-            case "name":
-                sortOptions.name = sortOrder === "asc" ? 1 : -1;
-                break;
-            case "sequence":
-                sortOptions.sequence = sortOrder === "asc" ? 1 : -1;
-                break;
             case "createdAt":
-            default:
                 sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
+                break;
+            case "bestSeller":
+            default:
+                sortOptions.createdAt = -1;
                 break;
         }
 
         // Execute query with population
-        const productGroups = await ProductGroup.find(filter)
+        const products = await Product.find(filter)
             .populate([
                 { path: 'pricingGroup', select: 'name' },
                 { path: 'commerceCategoriesOne', select: 'name slug' },
                 { path: 'commerceCategoriesTwo', select: 'name slug' },
                 { path: 'commerceCategoriesThree', select: 'name slug' },
                 { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
-                {
-                    path: 'products.product',
-                    match: { displayInWebsite: true, inactive: { $ne: true } }
-                }
+                { path: 'typesOfPacks', select: 'name quantity' },
+                { path: 'badge' }
             ])
             .sort(sortOptions)
             .skip(skip)
@@ -1781,92 +1814,71 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             .lean();
 
         // Get total count for pagination
-        const totalProductGroups = await ProductGroup.countDocuments(filter);
-        const totalPages = Math.ceil(totalProductGroups / limitNum);
+        const totalProducts = await Product.countDocuments(filter);
+        const totalPages = Math.ceil(totalProducts / limitNum);
 
-        console.log(`Found ${productGroups.length} product groups out of ${totalProductGroups} total`);
+        console.log(`Found ${products.length} products out of ${totalProducts} total`);
 
-        // Process images and generate S3 URLs for product groups
-        const productGroupsWithImageUrls = productGroups.map(productGroup => {
-            const productGroupObj = { ...productGroup };
+        // Process images and generate S3 URLs
+        const productsWithImageUrls = products.map(product => {
+            const productObj = { ...product };
 
-            // Process thumbnail to generate S3 URL
-            if (productGroup.thumbnail) {
-                productGroupObj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroup.thumbnail}`;
-            }
+            if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+                const sku1Images = product.images.filter(img => img.includes("_1"));
 
-            // Process images array to generate S3 URLs
-            if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
-                productGroupObj.images = productGroup.images.map(img =>
-                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
+                if (sku1Images.length > 0) {
+                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${sku1Images[0]}`;
+                } else {
+                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${product.images[0]}`;
+                }
+
+                productObj.allImages = product.images.map(img =>
+                    `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`
                 );
             } else {
-                productGroupObj.images = [];
+                productObj.images = [];
+                productObj.allImages = [];
             }
 
-            // Process product images within the product group
-            if (productGroup.products && Array.isArray(productGroup.products)) {
-                productGroupObj.products = productGroup.products.map(product => {
-                    const productObj = { ...product };
-
-                    if (product.images && Array.isArray(product.images) && product.images.length > 0) {
-                        const sku1Images = product.images.filter(img => img.includes("_1"));
-
-                        if (sku1Images.length > 0) {
-                            productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${sku1Images[0]}`;
-                        } else {
-                            productObj.images = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${product.images[0]}`;
-                        }
-
-                        productObj.allImages = product.images.map(img =>
-                            `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
-                        );
-                    } else {
-                        productObj.images = null;
-                        productObj.allImages = [];
-                    }
-
-                    return productObj;
-                });
-            }
-
-            return productGroupObj;
+            return productObj;
         });
 
         // Format response
         const response = {
-            productGroups: productGroupsWithImageUrls.map(productGroup => ({
-                _id: productGroup._id,
-                sku: productGroup.sku,
-                name: productGroup.name,
-                slug: productGroup.slug,
-                products: productGroup.products || [],
-                price: productGroup.price,
-                eachPrice: productGroup.eachPrice,
-                comparePrice: productGroup.comparePrice,
-                thumbnail: productGroup.thumbnail,
-                images: productGroup.images,
-                pricingGroup: productGroup.pricingGroup,
-                commerceCategoriesOne: productGroup.commerceCategoriesOne,
-                commerceCategoriesTwo: productGroup.commerceCategoriesTwo,
-                commerceCategoriesThree: productGroup.commerceCategoriesThree,
-                commerceCategoriesFour: productGroup.commerceCategoriesFour,
-                storeDescription: productGroup.storeDescription,
-                pageTitle: productGroup.pageTitle,
-                eachBarcodes: productGroup.eachBarcodes,
-                packBarcodes: productGroup.packBarcodes,
-                taxable: productGroup.taxable,
-                taxPercentages: productGroup.taxPercentages,
-                displayInWebsite: productGroup.displayInWebsite,
-                inactive: productGroup.inactive,
-                sequence: productGroup.sequence,
-                createdAt: productGroup.createdAt,
-                updatedAt: productGroup.updatedAt
+            products: productsWithImageUrls.map(product => ({
+                _id: product._id,
+                sku: product.sku,
+                ProductName: product.ProductName,
+                eachPrice: product.eachPrice,
+                stockLevel: product.stockLevel,
+                type: product.type,
+                primaryUnitsType: product.primaryUnitsType,
+                sellingUOMUnit: product.sellingUOMUnit,
+                typesOfPacks: product.typesOfPacks,
+                pricingGroup: product.pricingGroup,
+                commerceCategoriesOne: product.commerceCategoriesOne,
+                commerceCategoriesTwo: product.commerceCategoriesTwo,
+                commerceCategoriesThree: product.commerceCategoriesThree,
+                commerceCategoriesFour: product.commerceCategoriesFour,
+                storeDescription: product.storeDescription,
+                pageTitle: product.pageTitle,
+                eachBarcodes: product.eachBarcodes,
+                packBarcodes: product.packBarcodes,
+                images: product.images,
+                allImages: product.allImages,
+                badge: product.badge,
+                taxable: product.taxable,
+                taxPercentages: product.taxPercentages,
+                sequence: product.sequence,
+                createdAt: product.createdAt,
+                updatedAt: product.updatedAt,
+                comparePrice: product.comparePrice,
+                inactive: product.inactive
             })),
             pagination: {
                 currentPage: pageNum,
                 totalPages: totalPages,
-                totalProductGroups: totalProductGroups,
+                totalProducts: totalProducts,
                 hasNext: pageNum < totalPages,
                 hasPrev: pageNum > 1
             },
@@ -1884,14 +1896,12 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             }
         };
 
-        console.log("get products groups by category slugs response:", response);
-
         res.status(200).json(
-            new ApiResponse(200, response, "Product groups fetched successfully")
+            new ApiResponse(200, response, "Products fetched successfully")
         );
 
     } catch (error) {
-        console.error("Error fetching product groups by category slugs:", error);
+        console.error("Error fetching products by category slugs:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };

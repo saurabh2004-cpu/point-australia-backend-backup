@@ -80,6 +80,13 @@ const UserSchema = new mongoose.Schema(
             shippingZip: {
                 type: String,
                 required: true
+            },
+            phone: {
+                type: String,
+            },
+            isDefaultShippingAddress: {
+                type: Boolean,
+                default: false
             }
         }],
 
@@ -113,6 +120,13 @@ const UserSchema = new mongoose.Schema(
                 type: String,
                 // required: true
             },
+            phone: {
+                type: String,
+            },
+            isDefaultBillingAddress: {
+                type: Boolean,
+                default: false
+            }
         }],
 
         primaryBrand: {
@@ -176,7 +190,7 @@ const UserSchema = new mongoose.Schema(
         storeName: {
             type: String
         },
-        
+
         markupDiscount: [
             {
                 pricingGroup: {

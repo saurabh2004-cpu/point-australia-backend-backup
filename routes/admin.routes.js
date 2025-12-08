@@ -33,7 +33,10 @@ import {
     exportUnapprovedCustomersToCSV,
     sendEmailOpt,
     verifyOtp,
-    getLatestCustomerId
+    getLatestCustomerId,
+    changeDefaultShippingAddress,
+    changeDefaultBillingAddress,
+    changeUserStatus
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -74,7 +77,7 @@ router.route('/get-user/:id').get(verifyAdmin, getUser);
 
 router.route('/get-user-by-customerId/:customerId').get(getUserByCustomerId);
 
-router.route('/update-user-details/:id').put(verifyAdmin, updateUserDetails);
+router.route('/update-user-details/:id').put(verifyAdmin, changeUserStatus);
 
 router.route('/create-single-user').post(verifyAdmin, createSingleUser);
 
@@ -119,5 +122,9 @@ router.route('/send-email-opt').post(sendEmailOpt);
 router.route('/verify-otp').post(verifyOtp);
 
 router.route('/get-latest-customer-id').get(getLatestCustomerId);
+
+router.route('/change-default-shipping-address/:addressId').put(verifyJwt, changeDefaultShippingAddress);
+
+router.route('/change-default-billing-address/:addressId').put(verifyJwt, changeDefaultBillingAddress);
 
 export default router

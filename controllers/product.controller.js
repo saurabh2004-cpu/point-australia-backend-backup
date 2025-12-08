@@ -2536,6 +2536,43 @@ const getProductsByCategorySlugs = async (req, res) => {
             subCategoryTwo: subCategoryTwo ? { _id: subCategoryTwo._id, name: subCategoryTwo.name, slug: subCategoryTwo.slug } : null
         });
 
+        // Check if any category slug was provided
+        const anyCategorySlugProvided =
+            (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') ||
+            (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') ||
+            (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') ||
+            (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '');
+
+        // If any category slug was provided but none were found, return empty array
+        if (anyCategorySlugProvided && !brand && !category && !subCategory && !subCategoryTwo) {
+            console.log("Category slugs provided but no matching categories found. Returning empty array.");
+
+            return res.status(200).json(
+                new ApiResponse(200, {
+                    products: [],
+                    pagination: {
+                        currentPage: parseInt(page),
+                        totalPages: 0,
+                        totalProducts: 0,
+                        hasNext: false,
+                        hasPrev: false
+                    },
+                    appliedFilters: {
+                        brandSlug,
+                        categorySlug,
+                        subCategorySlug,
+                        subCategoryTwoSlug
+                    },
+                    categoryInfo: {
+                        brand: null,
+                        category: null,
+                        subCategory: null,
+                        subCategoryTwo: null
+                    }
+                }, "No products found for the specified categories")
+            );
+        }
+
         // Add filters based on found categories
         if (brand) {
             filter.commerceCategoriesOne = brand._id;

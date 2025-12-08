@@ -286,7 +286,10 @@ const changeCurrentPassword = async (req, res) => {
 
 const updateContactPhoneAndStoreName = async (req, res) => {
     try {
-        const { contactPhone, storeName } = req.body;
+        const { customerPhone, contactPhone, storeName, customerName, contactName } = req.body;
+
+        console.log("req,body user data", req.body)
+
         const user = await User.findById(req.user._id);
         if (!user) {
             throw new ApiError(404, "User not found");
@@ -305,8 +308,11 @@ const updateContactPhoneAndStoreName = async (req, res) => {
         // }
 
 
-        user.CustomerPhoneNo = contactPhone;
+        user.CustomerPhoneNo = customerPhone;
+        user.contactPhone = contactPhone;
         user.storeName = storeName;
+        user.customerName = customerName;
+        user.contactName = contactName;
         await user.save();
         res.json(new ApiResponse(200, user, "Contact phone and store name updated successfully"));
     } catch (error) {
