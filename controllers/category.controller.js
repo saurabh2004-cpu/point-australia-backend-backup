@@ -111,7 +111,7 @@ const getCategoryByBrandId = async (req, res) => {
             {
                 $sort: {
                     sortPriority: -1,  // sort by sequence (non-zero first)
-                    createdAt: -1     // fallback: newest first
+                    createdAt: 1     // fallback: newest first
                 }
             }
         ]);
