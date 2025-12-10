@@ -337,7 +337,7 @@ const sendPasswordResetEmail = async (req, res) => {
         user.refreshToken = refreshToken;
         await user.save({ validateBeforeSave: false });
 
-        const resetLink = `http://localhost:3002/reset-password?accessToken=${accessToken}`;
+        const resetLink = `${process.env.NEXT_FRONTEND_URL}/reset-password?accessToken=${accessToken}`;
 
         const response = await sendEMail(email, "Password Reset", resetLink)
 
