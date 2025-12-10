@@ -77,7 +77,9 @@ router.route('/get-user/:id').get(verifyAdmin, getUser);
 
 router.route('/get-user-by-customerId/:customerId').get(getUserByCustomerId);
 
-router.route('/update-user-details/:id').put(verifyAdmin, changeUserStatus);
+router.route('/update-user-details/:id').put(verifyAdmin, updateUserDetails);
+
+router.route('/update-user-status/:id').put(verifyAdmin, changeUserStatus);
 
 router.route('/create-single-user').post(verifyAdmin, createSingleUser);
 
