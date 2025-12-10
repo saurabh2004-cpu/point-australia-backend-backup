@@ -9,7 +9,7 @@ const createSubCategory = async (req, res) => {
     try {
         const { name, category, slug, description, descriptionColour } = req.body;
 
-        if ([name, category, slug, description].some((field) => field?.trim() === "")) {
+        if ([name, category, slug].some((field) => field?.trim() === "")) {
             return res.json(new ApiResponse(400, null, "All fields are required"));
         }
 

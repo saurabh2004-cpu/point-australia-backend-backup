@@ -150,7 +150,7 @@ const createProductGroup = async (req, res, next) => {
 
         // Upload thumbnail to S3 as sku_1
         const thumbnailExt = getExtensionFromMime(thumbnailFile.mimetype);
-        const thumbnailKey = `product-group-images/${sku}_1.${thumbnailExt}`;
+        const thumbnailKey = `product-images/${sku}_1.${thumbnailExt}`;
 
         const thumbnailCommand = new PutObjectCommand({
             Bucket: process.env.S3_BUCKET_NAME,
@@ -173,7 +173,7 @@ const createProductGroup = async (req, res, next) => {
                 const imageExt = getExtensionFromMime(file.mimetype);
                 // Start from sku_2, sku_3, etc.
                 const imageNumber = i + 2;
-                const imageKey = `product-group-images/${sku}_${imageNumber}.${imageExt}`;
+                const imageKey = `product-images/${sku}_${imageNumber}.${imageExt}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -486,7 +486,7 @@ const updateProductGroup = async (req, res, next) => {
                         console.log(`Extracted filename from URL: ${filename}`);
                     }
 
-                    const imageKey = `product-group-images/${filename}`;
+                    const imageKey = `product-images/${filename}`;
 
                     // Delete from S3
                     const deleteCommand = new DeleteObjectCommand({
@@ -545,7 +545,7 @@ const updateProductGroup = async (req, res, next) => {
                 const oldFilename = currentThumbnail.includes('http') || currentThumbnail.includes('cloudfront')
                     ? currentThumbnail.split('/').pop()
                     : currentThumbnail;
-                const oldKey = `product-group-images/${oldFilename}`;
+                const oldKey = `product-images/${oldFilename}`;
 
                 try {
                     await s3.send(new DeleteObjectCommand({
@@ -567,7 +567,7 @@ const updateProductGroup = async (req, res, next) => {
             }
 
             // Upload new thumbnail
-            const thumbnailKey = `product-group-images/${sku.trim()}_1.${thumbnailExt}`;
+            const thumbnailKey = `product-images/${sku.trim()}_1.${thumbnailExt}`;
             const thumbnailCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
                 Key: thumbnailKey,
@@ -636,7 +636,7 @@ const updateProductGroup = async (req, res, next) => {
                     oldFilename = oldImage.split('/').pop();
                 }
 
-                const oldKey = `product-group-images/${oldFilename}`;
+                const oldKey = `product-images/${oldFilename}`;
 
                 // Delete old image from S3
                 try {
@@ -662,7 +662,7 @@ const updateProductGroup = async (req, res, next) => {
                 const imageNumber = match ? match[1] : (imageIndex + 1);
 
                 // Upload new replacement image
-                const newKey = `product-group-images/${sku.trim()}_${imageNumber}.${ext}`;
+                const newKey = `product-images/${sku.trim()}_${imageNumber}.${ext}`;
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
                     Key: newKey,
@@ -702,7 +702,7 @@ const updateProductGroup = async (req, res, next) => {
                 const ext = getExtensionFromMime(file.mimetype);
 
                 const imageNumber = nextNumber + i;
-                const key = `product-group-images/${sku.trim()}_${imageNumber}.${ext}`;
+                const key = `product-images/${sku.trim()}_${imageNumber}.${ext}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -930,7 +930,7 @@ const addS3UrlsToProductGroup = (productGroup) => {
             if (productGroupObj.thumbnail.startsWith('http')) {
                 productGroupObj.thumbnailUrl = productGroupObj.thumbnail;
             } else {
-                productGroupObj.thumbnailUrl = `${baseS3Url}/product-group-images/${productGroupObj.thumbnail}`;
+                productGroupObj.thumbnailUrl = `${baseS3Url}/product-images/${productGroupObj.thumbnail}`;
             }
         } else {
             productGroupObj.thumbnailUrl = null;
@@ -943,7 +943,7 @@ const addS3UrlsToProductGroup = (productGroup) => {
                     if (image.startsWith('http')) {
                         productGroupObj.imageUrls.push(image);
                     } else {
-                        productGroupObj.imageUrls.push(`${baseS3Url}/product-group-images/${image}`);
+                        productGroupObj.imageUrls.push(`${baseS3Url}/product-images/${image}`);
                     }
                 }
             });
@@ -1347,7 +1347,7 @@ const searchProductGroups = async (req, res) => {
                         // Already a full URL, keep as is
                     } else {
                         // Construct full URL with correct folder
-                        obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${obj.thumbnail}`;
+                        obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${obj.thumbnail}`;
                     }
                 }
 
@@ -1358,7 +1358,7 @@ const searchProductGroups = async (req, res) => {
                             if (image.startsWith('http')) {
                                 return image;
                             } else {
-                                return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${image}`;
+                                return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${image}`;
                             }
                         }
                         return image;
@@ -1542,13 +1542,13 @@ const getProductGroupsByFilters = async (req, res) => {
 
             // Process thumbnail to generate S3 URL - CORRECTED FOLDER
             if (productGroup.thumbnail) {
-                productGroupObj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${productGroup.thumbnail}`;
+                productGroupObj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${productGroup.thumbnail}`;
             }
 
             // Process images array to generate S3 URLs - CORRECTED FOLDER
             if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
                 productGroupObj.images = productGroup.images.map(img =>
-                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-group-images/${img}`
+                    `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`
                 );
             } else {
                 productGroupObj.images = [];
@@ -1651,7 +1651,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
-        console.log("Slug parameters received:", {
+        console.log("Slug parameters received groups:", {
             brandSlug,
             categorySlug,
             subCategorySlug,
@@ -1798,15 +1798,14 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
         }
 
         // Execute query with population
-        const products = await Product.find(filter)
+        const products = await ProductGroup.find(filter)
             .populate([
                 { path: 'pricingGroup', select: 'name' },
                 { path: 'commerceCategoriesOne', select: 'name slug' },
                 { path: 'commerceCategoriesTwo', select: 'name slug' },
                 { path: 'commerceCategoriesThree', select: 'name slug' },
                 { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
-                { path: 'typesOfPacks', select: 'name quantity' },
-                { path: 'badge' }
+                { path: 'products.product' }
             ])
             .sort(sortOptions)
             .skip(skip)
@@ -1814,7 +1813,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             .lean();
 
         // Get total count for pagination
-        const totalProducts = await Product.countDocuments(filter);
+        const totalProducts = await ProductGroup.countDocuments(filter);
         const totalPages = Math.ceil(totalProducts / limitNum);
 
         console.log(`Found ${products.length} products out of ${totalProducts} total`);
@@ -1843,12 +1842,15 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             return productObj;
         });
 
+        console.log("product groups with urlsss", productsWithImageUrls)
+
         // Format response
         const response = {
             products: productsWithImageUrls.map(product => ({
                 _id: product._id,
                 sku: product.sku,
-                ProductName: product.ProductName,
+                products: product.products,
+                ProductName: product.name,
                 eachPrice: product.eachPrice,
                 stockLevel: product.stockLevel,
                 type: product.type,
@@ -2192,7 +2194,8 @@ const getProductGroupByName = async (req, res) => {
                             { path: 'commerceCategoriesThree', select: 'name slug' },
                             { path: 'commerceCategoriesFour' },
                             { path: 'typesOfPacks' },
-                            { path: 'badge' }
+                            { path: 'badge' },
+
                         ]
                     });
 
@@ -2219,13 +2222,13 @@ const getProductGroupByName = async (req, res) => {
 
         // Add full image URLs if exist
         if (productGroupObj.thumbnail && productGroupObj.thumbnail.trim() !== '') {
-            productGroupObj.thumbnailUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroupObj.thumbnail}`;
+            productGroupObj.thumbnailUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${productGroupObj.thumbnail}`;
         }
 
         if (productGroupObj.images && productGroupObj.images.length > 0) {
             productGroupObj.imageUrls = productGroupObj.images.map(
                 (img) =>
-                    `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+                    `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
             );
         } else {
             productGroupObj.imageUrls = [];
@@ -2298,13 +2301,13 @@ const getProductGroupsBySkus = async (req, res) => {
 
             // Add full image URLs if exist
             if (productGroupObj.thumbnail && productGroupObj.thumbnail.trim() !== '') {
-                productGroupObj.thumbnailUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroupObj.thumbnail}`;
+                productGroupObj.thumbnailUrl = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${productGroupObj.thumbnail}`;
             }
 
             if (productGroupObj.images && productGroupObj.images.length > 0) {
                 productGroupObj.imageUrls = productGroupObj.images.map(
                     (img) =>
-                        `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+                        `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
                 );
             } else {
                 productGroupObj.imageUrls = [];

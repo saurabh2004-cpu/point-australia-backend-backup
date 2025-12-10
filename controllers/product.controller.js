@@ -55,6 +55,7 @@ const createProduct = async (req, res) => {
         }
 
 
+
         // Check if product with same SKU already exists
         const existingProduct = await Product.findOne({
             sku: sku.toUpperCase()?.trim()
@@ -733,11 +734,13 @@ const updateProduct = async (req, res) => {
             if (updateData.taxable) {
                 const taxExists = await Tax.findOne({});
                 if (!taxExists) {
-                    throw new ApiError(400, "Tax configuration not found");
+                    product.taxable = false;
+                    product.taxPercentages = 0;
+                } else {
+                    console.log("Found tax configuration:", taxExists);
+                    updateData.taxPercentages = taxExists?.percentage;
+                    console.log("Setting tax percentage to:", taxExists?.percentage);
                 }
-                console.log("Found tax configuration:", taxExists);
-                updateData.taxPercentages = taxExists?.percentage;
-                console.log("Setting tax percentage to:", taxExists?.percentage);
             } else {
                 updateData.taxPercentages = 0;
                 updateData.taxable = false;
@@ -2470,7 +2473,7 @@ const getProductsByCategorySlugs = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
-        console.log("Slug parameters received:", {
+        console.log("Slug parameters received productsss:", {
             brandSlug,
             categorySlug,
             subCategorySlug,
