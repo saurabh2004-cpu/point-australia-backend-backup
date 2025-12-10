@@ -542,7 +542,7 @@ const updateUserDetails = async (req, res) => {
             id,
             {
                 ...userUpdateData,
-                netTerms: userUpdateData.netTerms._id || existingUser.netTerms,
+                netTerms: userUpdateData.netTerms?._id || existingUser.netTerms,
                 country: updateData.shippingAddresses[0].country || existingUser.country,
                 state: updateData.shippingAddresses[0].shippingState || existingUser.state,
                 postcode: updateData.shippingAddresses[0].shippingZip || existingUser.postcode
