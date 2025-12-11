@@ -142,6 +142,8 @@ const login = async (req, res) => {
 
         const isPasswordValid = await user.isPasswordCorrect(password, user.password)
 
+        console.log("isvalid", isPasswordValid)
+
 
         if (!isPasswordValid && user.password !== password) {
             return res.json(new ApiResponse(400, null, "Invalid email or password"));

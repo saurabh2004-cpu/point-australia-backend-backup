@@ -1270,6 +1270,109 @@ const buildHtmlTemplateContactUs = (contactUsData) => {
     `;
 };
 
+const buildHtmlTemplateForResendEmailToAll = (resetLink, customerEmail, Password) => {
+    return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Password Reset Request</title>
+    </head>
+    <body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
+
+    <table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8">
+        <tr>
+            <td>
+                <table align="center" width="100%" style="max-width:670px; margin:0 auto;">
+
+                    <tr><td style="height:80px"></td></tr>
+
+                    <!-- Logo -->
+                    <tr>
+                        <td style="text-align:center">
+                            <a href="https://www.pointaustralia.com.au" target="_blank">
+                                <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" width="150" height="100" />
+                            </a>
+                        </td>
+                    </tr>
+
+                    <tr><td style="height:20px"></td></tr>
+
+                    <!-- Main Card -->
+                    <tr>
+                        <td>
+                            <table align="center" width="95%" style="background:#fff; border-radius:3px; text-align:center;">
+
+                                <tr><td style="height:40px"></td></tr>
+
+                                <tr>
+                                    <td style="padding:0 35px;">
+
+                                        <h1 style="color:#1e1e2d; font-weight:500; margin:0; font-size:32px;">
+                                            Password Recovery
+                                        </h1>
+
+                                        <p style="color:#455056; font-size:15px; line-height:24px; margin:20px 0 0;">
+                                            Below are your account login details:<br>
+                                        </p>
+
+                                        <!-- Customer Email + Password -->
+                                        <p style="color:#000; font-size:16px; margin:10px 0;">
+                                            <strong>Email:</strong> ${customerEmail}
+                                        </p>
+
+                                        <p style="color:#000; font-size:16px; margin:10px 0;">
+                                            <strong>Password:</strong> ${Password}
+                                        </p>
+
+                                        <p style="color:#455056; font-size:15px; line-height:24px; margin-top:25px;">
+                                            Click the link below to change your password for <strong>Point Australia</strong>.
+                                            If you have any questions, feel free to call us on
+                                            <a href="tel:07 5678 2010" style="color:#2d2b70; font-weight:600;">
+                                                (07) 5678 2010
+                                            </a>.
+                                        </p>
+
+                                        <!-- Reset Button -->
+                                        <a 
+                                            href="${resetLink}"
+                                            style="background:#74adff; color:#fff; text-transform:uppercase; font-size:14px; padding:10px 24px; display:inline-block; border-radius:50px; font-weight:500; text-decoration:none; margin-top:35px;">
+                                            Reset Password
+                                        </a>
+
+                                    </td>
+                                </tr>
+
+                                <tr><td style="height:40px"></td></tr>
+
+                            </table>
+                        </td>
+                    </tr>
+
+                    <tr><td style="height:20px"></td></tr>
+
+                    <!-- Footer -->
+                    <tr>
+                        <td style="text-align:center;">
+                            <p style="font-size:14px; color:rgba(69,80,86,0.74);">
+                                © <strong>Point Australia</strong>
+                            </p>
+                        </td>
+                    </tr>
+
+                    <tr><td style="height:80px"></td></tr>
+
+                </table>
+            </td>
+        </tr>
+    </table>
+
+    </body>
+    </html>
+    `;
+};
+
+
 // Fixed sendMail function in helper.js
 const sendMail = async (subject, email, htmlTemplate) => {
 
@@ -1419,6 +1522,26 @@ const formatAddress = (address, addressType = 'shipping') => {
     return addressParts.length > 0 ? addressParts.join(', ') : '';
 };
 
+
+const sendRsetPasswordEMailToAllCustomers = async (email, subject, htmlTemplate) => {
+    try {
+
+        const result = await resend.emails.send({
+            from: 'PointAustralia <onboarding@thesocio.in>',
+            to: email,
+            subject: subject,
+            html: htmlTemplate,
+        });
+
+        console.log("Email sent successfully:", result);
+        return "Email sent successfully";
+
+    } catch (error) {
+        console.log("Error sending email:", error);
+        throw new Error("Something went wrong while sending email");
+    }
+}
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -1435,5 +1558,7 @@ export {
     sendMailOtp,
     invalidateImageFromCloudFront,
     buildHtmlTemplateContactUs,
-    formatAddress
+    formatAddress,
+    buildHtmlTemplateForResendEmailToAll,
+    sendRsetPasswordEMailToAllCustomers
 }

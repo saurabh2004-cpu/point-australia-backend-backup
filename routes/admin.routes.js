@@ -36,7 +36,8 @@ import {
     getLatestCustomerId,
     changeDefaultShippingAddress,
     changeDefaultBillingAddress,
-    changeUserStatus
+    changeUserStatus,
+    sendResetEMailToAllCustomers
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -128,5 +129,7 @@ router.route('/get-latest-customer-id').get(getLatestCustomerId);
 router.route('/change-default-shipping-address/:addressId').put(verifyJwt, changeDefaultShippingAddress);
 
 router.route('/change-default-billing-address/:addressId').put(verifyJwt, changeDefaultBillingAddress);
+
+router.route('/send-reset-email-to-all-customers').post(verifyAdmin, sendResetEMailToAllCustomers);
 
 export default router

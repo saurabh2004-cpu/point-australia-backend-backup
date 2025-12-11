@@ -23,7 +23,8 @@ import {
     createPayment,
     // importBulkSalesOrdersm,
     deleteSalesOrderById,
-    importBulkSalesOrders
+    importBulkSalesOrders,
+    createBulkSalesOrderAdmin
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -70,6 +71,8 @@ router.route('/get-sales-order-by-date-frame').get(getSalesOrderByDateFrame);
 router.route('/export-sales-orders-by-date-frame').get(exportSalesOrdersByDateFrame);
 
 router.route('/create-bulk-sales-order').post(verifyJwt, createBulkSalesOrder);
+
+router.route('/create-bulk-sales-order-admin').post(verifyAdmin, createBulkSalesOrderAdmin);
 
 router.route('/export-sales-orders-by-document-number').get(exportSalesOrdersByDocumentNumber);
 

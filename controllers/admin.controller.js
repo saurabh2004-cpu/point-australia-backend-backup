@@ -5,7 +5,7 @@ import ApiError from "../utils/apiError.js";
 import User from "../models/user.schema.js";
 import fs from "fs";
 import csv from "csv-parser";
-import { buildCustomerAccountApprovedHtmlTemplate, buildHtmlTemplateForOtp, generateAccessAndRefreshTokens, sendEMail, sendMail, sendMailOtp } from "../utils/helper.js";
+import { buildCustomerAccountApprovedHtmlTemplate, buildHtmlTemplateForOtp, buildHtmlTemplateForResendEmailToAll, generateAccessAndRefreshTokens, sendEMail, sendMail, sendMailOtp, sendRsetPasswordEMailToAllCustomers } from "../utils/helper.js";
 import { Resend } from "resend";
 import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
@@ -1549,7 +1549,7 @@ const processPricingGroupDiscounts = async (customerId, userId, markupDiscounts)
 const exportUsersToCSV = async (req, res) => {
     try {
         // Fetch all users from the database with populated pricing groups
-        const users = await User.find({})
+        const users = await User.find({ inactive: false })
             .populate('markupDiscount.pricingGroup')
             .sort({ internalId: 1 });
 
@@ -1964,7 +1964,6 @@ const getUserAddresses = async (req, res) => {
     }
 }
 
-
 const sendPasswordResetEmail = async (req, res) => {
     const { email } = req.body
 
@@ -1996,7 +1995,6 @@ const sendPasswordResetEmail = async (req, res) => {
         throw new ApiError(500, error.message);
     }
 };
-
 
 const changePassword = async (req, res) => {
     const { newPassword } = req.body
@@ -2450,6 +2448,37 @@ const getLatestCustomerId = async (req, res) => {
     }
 };
 
+const sendResetEMailToAllCustomers = async (req, res) => {
+
+    try {
+        const customers = await User.find({});
+
+        if (!customers || customers.length === 0) return res.json(new ApiResponse(404, null, "Customers not found"))
+
+        for (const customer of customers) {
+
+            const accessToken = customer.generateAccessToken();
+            const refreshToken = customer.generateRefreshToken();
+
+            customer.refreshToken = refreshToken;
+            customer.password = customer.customerId;
+            await customer.save();
+
+            const resetLink = `${process.env.NEXT_FRONTEND_URL}/reset-password?accessToken=${accessToken}`;
+            const htmlTemplate = buildHtmlTemplateForResendEmailToAll(resetLink, customer.customerEmail, customer.customerId);
+
+            await sendRsetPasswordEMailToAllCustomers(customer.customerEmail, "Password Reset", htmlTemplate)
+
+        }
+
+        res.json(new ApiResponse(200, null, "Email sent successfully"));
+
+    } catch (error) {
+        console.log("Error sending email:", error);
+    }
+
+}
+
 
 export {
     signup,
@@ -2489,5 +2518,7 @@ export {
     getLatestCustomerId,
     changeDefaultShippingAddress,
     changeDefaultBillingAddress,
-    changeUserStatus
+    changeUserStatus,
+    sendResetEMailToAllCustomers
+
 }
