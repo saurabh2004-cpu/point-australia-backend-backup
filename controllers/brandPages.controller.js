@@ -403,12 +403,12 @@ const updateBrandPage = async (req, res) => {
             categoryHeadingTextColor,
             categoryDescription,
             categoryDescriptionColor,
-            categories,
+            categories, // Array of category objects
             brandHeadingText,
             brandHeadingTextColor,
             brandHeadingDescription,
             brandHeadingDescriptionColor,
-            brands,
+            brands, // Array of brand objects
             QnaSectionBgColor,
             QnaHeadingText,
             QnaHeadingTextColor,
@@ -421,8 +421,12 @@ const updateBrandPage = async (req, res) => {
             removedBrandImage,
             removedHeroCarouselIndices,
             removedCarouselIndices,
-            removedCategoryIndices,  // Add this
-            removedBrandLogoIndices  // Add this
+            // New fields to handle removed category and brand images
+            removedCategoryIndices = '[]',
+            removedBrandLogoIndices = '[]',
+            // Fields for replaced images
+            replacedCategoryIndices = '[]',
+            replacedBrandLogoIndices = '[]'
         } = req.body;
 
         // Validate required fields
@@ -470,22 +474,9 @@ const updateBrandPage = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Brand not found"));
         }
 
-        // Validate and parse arrays
-        const questionsArray = Array.isArray(questions) ? questions : JSON.parse(questions || '[]');
-        const answersArray = Array.isArray(answers) ? answers : JSON.parse(answers || '[]');
-        const categoriesArray = Array.isArray(categories) ? categories : JSON.parse(categories || '[]');
-        const brandsArray = Array.isArray(brands) ? brands : JSON.parse(brands || '[]');
-
-        if (questionsArray.length === 0 || answersArray.length === 0) {
-            return res.json(new ApiResponse(400, null, "At least one question and answer is required"));
-        }
-
-        if (questionsArray.length !== answersArray.length) {
-            return res.json(new ApiResponse(400, null, "Number of questions and answers must match"));
-        }
-
         // Use brand slug for AWS keys
         const brandSlug = brandExists.slug;
+        const timestamp = Date.now();
 
         // Start with existing data
         const updateData = {
@@ -507,11 +498,9 @@ const updateBrandPage = async (req, res) => {
             QnaSectionBgColor: QnaSectionBgColor?.trim() || '#ffffff',
             QnaHeadingText: QnaHeadingText.trim(),
             QnaHeadingTextColor: QnaHeadingTextColor?.trim() || '#000000',
-            questions: questionsArray,
-            answers: answersArray,
             trustedByHeadingText: trustedByHeadingText.trim(),
             trustedByHeadingTextColor: trustedByHeadingTextColor?.trim() || '#000000',
-            // Initialize with existing data
+            // Initialize with existing arrays (we'll modify them below)
             brandImages: existingBrandPage.brandImages,
             heroCarouselImages: [...existingBrandPage.heroCarouselImages],
             carouselImages: [...existingBrandPage.carouselImages],
@@ -519,23 +508,31 @@ const updateBrandPage = async (req, res) => {
             brands: [...existingBrandPage.brands]
         };
 
-        console.log("Existing brand images:", {
-            brandImage: existingBrandPage.brandImages,
-            heroCarousel: existingBrandPage.heroCarouselImages,
-            carousel: existingBrandPage.carouselImages,
-            categories: existingBrandPage.categories.map(c => c.categoryImage),
-            brands: existingBrandPage.brands.map(b => b.brandImage)
-        });
+        // Parse JSON arrays from frontend
+        const questionsArray = Array.isArray(questions) ? questions : JSON.parse(questions || '[]');
+        const answersArray = Array.isArray(answers) ? answers : JSON.parse(answers || '[]');
+        const categoriesArray = Array.isArray(categories) ? categories : JSON.parse(categories || '[]');
+        const brandsArray = Array.isArray(brands) ? brands : JSON.parse(brands || '[]');
+        const removedHeroIndices = JSON.parse(removedHeroCarouselIndices || '[]');
+        const removedCarouselIndicesArray = JSON.parse(removedCarouselIndices || '[]');
+        const removedCategoryIndicesArray = JSON.parse(removedCategoryIndices || '[]');
+        const removedBrandLogoIndicesArray = JSON.parse(removedBrandLogoIndices || '[]');
+        const replacedCategoryIndicesArray = JSON.parse(replacedCategoryIndices || '[]');
+        const replacedBrandLogoIndicesArray = JSON.parse(replacedBrandLogoIndices || '[]');
 
-        console.log("New files received:", {
-            brandImages: req.files?.brandImages?.length || 0,
-            heroCarouselImages: req.files?.heroCarouselImages?.length || 0,
-            carouselImages: req.files?.carouselImages?.length || 0,
-            categoryImages: req.files?.categoryImages?.length || 0,
-            brandLogos: req.files?.brandLogos?.length || 0
-        });
+        // Validate Q&A
+        if (questionsArray.length === 0 || answersArray.length === 0) {
+            return res.json(new ApiResponse(400, null, "At least one question and answer is required"));
+        }
 
-        // Handle removed existing images
+        if (questionsArray.length !== answersArray.length) {
+            return res.json(new ApiResponse(400, null, "Number of questions and answers must match"));
+        }
+
+        updateData.questions = questionsArray;
+        updateData.answers = answersArray;
+
+        // 1. Handle Brand Image
         if (removedBrandImage === 'true') {
             if (existingBrandPage.brandImages) {
                 try {
@@ -552,89 +549,62 @@ const updateBrandPage = async (req, res) => {
             updateData.brandImages = '';
         }
 
-        // Handle removed hero carousel images
-        if (removedHeroCarouselIndices) {
-            const removedIndices = JSON.parse(removedHeroCarouselIndices);
-            for (const index of removedIndices) {
-                if (existingBrandPage.heroCarouselImages[index]) {
-                    try {
-                        const deleteCommand = new DeleteObjectCommand({
-                            Bucket: process.env.S3_BUCKET_NAME,
-                            Key: `brand-page-images/${existingBrandPage.heroCarouselImages[index]}`
-                        });
-                        await s3.send(deleteCommand);
-                        console.log("Deleted hero carousel image from S3:", index);
-                    } catch (deleteError) {
-                        console.error("Error deleting hero carousel image from S3:", deleteError);
-                    }
-                }
-            }
-            updateData.heroCarouselImages = updateData.heroCarouselImages.filter((_, index) =>
-                !removedIndices.includes(index)
-            );
-        }
-
-        // Handle removed carousel images
-        if (removedCarouselIndices) {
-            const removedIndices = JSON.parse(removedCarouselIndices);
-            for (const index of removedIndices) {
-                if (existingBrandPage.carouselImages[index]) {
-                    try {
-                        const deleteCommand = new DeleteObjectCommand({
-                            Bucket: process.env.S3_BUCKET_NAME,
-                            Key: `brand-page-images/${existingBrandPage.carouselImages[index]}`
-                        });
-                        await s3.send(deleteCommand);
-                        console.log("Deleted carousel image from S3:", index);
-                    } catch (deleteError) {
-                        console.error("Error deleting carousel image from S3:", deleteError);
-                    }
-                }
-            }
-            updateData.carouselImages = updateData.carouselImages.filter((_, index) =>
-                !removedIndices.includes(index)
-            );
-        }
-
-        // ✅ FIXED: Handle brand image upload
-        if (req.files && req.files.brandImages && req.files.brandImages.length > 0) {
+        // Upload new brand image if provided
+        if (req.files?.brandImages?.[0]) {
             const brandImageFile = req.files.brandImages[0];
             const brandImageExt = getExtensionFromMime(brandImageFile.mimetype);
-            const timestamp = Date.now();
             const brandImageKey = `brand-page-images/${brandSlug}_brand_${timestamp}.${brandImageExt}`;
 
-            // Delete existing brand image from S3 if it exists
-            if (existingBrandPage.brandImages && existingBrandPage.brandImages.trim() !== '') {
+            // Delete old image if exists
+            if (existingBrandPage.brandImages) {
                 try {
                     const deleteCommand = new DeleteObjectCommand({
                         Bucket: process.env.S3_BUCKET_NAME,
                         Key: `brand-page-images/${existingBrandPage.brandImages}`
                     });
                     await s3.send(deleteCommand);
-                    console.log("Deleted existing brand image from S3 before upload");
                 } catch (deleteError) {
-                    console.error("Error deleting existing brand image from S3:", deleteError);
+                    console.error("Error deleting old brand image:", deleteError);
                 }
             }
 
+            // Upload new image
             const brandImageCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
                 Key: brandImageKey,
                 Body: brandImageFile.buffer,
                 ContentType: brandImageFile.mimetype,
             });
-
             await s3.send(brandImageCommand);
             brandImageFile.buffer = null;
-            console.log("Uploaded updated brand image:", `${brandSlug}_brand_${timestamp}.${brandImageExt}`);
 
             updateData.brandImages = `${brandSlug}_brand_${timestamp}.${brandImageExt}`;
         }
 
-        // ✅ FIXED: Handle hero carousel images upload
-        if (req.files && req.files.heroCarouselImages && req.files.heroCarouselImages.length > 0) {
+        // 2. Handle Hero Carousel Images
+        // Remove images marked for deletion
+        updateData.heroCarouselImages = updateData.heroCarouselImages.filter((_, index) =>
+            !removedHeroIndices.includes(index)
+        );
+
+        // Delete removed images from S3
+        for (const index of removedHeroIndices) {
+            if (existingBrandPage.heroCarouselImages[index]) {
+                try {
+                    const deleteCommand = new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: `brand-page-images/${existingBrandPage.heroCarouselImages[index]}`
+                    });
+                    await s3.send(deleteCommand);
+                } catch (deleteError) {
+                    console.error("Error deleting hero carousel image:", deleteError);
+                }
+            }
+        }
+
+        // Add new hero carousel images
+        if (req.files?.heroCarouselImages?.length > 0) {
             const heroCarouselFiles = req.files.heroCarouselImages;
-            const timestamp = Date.now();
 
             for (let i = 0; i < heroCarouselFiles.length; i++) {
                 const file = heroCarouselFiles[i];
@@ -650,149 +620,202 @@ const updateBrandPage = async (req, res) => {
 
                 await s3.send(command);
                 file.buffer = null;
-                console.log("Uploaded new hero carousel image:", `${brandSlug}_hero_${timestamp}_${i + 1}.${ext}`);
 
                 updateData.heroCarouselImages.push(`${brandSlug}_hero_${timestamp}_${i + 1}.${ext}`);
             }
         }
 
-        // ✅ FIXED: Handle category images with timestamp-based naming
+        // 3. Handle Categories with Images
         const processedCategories = [];
         const newCategoryImages = req.files?.categoryImages || [];
-        const timestamp = Date.now();
-
-        console.log("Processing categories:", {
-            categoriesArrayLength: categoriesArray.length,
-            newCategoryImagesLength: newCategoryImages.length,
-            existingCategoriesLength: existingBrandPage.categories.length
-        });
 
         for (let i = 0; i < categoriesArray.length; i++) {
-            const category = categoriesArray[i];
-            let categoryImage = '';
+            const categoryData = categoriesArray[i];
 
-            // If we have a new image file for this index, upload it
-            if (i < newCategoryImages.length) {
+            // Check if this category is marked for image removal
+            if (removedCategoryIndicesArray.includes(i)) {
+                // Delete image from S3 if it exists
+                if (i < existingBrandPage.categories.length && existingBrandPage.categories[i]?.categoryImage) {
+                    try {
+                        const deleteCommand = new DeleteObjectCommand({
+                            Bucket: process.env.S3_BUCKET_NAME,
+                            Key: `brand-page-images/${existingBrandPage.categories[i].categoryImage}`
+                        });
+                        await s3.send(deleteCommand);
+                    } catch (deleteError) {
+                        console.error("Error deleting category image:", deleteError);
+                    }
+                }
+                // Add category without image
+                processedCategories.push({
+                    categoryTitle: categoryData.categoryTitle || '',
+                    categoryUrl: categoryData.categoryUrl || '',
+                    categoryImage: ''
+                });
+            }
+            // Check if this category needs image replacement
+            else if (replacedCategoryIndicesArray.includes(i) && i < newCategoryImages.length) {
                 const file = newCategoryImages[i];
                 const ext = getExtensionFromMime(file.mimetype);
                 const key = `brand-page-images/${brandSlug}_category_${timestamp}_${i + 1}.${ext}`;
 
-                // Delete old category image if it exists
-                const existingCategoryImage = existingBrandPage.categories[i]?.categoryImage;
-                if (existingCategoryImage && existingCategoryImage.trim() !== '') {
+                // Delete old image if exists
+                if (i < existingBrandPage.categories.length && existingBrandPage.categories[i]?.categoryImage) {
                     try {
                         const deleteCommand = new DeleteObjectCommand({
                             Bucket: process.env.S3_BUCKET_NAME,
-                            Key: `brand-page-images/${existingCategoryImage}`
+                            Key: `brand-page-images/${existingBrandPage.categories[i].categoryImage}`
                         });
                         await s3.send(deleteCommand);
-                        console.log("Deleted existing category image from S3:", existingCategoryImage);
                     } catch (deleteError) {
-                        console.error("Error deleting existing category image from S3:", deleteError);
+                        console.error("Error deleting old category image:", deleteError);
                     }
                 }
 
+                // Upload new image
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
                     Key: key,
                     Body: file.buffer,
                     ContentType: file.mimetype,
                 });
-
                 await s3.send(command);
                 file.buffer = null;
-                console.log("Uploaded new category image:", `${brandSlug}_category_${timestamp}_${i + 1}.${ext}`);
 
-                categoryImage = `${brandSlug}_category_${timestamp}_${i + 1}.${ext}`;
-            } else {
-                // Keep existing image if no new file provided
-                categoryImage = existingBrandPage.categories[i]?.categoryImage || '';
-                console.log("Keeping existing category image:", categoryImage);
+                processedCategories.push({
+                    categoryTitle: categoryData.categoryTitle || '',
+                    categoryUrl: categoryData.categoryUrl || '',
+                    categoryImage: `${brandSlug}_category_${timestamp}_${i + 1}.${ext}`
+                });
             }
-
-            processedCategories.push({
-                categoryImage: categoryImage,
-                categoryTitle: category.categoryTitle || '',
-                categoryUrl: category.categoryUrl || '',
-            });
+            // Keep existing image (if any)
+            else if (i < existingBrandPage.categories.length) {
+                processedCategories.push({
+                    categoryTitle: categoryData.categoryTitle || '',
+                    categoryUrl: categoryData.categoryUrl || '',
+                    categoryImage: existingBrandPage.categories[i].categoryImage || ''
+                });
+            }
+            // New category without image
+            else {
+                processedCategories.push({
+                    categoryTitle: categoryData.categoryTitle || '',
+                    categoryUrl: categoryData.categoryUrl || '',
+                    categoryImage: ''
+                });
+            }
         }
 
         updateData.categories = processedCategories;
-        console.log("Processed categories:", processedCategories.map(c => c.categoryImage));
 
-        // ✅ FIXED: Handle brand logo images with timestamp-based naming
+        // 4. Handle Brands with Images
         const processedBrands = [];
         const newBrandLogos = req.files?.brandLogos || [];
-        const logoTimestamp = Date.now();
-
-        console.log("Processing brand logos:", {
-            brandsArrayLength: brandsArray.length,
-            newBrandLogosLength: newBrandLogos.length,
-            existingBrandsLength: existingBrandPage.brands.length
-        });
 
         for (let i = 0; i < brandsArray.length; i++) {
-            const brandItem = brandsArray[i];
-            let brandImage = '';
+            const brandData = brandsArray[i];
 
-            // If we have a new logo file for this index, upload it
-            if (i < newBrandLogos.length) {
-                const file = newBrandLogos[i];
-                const ext = getExtensionFromMime(file.mimetype);
-                const key = `brand-page-images/${brandSlug}_brandlogo_${logoTimestamp}_${i + 1}.${ext}`;
-
-                // Delete old brand logo if it exists
-                const existingBrandLogo = existingBrandPage.brands[i]?.brandImage;
-                if (existingBrandLogo && existingBrandLogo.trim() !== '') {
+            // Check if this brand is marked for image removal
+            if (removedBrandLogoIndicesArray.includes(i)) {
+                // Delete image from S3 if it exists
+                if (i < existingBrandPage.brands.length && existingBrandPage.brands[i]?.brandImage) {
                     try {
                         const deleteCommand = new DeleteObjectCommand({
                             Bucket: process.env.S3_BUCKET_NAME,
-                            Key: `brand-page-images/${existingBrandLogo}`
+                            Key: `brand-page-images/${existingBrandPage.brands[i].brandImage}`
                         });
                         await s3.send(deleteCommand);
-                        console.log("Deleted existing brand logo from S3:", existingBrandLogo);
                     } catch (deleteError) {
-                        console.error("Error deleting existing brand logo from S3:", deleteError);
+                        console.error("Error deleting brand logo:", deleteError);
+                    }
+                }
+                // Add brand without image
+                processedBrands.push({
+                    brandUrl: brandData.brandUrl || '',
+                    brandImage: ''
+                });
+            }
+            // Check if this brand needs image replacement
+            else if (replacedBrandLogoIndicesArray.includes(i) && i < newBrandLogos.length) {
+                const file = newBrandLogos[i];
+                const ext = getExtensionFromMime(file.mimetype);
+                const key = `brand-page-images/${brandSlug}_brandlogo_${timestamp}_${i + 1}.${ext}`;
+
+                // Delete old image if exists
+                if (i < existingBrandPage.brands.length && existingBrandPage.brands[i]?.brandImage) {
+                    try {
+                        const deleteCommand = new DeleteObjectCommand({
+                            Bucket: process.env.S3_BUCKET_NAME,
+                            Key: `brand-page-images/${existingBrandPage.brands[i].brandImage}`
+                        });
+                        await s3.send(deleteCommand);
+                    } catch (deleteError) {
+                        console.error("Error deleting old brand logo:", deleteError);
                     }
                 }
 
+                // Upload new image
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
                     Key: key,
                     Body: file.buffer,
                     ContentType: file.mimetype,
                 });
-
                 await s3.send(command);
                 file.buffer = null;
-                console.log("Uploaded new brand logo:", `${brandSlug}_brandlogo_${logoTimestamp}_${i + 1}.${ext}`);
 
-                brandImage = `${brandSlug}_brandlogo_${logoTimestamp}_${i + 1}.${ext}`;
-            } else {
-                // Keep existing image if no new file provided
-                brandImage = existingBrandPage.brands[i]?.brandImage || '';
-                console.log("Keeping existing brand logo:", brandImage);
+                processedBrands.push({
+                    brandUrl: brandData.brandUrl || '',
+                    brandImage: `${brandSlug}_brandlogo_${timestamp}_${i + 1}.${ext}`
+                });
             }
-
-            processedBrands.push({
-                brandImage: brandImage,
-                brandUrl: brandItem.brandUrl || ''
-            });
+            // Keep existing image (if any)
+            else if (i < existingBrandPage.brands.length) {
+                processedBrands.push({
+                    brandUrl: brandData.brandUrl || '',
+                    brandImage: existingBrandPage.brands[i].brandImage || ''
+                });
+            }
+            // New brand without image
+            else {
+                processedBrands.push({
+                    brandUrl: brandData.brandUrl || '',
+                    brandImage: ''
+                });
+            }
         }
 
         updateData.brands = processedBrands;
-        console.log("Processed brands:", processedBrands.map(b => b.brandImage));
 
+        // 5. Handle Carousel Images (Trusted By Section)
+        // Remove images marked for deletion
+        updateData.carouselImages = updateData.carouselImages.filter((_, index) =>
+            !removedCarouselIndicesArray.includes(index)
+        );
 
-        // ✅ FIXED: Handle carousel images upload with timestamps
-        if (req.files && req.files.carouselImages && req.files.carouselImages.length > 0) {
+        // Delete removed images from S3
+        for (const index of removedCarouselIndicesArray) {
+            if (existingBrandPage.carouselImages[index]) {
+                try {
+                    const deleteCommand = new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: `brand-page-images/${existingBrandPage.carouselImages[index]}`
+                    });
+                    await s3.send(deleteCommand);
+                } catch (deleteError) {
+                    console.error("Error deleting carousel image:", deleteError);
+                }
+            }
+        }
+
+        // Add new carousel images
+        if (req.files?.carouselImages?.length > 0) {
             const carouselImageFiles = req.files.carouselImages;
-            const carouselTimestamp = Date.now();
 
             for (let i = 0; i < carouselImageFiles.length; i++) {
                 const file = carouselImageFiles[i];
                 const ext = getExtensionFromMime(file.mimetype);
-                const key = `brand-page-images/${brandSlug}_carousel_${carouselTimestamp}_${i + 1}.${ext}`;
+                const key = `brand-page-images/${brandSlug}_carousel_${timestamp}_${i + 1}.${ext}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -803,19 +826,10 @@ const updateBrandPage = async (req, res) => {
 
                 await s3.send(command);
                 file.buffer = null;
-                console.log("Uploaded new carousel image:", `${brandSlug}_carousel_${carouselTimestamp}_${i + 1}.${ext}`);
 
-                updateData.carouselImages.push(`${brandSlug}_carousel_${carouselTimestamp}_${i + 1}.${ext}`);
+                updateData.carouselImages.push(`${brandSlug}_carousel_${timestamp}_${i + 1}.${ext}`);
             }
         }
-
-        console.log("Final update data:", {
-            brandImages: updateData.brandImages,
-            heroCarouselImages: updateData.heroCarouselImages,
-            carouselImages: updateData.carouselImages,
-            categories: updateData.categories.map(c => c.categoryImage),
-            brands: updateData.brands.map(b => b.brandImage)
-        });
 
         // Update the brand page
         const brandPage = await BrandPages.findByIdAndUpdate(
