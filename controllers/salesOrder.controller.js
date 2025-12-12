@@ -1139,66 +1139,31 @@ const createBulkSalesOrderAdmin = async (req, res) => {
         card
     } = req.body;
 
-    console.log("create bulk sales order admin new", req.body);
-
-    // Process items directly from req.body.items
-    const processedItems = items.map(item => {
-        const isProductGroup = item.isProductGroup || false;
-
-        // Calculate total quantity
-        const packQty = parseInt(item.packQuantity) || 0;
-        const unitsQty = parseInt(item.unitsQuantity) || 0;
-        const totalQuantity = packQty * unitsQty;
-
-        // Calculate line item total
-        const lineItemTotal = (item.amount || 0) * totalQuantity;
-
-        // Calculate tax on the line item total
-        const taxPercentage = item.taxPercentages || 0;
-        const taxAmount = (lineItemTotal * taxPercentage) / 100;
-
-        return {
-            unitsQuantity: item.unitsQuantity,
-            packQuantity: item.packQuantity,
-            totalQuantity: totalQuantity,
-            amount: item.amount,
-            packType: item.packType,
-            discountType: item.discountType,
-            discountPercentages: item.discountPercentages,
-            itemSku: item.itemSku,
-            productName: item.productName || '',
-            eachPrice: item.amount || 0,
-            taxable: item.taxable || false,
-            taxPercentage: taxPercentage,
-            taxAmount: taxAmount,
-            type: isProductGroup ? 'group' : 'individual',
-            isProductGroup: isProductGroup,
-            // Store the original subtotal from frontend for reference
-            originalSubTotal: item.subTotal || lineItemTotal
-        };
-    });
+    console.log("create bulk sales order adminn", req.body);
 
     const session = await mongoose.startSession();
     session.startTransaction();
 
     try {
         const startTime = Date.now();
-        console.log(`Processing ${processedItems?.length || 0} items...`);
+        console.log(`Processing ${items?.length || 0} items...`);
 
         // Validate required fields
         if (!date || !documentNumber || !customerName || !customer || !salesChannel ||
-            !shippingAddress || !billingAddress || !processedItems ||
-            !Array.isArray(processedItems) || processedItems.length === 0) {
+            !shippingAddress || !billingAddress || !items ||
+            !Array.isArray(items) || items.length === 0) {
             await session.abortTransaction();
             return res.status(400).json(new ApiResponse(400, null, "All required fields are missing or items array is empty"));
         }
 
         // Basic item validation
-        for (const item of processedItems) {
-            if (!item.itemSku ||
-                !item.unitsQuantity || !item.packQuantity || !item.amount) {
+        for (const item of items) {
+            if (!item.itemSku || !item.productName ||
+                item.unitsQuantity === undefined || item.packQuantity === undefined ||
+                item.amount === undefined || item.amount === null) {
                 await session.abortTransaction();
-                return res.status(400).json(new ApiResponse(400, null, `Invalid item data: ${JSON.stringify(item)}`));
+                return res.status(400).json(new ApiResponse(400, null,
+                    `Invalid item data: Missing required fields for SKU ${item.itemSku}`));
             }
         }
 
@@ -1227,26 +1192,44 @@ const createBulkSalesOrderAdmin = async (req, res) => {
         }
 
         // Get shipping rate from customer or default
-        const shippingRate = parseFloat((customerDoc.defaultShippingRate || 0));
+        const shippingRate = parseFloat(customerDoc.defaultShippingRate || 0);
 
-        // Separate SKUs for products and product groups
-        const productSkus = [];
+        // Calculate ORDER TOTALS from frontend data
+        const orderSubTotal = items.reduce((total, item) =>
+            total + (parseFloat(item.subTotal) || 0), 0);
+        const orderTaxAmount = items.reduce((total, item) =>
+            total + (parseFloat(item.taxAmount) || 0), 0);
+        const orderTotalAmount = orderSubTotal + orderTaxAmount + shippingRate;
+
+        console.log("ORDER TOTALS:", {
+            documentNumber: documentNumber,
+            subTotal: orderSubTotal,
+            taxAmount: orderTaxAmount,
+            shippingRate: shippingRate,
+            totalAmount: orderTotalAmount,
+            numberOfItems: items.length
+        });
+
+        // Separate individual products and product groups
+        const individualProductSkus = [];
         const productGroupSkus = [];
 
-        processedItems.forEach(item => {
-            if (item.type === 'group') {
+        items.forEach(item => {
+            if (item.isProductGroup) {
                 productGroupSkus.push(item.itemSku);
             } else {
-                productSkus.push(item.itemSku);
+                individualProductSkus.push(item.itemSku);
             }
         });
 
-        console.log(`Products to fetch: ${productSkus.length} products, ${productGroupSkus.length} groups`);
+        console.log(`Fetching: ${individualProductSkus.length} individual products, ${productGroupSkus.length} product groups`);
+        console.log("Individual products:", individualProductSkus);
+        console.log("Product groups:", productGroupSkus);
 
         // Fetch products and product groups in parallel
         const fetchStart = Date.now();
         const [products, productGroups] = await Promise.all([
-            Product.find({ sku: { $in: productSkus } })
+            Product.find({ sku: { $in: individualProductSkus } })
                 .session(session)
                 .lean(),
             ProductGroup.find({ sku: { $in: productGroupSkus } })
@@ -1259,7 +1242,8 @@ const createBulkSalesOrderAdmin = async (req, res) => {
         ]);
 
         console.log(`Database fetch completed in ${Date.now() - fetchStart}ms`);
-        console.log(`Fetched ${products.length} products and ${productGroups.length} product groups`);
+        console.log(`Fetched ${products.length} products:`, products.map(p => p.sku));
+        console.log(`Fetched ${productGroups.length} product groups:`, productGroups.map(g => g.sku));
 
         // Create maps for easy lookup
         const productMap = new Map();
@@ -1272,252 +1256,299 @@ const createBulkSalesOrderAdmin = async (req, res) => {
             productGroupMap.set(g.sku, g);
         });
 
-        // Calculate GLOBAL totals for the entire order (sum of all items)
-        const orderSubTotal = processedItems.reduce((total, item) =>
-            total + (item.amount * item.totalQuantity), 0);
-        const orderTaxAmount = processedItems.reduce((total, item) =>
-            total + item.taxAmount, 0);
-        const orderTotalAmount = orderSubTotal + orderTaxAmount + shippingRate;
+        // Check if all items were found
+        const notFoundItems = [];
 
-        console.log("ORDER TOTALS (same for all sales orders with same document number):", {
-            documentNumber: documentNumber,
-            subTotal: orderSubTotal,
-            taxAmount: orderTaxAmount,
-            shippingRate: shippingRate,
-            totalAmount: orderTotalAmount,
-            numberOfItems: processedItems.length
+        items.forEach(item => {
+            if (item.isProductGroup) {
+                if (!productGroupMap.has(item.itemSku)) {
+                    notFoundItems.push(`Product group with SKU "${item.itemSku}" not found`);
+                }
+            } else {
+                if (!productMap.has(item.itemSku)) {
+                    notFoundItems.push(`Product with SKU "${item.itemSku}" not found`);
+                }
+            }
         });
 
-        // Validate stock and prepare orders
+        if (notFoundItems.length > 0) {
+            await session.abortTransaction();
+            return res.status(400).json(new ApiResponse(400, null, notFoundItems.join('; ')));
+        }
+
+        // Validate stock for each item
         const stockStart = Date.now();
-        const salesOrders = [];
-        const stockUpdates = [];
-        let allValid = true;
-        let errorMessage = '';
+        const stockErrors = [];
 
-        for (const item of processedItems) {
-            try {
-                if (item.type === 'group') {
-                    const group = productGroupMap.get(item.itemSku);
+        for (const item of items) {
+            // Calculate total quantity
+            const packQty = parseInt(item.packQuantity) || 0;
+            const unitsQty = parseInt(item.unitsQuantity) || 0;
+            const totalQuantity = packQty * unitsQty;
 
-                    if (!group) {
-                        errorMessage = `Product group with SKU "${item.itemSku}" not found`;
-                        allValid = false;
-                        break;
-                    }
+            if (item.isProductGroup) {
+                const group = productGroupMap.get(item.itemSku);
 
-                    // Check stock for all products in the group
-                    if (group.products && group.products.length > 0) {
-                        for (const groupProduct of group.products) {
-                            if (groupProduct.product) {
-                                if (groupProduct.product.stockLevel < item.totalQuantity) {
-                                    errorMessage = `Insufficient stock for ${groupProduct.product.ProductName} in group "${group.name}". Required: ${item.totalQuantity}, Available: ${groupProduct.product.stockLevel}`;
-                                    allValid = false;
-                                    break;
-                                }
+                if (!group) {
+                    stockErrors.push(`Product group with SKU "${item.itemSku}" not found`);
+                    continue;
+                }
+
+                // Check stock for all products in the group
+                if (group.products && group.products.length > 0) {
+                    for (const groupProduct of group.products) {
+                        if (groupProduct.product) {
+                            if (groupProduct.product.stockLevel < totalQuantity) {
+                                stockErrors.push(
+                                    `Insufficient stock for ${groupProduct.product.ProductName || 'Unknown'} in group "${group.name || item.productName}". ` +
+                                    `Required: ${totalQuantity}, Available: ${groupProduct.product.stockLevel}`
+                                );
                             }
                         }
                     }
-
-                    if (!allValid) break;
-
-                } else {
-                    const product = productMap.get(item.itemSku);
-
-                    if (!product) {
-                        errorMessage = `Product with SKU "${item.itemSku}" not found`;
-                        allValid = false;
-                        break;
-                    }
-
-                    if (product.stockLevel < item.totalQuantity) {
-                        errorMessage = `Insufficient stock for ${product.ProductName}. Required: ${item.totalQuantity}, Available: ${product.stockLevel}`;
-                        allValid = false;
-                        break;
-                    }
                 }
 
-                // Calculate LINE ITEM totals (for individual item display)
-                const itemSubTotal = item.amount * item.totalQuantity;
-                const itemTaxAmount = item.taxAmount;
+            } else {
+                const product = productMap.get(item.itemSku);
 
-                // Create order object with ORDER-WIDE totals (same for all items in this order)
-                const order = {
-                    date,
-                    documentNumber,
-                    // These are ORDER-WIDE totals (same for all items with same document number)
-                    subTotal: orderSubTotal, // Total of ALL items
-                    taxAmount: orderTaxAmount, // Tax of ALL items
-                    shippingRate: shippingRate,
-                    totalAmount: orderTotalAmount, // Final total of ALL items
-                    // These are LINE ITEM specific values
-                    amount: item.amount, // Unit price
-                    lineItemSubTotal: itemSubTotal, // This item's subtotal
-                    lineItemTaxAmount: itemTaxAmount, // This item's tax
-                    // Customer and order details
-                    customerName,
-                    customerNumber: customerDoc.customerId,
-                    salesChannel,
-                    trackingNumber: trackingNumber || '',
-                    shippingAddress,
-                    billingAddress,
-                    customerPO: customerPO || '',
-                    // Product details
-                    packQuantity: item.packQuantity.toString(),
-                    packType: item.packType || 'Each',
-                    unitsQuantity: item.unitsQuantity.toString(),
-                    comments: comments || '',
-                    discountType: item.discountType,
-                    discountPercentages: item.discountPercentages,
-                    taxable: item.taxable || false,
-                    taxPercentages: item.taxPercentage || 0,
-                    creditCard: card || {},
-                    itemSku: item.itemSku,
-                    productName: item.productName || 'Unknown Product'
-                };
+                if (!product) {
+                    stockErrors.push(`Product with SKU "${item.itemSku}" not found`);
+                    continue;
+                }
 
-                salesOrders.push(order);
-
-            } catch (error) {
-                errorMessage = `Error processing item with SKU ${item.itemSku}: ${error.message}`;
-                allValid = false;
-                break;
+                if (product.stockLevel < totalQuantity) {
+                    stockErrors.push(
+                        `Insufficient stock for ${product.ProductName || item.productName}. ` +
+                        `Required: ${totalQuantity}, Available: ${product.stockLevel}`
+                    );
+                }
             }
         }
 
-        if (!allValid) {
+        if (stockErrors.length > 0) {
             await session.abortTransaction();
-            return res.status(400).json(new ApiResponse(400, null, errorMessage));
+            console.log("Stock validation errors:", stockErrors);
+            return res.status(400).json(new ApiResponse(400, null, stockErrors.join('; ')));
         }
 
         console.log(`Stock validation completed in ${Date.now() - stockStart}ms`);
 
-        // Calculate net terms
-        const netTermDate = date;
-        const netTermsDays = parseInt(customerDoc.netTerms?.daysCount) || 0;
-        console.log("net term days", netTermsDays);
-        const dueDate = AddDays(netTermDate, netTermsDays);
+        // Create sales orders for each item
+        const salesOrders = items.map(item => {
+            // Calculate total quantity for this item
+            const packQty = parseInt(item.packQuantity) || 0;
+            const unitsQty = parseInt(item.unitsQuantity) || 0;
+            const totalQuantity = packQty * unitsQty;
 
-        // Insert orders
-        const insertStart = Date.now();
-        const savedOrders = await SalesOrder.insertMany(salesOrders, { session });
-        console.log(`Created ${savedOrders.length} sales orders in ${Date.now() - insertStart}ms`);
+            // Calculate tax percentage
+            const subTotal = parseFloat(item.subTotal) || 0;
+            const taxAmount = parseFloat(item.taxAmount) || 0;
+            const taxPercentages = subTotal > 0 ? (taxAmount / subTotal) * 100 : 0;
 
-        // Create net terms
-        const netTermsData = savedOrders.map(order => ({
-            salesOrderId: order._id,
-            customerId: customerDoc._id,
-            netTerms: customerDoc.netTerms,
-            dueDate: dueDate
-        }));
+            // Get product or product group
+            let productId = null;
+            let productGroupId = null;
 
-        const createdNetTerms = await NetTerms.insertMany(netTermsData, { session });
-
-        // Update stock levels
-        const stockUpdateStart = Date.now();
-        const bulkOperations = [];
-        const productUpdates = [];
-
-        for (const item of processedItems) {
-            if (item.type === 'group') {
+            if (item.isProductGroup) {
                 const group = productGroupMap.get(item.itemSku);
-                if (group && group.products) {
-                    group.products.forEach(groupProduct => {
-                        if (groupProduct.product) {
-                            bulkOperations.push({
-                                updateOne: {
-                                    filter: { _id: groupProduct.product._id },
-                                    update: { $inc: { stockLevel: -item.totalQuantity } }
-                                }
-                            });
-                            productUpdates.push({
-                                sku: groupProduct.product.sku,
-                                productName: groupProduct.product.ProductName,
-                                deducted: item.totalQuantity,
-                                type: 'group-product',
-                                groupName: group.name
-                            });
-                        }
-                    });
-                }
+                productGroupId = group?._id || null;
             } else {
                 const product = productMap.get(item.itemSku);
-                if (product) {
-                    bulkOperations.push({
-                        updateOne: {
-                            filter: { _id: product._id },
-                            update: { $inc: { stockLevel: -item.totalQuantity } }
-                        }
-                    });
-                    productUpdates.push({
-                        sku: product.sku,
-                        productName: product.ProductName,
-                        deducted: item.totalQuantity,
-                        type: 'individual'
-                    });
-                }
+                productId = product?._id || null;
             }
-        }
 
-        if (bulkOperations.length > 0) {
-            const bulkWriteStart = Date.now();
-            await Product.bulkWrite(bulkOperations, { session });
-            console.log(`Stock updates completed in ${Date.now() - bulkWriteStart}ms`);
-        }
-
-        await session.commitTransaction();
-
-        const totalTime = Date.now() - startTime;
-        console.log(`Total processing time: ${totalTime}ms (${(totalTime / processedItems.length).toFixed(2)}ms per item)`);
-
-        // Send email asynchronously
-        if (customerDoc.customerEmail) {
-            sendMail(
-                'Bulk Sales Orders Created',
-                customerDoc.customerEmail,
-                buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
-                    documentNumber, customerName, salesChannel, date,
-                    trackingNumber, customerPO, shippingAddress,
-                    billingAddress, comments,
-                    summary: {
-                        individualProducts: processedItems.filter(i => i.type === 'individual').length,
-                        productGroups: processedItems.filter(i => i.type === 'group').length,
-                        totalOrders: savedOrders.length,
-                        totalAmount: orderTotalAmount,
-                        subTotal: orderSubTotal,
-                        taxAmount: orderTaxAmount,
-                        shippingRate: shippingRate
-                    }
-                })
-            ).catch(err => console.error('Email error:', err));
-        }
-
-        const responseData = {
-            orders: savedOrders,
-            netTerms: createdNetTerms,
-            documentNumber,
-            totalOrders: savedOrders.length,
-            stockUpdates: productUpdates,
-            processingTime: `${totalTime}ms`,
-            orderTotals: {
+            return {
+                date,
+                documentNumber,
+                customerName,
+                customerNumber: customerDoc.customerId,
+                salesChannel,
+                trackingNumber: trackingNumber || '',
+                shippingAddress,
+                billingAddress,
+                customerPO: customerPO || '',
+                itemSku: item.itemSku,
+                productName: item.productName || 'Unknown Product',
+                packQuantity: item.packQuantity.toString(),
+                packType: item.packType || 'Each',
+                unitsQuantity: item.unitsQuantity.toString(),
+                amount: parseFloat(item.amount) || 0,
+                // ORDER-WIDE totals (same for all orders with same document number)
                 subTotal: orderSubTotal,
                 taxAmount: orderTaxAmount,
                 shippingRate: shippingRate,
-                totalAmount: orderTotalAmount
-            },
-            summary: {
-                individualProducts: processedItems.filter(i => i.type === 'individual').length,
-                productGroups: processedItems.filter(i => i.type === 'group').length
-            }
-        };
+                totalAmount: orderTotalAmount,
+                finalAmount: orderTotalAmount,
+                comments: comments || '',
+                discountType: item.discountType || null,
+                discountPercentages: item.discountPercentages || '0',
+                taxable: item.taxable || false,
+                taxPercentages: taxPercentages,
+                creditCard: card || null,
+                // Reference to product or product group
+                product: productId,
+                productGroup: productGroupId,
+                isProductGroup: item.isProductGroup || false
+            };
+        });
 
-        res.status(200).json(new ApiResponse(200, responseData, `Successfully created ${savedOrders.length} sales orders`));
+        // DEBUG: Log first sales order before insertion
+        console.log("DEBUG: First sales order object to insert:", JSON.stringify(salesOrders[0], null, 2));
+        console.log("DEBUG: Total sales orders to create:", salesOrders.length);
+
+        // Insert orders
+        const insertStart = Date.now();
+        console.log("DEBUG: Attempting to insert orders...");
+
+        try {
+            const savedOrders = await SalesOrder.insertMany(salesOrders, { session });
+            console.log(`Created ${savedOrders.length} sales orders in ${Date.now() - insertStart}ms`);
+            console.log("DEBUG: Successfully inserted orders. First order ID:", savedOrders[0]?._id);
+
+            // Calculate net terms
+            const netTermDate = date;
+            const netTermsDays = parseInt(customerDoc.netTerms?.daysCount) || 0;
+            console.log("net term days", netTermsDays);
+            const dueDate = AddDays(netTermDate, netTermsDays);
+
+            // Create net terms
+            const netTermsData = savedOrders.map(order => ({
+                salesOrderId: order._id,
+                customerId: customerDoc._id,
+                netTerms: customerDoc.netTerms,
+                dueDate: dueDate
+            }));
+
+            const createdNetTerms = await NetTerms.insertMany(netTermsData, { session });
+
+            // Update stock levels
+            const stockUpdateStart = Date.now();
+            const bulkOperations = [];
+            const productUpdates = [];
+
+            for (const item of items) {
+                const packQty = parseInt(item.packQuantity) || 0;
+                const unitsQty = parseInt(item.unitsQuantity) || 0;
+                const totalQuantity = packQty * unitsQty;
+
+                if (item.isProductGroup) {
+                    const group = productGroupMap.get(item.itemSku);
+                    if (group && group.products) {
+                        group.products.forEach(groupProduct => {
+                            if (groupProduct.product) {
+                                bulkOperations.push({
+                                    updateOne: {
+                                        filter: { _id: groupProduct.product._id },
+                                        update: { $inc: { stockLevel: -totalQuantity } }
+                                    }
+                                });
+                                productUpdates.push({
+                                    sku: groupProduct.product.sku,
+                                    productName: groupProduct.product.ProductName,
+                                    deducted: totalQuantity,
+                                    type: 'group-product',
+                                    groupName: group.name || item.productName
+                                });
+                            }
+                        });
+                    }
+                } else {
+                    const product = productMap.get(item.itemSku);
+                    if (product) {
+                        bulkOperations.push({
+                            updateOne: {
+                                filter: { _id: product._id },
+                                update: { $inc: { stockLevel: -totalQuantity } }
+                            }
+                        });
+                        productUpdates.push({
+                            sku: product.sku,
+                            productName: product.ProductName,
+                            deducted: totalQuantity,
+                            type: 'individual'
+                        });
+                    }
+                }
+            }
+
+            if (bulkOperations.length > 0) {
+                const bulkWriteStart = Date.now();
+                await Product.bulkWrite(bulkOperations, { session });
+                console.log(`Stock updates completed in ${Date.now() - bulkWriteStart}ms`);
+            }
+
+            await session.commitTransaction();
+
+            const totalTime = Date.now() - startTime;
+            console.log(`Total processing time: ${totalTime}ms (${(totalTime / items.length).toFixed(2)}ms per item)`);
+
+            // Send email asynchronously
+            if (customerDoc.customerEmail) {
+                sendMail(
+                    'Bulk Sales Orders Created',
+                    customerDoc.customerEmail,
+                    buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
+                        documentNumber, customerName, salesChannel, date,
+                        trackingNumber, customerPO, shippingAddress,
+                        billingAddress, comments,
+                        summary: {
+                            totalOrders: savedOrders.length,
+                            totalAmount: orderTotalAmount,
+                            subTotal: orderSubTotal,
+                            taxAmount: orderTaxAmount,
+                            shippingRate: shippingRate,
+                            individualProducts: items.filter(i => !i.isProductGroup).length,
+                            productGroups: items.filter(i => i.isProductGroup).length
+                        }
+                    })
+                ).catch(err => console.error('Email error:', err));
+            }
+
+            const responseData = {
+                orders: savedOrders,
+                netTerms: createdNetTerms,
+                documentNumber,
+                totalOrders: savedOrders.length,
+                stockUpdates: productUpdates,
+                processingTime: `${totalTime}ms`,
+                orderTotals: {
+                    subTotal: orderSubTotal,
+                    taxAmount: orderTaxAmount,
+                    shippingRate: shippingRate,
+                    totalAmount: orderTotalAmount
+                },
+                summary: {
+                    totalItems: items.length,
+                    individualProducts: items.filter(i => !i.isProductGroup).length,
+                    productGroups: items.filter(i => i.isProductGroup).length
+                }
+            };
+
+            console.log("SUCCESS: Sending response with", savedOrders.length, "orders");
+            res.status(200).json(new ApiResponse(200, responseData, `Successfully created ${savedOrders.length} sales orders`));
+
+        } catch (insertError) {
+            console.error("ERROR in SalesOrder.insertMany():", insertError.message);
+            console.error("Insert error details:", insertError);
+            throw insertError; // This will be caught by the outer catch block
+        }
 
     } catch (error) {
         if (session.inTransaction()) {
             await session.abortTransaction();
         }
-        console.error("Error in bulk sales order creation:", error);
+        console.error("=== FATAL ERROR DETAILS ===");
+        console.error("Error message:", error.message);
+        console.error("Error stack:", error.stack);
+        console.error("Error name:", error.name);
+        console.error("Error code:", error.code);
+
+        // Check if it's a MongoDB validation error
+        if (error.name === 'ValidationError') {
+            console.error("MongoDB Validation Errors:", error.errors);
+        }
+
+        console.error("=== END ERROR DETAILS ===");
         res.status(500).json(new ApiResponse(500, null, error.message || "Internal server error"));
     } finally {
         session.endSession();

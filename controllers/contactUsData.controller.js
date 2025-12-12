@@ -62,7 +62,7 @@ const getAllContactUs = async (req, res) => {
             limit = 10,
             search,
             sortBy = 'createdAt',
-            sortOrder = 'desc'
+            sortOrder = 'desc' // desc means newest first
         } = req.query;
 
         // Build match stage for filtering
@@ -80,9 +80,12 @@ const getAllContactUs = async (req, res) => {
         const skip = (parseInt(page) - 1) * parseInt(limit);
         const limitValue = parseInt(limit);
 
-        // Sort configuration
+        // Sort configuration - FIXED
+        // In MongoDB: 1 = ascending (oldest first), -1 = descending (newest first)
         const sortStage = {};
         sortStage[sortBy] = sortOrder === 'desc' ? -1 : 1;
+
+        console.log(`Sorting by ${sortBy} in ${sortOrder} order (MongoDB: ${sortStage[sortBy]})`);
 
         // Get contact us entries with pagination
         const contactUsEntries = await ContactUsData.find(matchStage)
@@ -90,6 +93,11 @@ const getAllContactUs = async (req, res) => {
             .skip(skip)
             .limit(limitValue)
             .lean();
+
+        // Log first and last created dates for debugging
+        if (contactUsEntries.length > 0) {
+            console.log(`Sample dates - First: ${contactUsEntries[0]?.createdAt}, Last: ${contactUsEntries[contactUsEntries.length - 1]?.createdAt}`);
+        }
 
         // Get total count for pagination
         const totalCount = await ContactUsData.countDocuments(matchStage);
