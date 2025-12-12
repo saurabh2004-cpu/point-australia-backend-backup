@@ -233,7 +233,7 @@ const createProduct = async (req, res) => {
 
 // Get all products with pagination and filtering frontend
 const getAllProducts = async (req, res) => {
-
+  
     try {
         // Get query parameters with defaults
         const page = parseInt(req.query.page) || 1
@@ -2299,7 +2299,7 @@ const getProductsByFilters = async (req, res) => {
 
         // Build filter object
         const filter = {
-            displayInWebsite: true,
+            // displayInWebsite: true,
             inactive: { $ne: true }
         };
 
@@ -2750,7 +2750,7 @@ const searchProducts = async (req, res) => {
         // Build match conditions
         const matchConditions = [
             { inactive: { $ne: true } },
-            { displayInWebsite: { $ne: false } }
+            // { displayInWebsite: { $ne: false } }
         ];
 
         // Add search condition if search query exists
