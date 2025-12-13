@@ -31,13 +31,19 @@ const brandPagesSchema = new mongoose.Schema({
         type: String,
         trim: true,
     },
-    heroCarouselImages: [
-        {
+    heroCarouselImages:
+    {
+        desktopImages: [{
             type: String,
             required: true,
             trim: true,
-        }
-    ],
+        }],
+        mobileImages: [{
+            type: String,
+            required: true,
+            trim: true,
+        }]
+    },
     categoryHeadingText: {
         type: String,
         required: true,

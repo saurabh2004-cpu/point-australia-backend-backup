@@ -33,10 +33,10 @@ const createBrandPage = async (req, res, next) => {
             questions,
             answers,
             trustedByHeadingText,
-            trustedByHeadingTextColor
+            trustedByHeadingTextColor,
+            categoryTitleBgColor,
+            categoryTitleColor
         } = req.body;
-
-
 
         // Validate required fields
         if (!brand || brand.trim() === "") {
@@ -68,8 +68,12 @@ const createBrandPage = async (req, res, next) => {
             throw new ApiError(400, "Brand image is required");
         }
 
-        if (!req.files.heroCarouselImages || req.files.heroCarouselImages.length === 0) {
-            throw new ApiError(400, "Hero carousel images are required");
+        if (!req.files.desktopHeroCarouselImages || req.files.desktopHeroCarouselImages.length === 0) {
+            throw new ApiError(400, "Desktop hero carousel images are required");
+        }
+
+        if (!req.files.mobileHeroCarouselImages || req.files.mobileHeroCarouselImages.length === 0) {
+            throw new ApiError(400, "Mobile hero carousel images are required");
         }
 
         if (!req.files.carouselImages || req.files.carouselImages.length === 0) {
@@ -123,14 +127,14 @@ const createBrandPage = async (req, res, next) => {
 
         const brandImageUrl = `${brandSlug}_brand.${brandImageExt}`;
 
-        // Upload hero carousel images
-        const heroCarouselFiles = req.files.heroCarouselImages || [];
-        const heroCarouselUrls = [];
+        // Upload desktop hero carousel images
+        const desktopHeroCarouselFiles = req.files.desktopHeroCarouselImages || [];
+        const desktopHeroCarouselUrls = [];
 
-        for (let i = 0; i < heroCarouselFiles.length; i++) {
-            const file = heroCarouselFiles[i];
+        for (let i = 0; i < desktopHeroCarouselFiles.length; i++) {
+            const file = desktopHeroCarouselFiles[i];
             const ext = getExtensionFromMime(file.mimetype);
-            const key = `brand-page-images/${brandSlug}_hero_${i + 1}.${ext}`;
+            const key = `brand-page-images/${brandSlug}_hero_desktop_${i + 1}.${ext}`;
 
             const command = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
@@ -141,9 +145,32 @@ const createBrandPage = async (req, res, next) => {
 
             await s3.send(command);
             file.buffer = null;
-            console.log("Uploaded hero carousel image:", i + 1);
+            console.log("Uploaded desktop hero carousel image:", i + 1);
 
-            heroCarouselUrls.push(`${brandSlug}_hero_${i + 1}.${ext}`);
+            desktopHeroCarouselUrls.push(`${brandSlug}_hero_desktop_${i + 1}.${ext}`);
+        }
+
+        // Upload mobile hero carousel images
+        const mobileCarouselImages = req.files.mobileHeroCarouselImages || [];
+        const mobileHeroCarouselUrls = [];
+
+        for (let i = 0; i < mobileCarouselImages.length; i++) {
+            const file = mobileCarouselImages[i];
+            const ext = getExtensionFromMime(file.mimetype);
+            const key = `brand-page-images/${brandSlug}_hero_mobile_${i + 1}.${ext}`;
+
+            const command = new PutObjectCommand({
+                Bucket: process.env.S3_BUCKET_NAME,
+                Key: key,
+                Body: file.buffer,
+                ContentType: file.mimetype,
+            });
+
+            await s3.send(command);
+            file.buffer = null;
+            console.log("Uploaded mobile hero carousel image:", i + 1);
+
+            mobileHeroCarouselUrls.push(`${brandSlug}_hero_mobile_${i + 1}.${ext}`);
         }
 
         // Upload category images if provided
@@ -232,34 +259,37 @@ const createBrandPage = async (req, res, next) => {
             carouselImageUrls.push(`${brandSlug}_carousel_${i + 1}.${ext}`);
         }
 
-        // Create brand page
+        // Create brand page - NOW MATCHING YOUR SCHEMA
         const brandPage = await BrandPages.create({
             brand,
             brandImages: brandImageUrl,
             brandTitle: brandTitle.trim(),
-            brandTitleColor: brandTitleColor?.trim() || '',
+            brandTitleColor: brandTitleColor?.trim() || '#000000',
             brandDescription: brandDescription?.trim() || '',
-            brandDescriptionColor: brandDescriptionColor?.trim() || '',
-            heroCarouselImages: heroCarouselUrls,
+            brandDescriptionColor: brandDescriptionColor?.trim() || '#000000',
+            heroCarouselImages: {
+                desktopImages: desktopHeroCarouselUrls,
+                mobileImages: mobileHeroCarouselUrls
+            },
             categoryHeadingText: categoryHeadingText.trim(),
-            categoryHeadingTextColor: categoryHeadingTextColor?.trim() || '',
+            categoryHeadingTextColor: categoryHeadingTextColor?.trim() || '#000000',
             categoryDescription: categoryDescription?.trim() || '',
-            categoryDescriptionColor: categoryDescriptionColor?.trim() || '',
-            categoryTitleBgColor: req.body.categoryTitleBgColor?.trim() || '#0025acff',
-            categoryTitleColor: req.body.categoryTitleColor?.trim() || '#ffffffff',
+            categoryDescriptionColor: categoryDescriptionColor?.trim() || '#000000',
+            categoryTitleBgColor: categoryTitleBgColor?.trim() || '#004b97ff',
+            categoryTitleColor: categoryTitleColor?.trim() || '#000000ff',
             categories: processedCategories,
             brandHeadingText: brandHeadingText.trim(),
-            brandHeadingTextColor: brandHeadingTextColor?.trim() || '',
+            brandHeadingTextColor: brandHeadingTextColor?.trim() || '#000000',
             brandHeadingDescription: brandHeadingDescription?.trim() || '',
-            brandHeadingDescriptionColor: brandHeadingDescriptionColor?.trim() || '',
+            brandHeadingDescriptionColor: brandHeadingDescriptionColor?.trim() || '#000000',
             brands: processedBrands,
-            QnaSectionBgColor: QnaSectionBgColor?.trim() || '',
+            QnaSectionBgColor: QnaSectionBgColor?.trim() || '#ffffff',
             QnaHeadingText: QnaHeadingText.trim(),
-            QnaHeadingTextColor: QnaHeadingTextColor?.trim() || '',
+            QnaHeadingTextColor: QnaHeadingTextColor?.trim() || '#000000',
             questions: questionsArray,
             answers: answersArray,
             trustedByHeadingText: trustedByHeadingText.trim(),
-            trustedByHeadingTextColor: trustedByHeadingTextColor?.trim() || '',
+            trustedByHeadingTextColor: trustedByHeadingTextColor?.trim() || '#000000',
             carouselImages: carouselImageUrls
         });
 
@@ -352,8 +382,15 @@ const addS3UrlsToBrandPage = async (brandPage) => {
     }
 
     // Add full S3 URLs for hero carousel images array
-    if (brandPageObj.heroCarouselImages && Array.isArray(brandPageObj.heroCarouselImages)) {
-        brandPageObj.heroCarouselImages = brandPageObj.heroCarouselImages.map(
+    if (brandPageObj.heroCarouselImages.desktopImages && Array.isArray(brandPageObj.heroCarouselImages.desktopImages)) {
+        brandPageObj.heroCarouselImages.desktopImages = brandPageObj.heroCarouselImages.desktopImages.map(
+            (img) =>
+                `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${img}`
+        );
+    }
+
+    if (brandPageObj.heroCarouselImages.mobileImages && Array.isArray(brandPageObj.heroCarouselImages.mobileImages)) {
+        brandPageObj.heroCarouselImages.mobileImages = brandPageObj.heroCarouselImages.mobileImages.map(
             (img) =>
                 `https://${process.env.CLAUDE_FRONT_URL}/brand-page-images/${img}`
         );
@@ -403,12 +440,12 @@ const updateBrandPage = async (req, res) => {
             categoryHeadingTextColor,
             categoryDescription,
             categoryDescriptionColor,
-            categories, // Array of category objects
+            categories,
             brandHeadingText,
             brandHeadingTextColor,
             brandHeadingDescription,
             brandHeadingDescriptionColor,
-            brands, // Array of brand objects
+            brands,
             QnaSectionBgColor,
             QnaHeadingText,
             QnaHeadingTextColor,
@@ -418,10 +455,11 @@ const updateBrandPage = async (req, res) => {
             trustedByHeadingTextColor,
             categoryTitleBgColor,
             categoryTitleColor,
+            // New fields to handle removed images
             removedBrandImage,
-            removedHeroCarouselIndices,
-            removedCarouselIndices,
-            // New fields to handle removed category and brand images
+            removedDesktopHeroIndices = '[]',
+            removedMobileHeroIndices = '[]',
+            removedCarouselIndices = '[]',
             removedCategoryIndices = '[]',
             removedBrandLogoIndices = '[]',
             // Fields for replaced images
@@ -478,42 +516,13 @@ const updateBrandPage = async (req, res) => {
         const brandSlug = brandExists.slug;
         const timestamp = Date.now();
 
-        // Start with existing data
-        const updateData = {
-            brand,
-            brandTitle: brandTitle.trim(),
-            brandTitleColor: brandTitleColor?.trim() || '#000000',
-            brandDescription: brandDescription?.trim() || '',
-            brandDescriptionColor: brandDescriptionColor?.trim() || '#000000',
-            categoryHeadingText: categoryHeadingText.trim(),
-            categoryHeadingTextColor: categoryHeadingTextColor?.trim() || '#000000',
-            categoryDescription: categoryDescription?.trim() || '',
-            categoryDescriptionColor: categoryDescriptionColor?.trim() || '#000000',
-            categoryTitleBgColor: categoryTitleBgColor?.trim() || '#0025acff',
-            categoryTitleColor: categoryTitleColor?.trim() || '#ffffffff',
-            brandHeadingText: brandHeadingText.trim(),
-            brandHeadingTextColor: brandHeadingTextColor?.trim() || '#000000',
-            brandHeadingDescription: brandHeadingDescription?.trim() || '',
-            brandHeadingDescriptionColor: brandHeadingDescriptionColor?.trim() || '#000000',
-            QnaSectionBgColor: QnaSectionBgColor?.trim() || '#ffffff',
-            QnaHeadingText: QnaHeadingText.trim(),
-            QnaHeadingTextColor: QnaHeadingTextColor?.trim() || '#000000',
-            trustedByHeadingText: trustedByHeadingText.trim(),
-            trustedByHeadingTextColor: trustedByHeadingTextColor?.trim() || '#000000',
-            // Initialize with existing arrays (we'll modify them below)
-            brandImages: existingBrandPage.brandImages,
-            heroCarouselImages: [...existingBrandPage.heroCarouselImages],
-            carouselImages: [...existingBrandPage.carouselImages],
-            categories: [...existingBrandPage.categories],
-            brands: [...existingBrandPage.brands]
-        };
-
         // Parse JSON arrays from frontend
-        const questionsArray = Array.isArray(questions) ? questions : JSON.parse(questions || '[]');
-        const answersArray = Array.isArray(answers) ? answers : JSON.parse(answers || '[]');
         const categoriesArray = Array.isArray(categories) ? categories : JSON.parse(categories || '[]');
         const brandsArray = Array.isArray(brands) ? brands : JSON.parse(brands || '[]');
-        const removedHeroIndices = JSON.parse(removedHeroCarouselIndices || '[]');
+        const questionsArray = Array.isArray(questions) ? questions : JSON.parse(questions || '[]');
+        const answersArray = Array.isArray(answers) ? answers : JSON.parse(answers || '[]');
+        const removedDesktopHeroIndicesArray = JSON.parse(removedDesktopHeroIndices || '[]');
+        const removedMobileHeroIndicesArray = JSON.parse(removedMobileHeroIndices || '[]');
         const removedCarouselIndicesArray = JSON.parse(removedCarouselIndices || '[]');
         const removedCategoryIndicesArray = JSON.parse(removedCategoryIndices || '[]');
         const removedBrandLogoIndicesArray = JSON.parse(removedBrandLogoIndices || '[]');
@@ -529,8 +538,40 @@ const updateBrandPage = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Number of questions and answers must match"));
         }
 
-        updateData.questions = questionsArray;
-        updateData.answers = answersArray;
+        // Start with existing data
+        const updateData = {
+            brand,
+            brandTitle: brandTitle.trim(),
+            brandTitleColor: brandTitleColor?.trim() || '#000000',
+            brandDescription: brandDescription?.trim() || '',
+            brandDescriptionColor: brandDescriptionColor?.trim() || '#000000',
+            categoryHeadingText: categoryHeadingText.trim(),
+            categoryHeadingTextColor: categoryHeadingTextColor?.trim() || '#000000',
+            categoryDescription: categoryDescription?.trim() || '',
+            categoryDescriptionColor: categoryDescriptionColor?.trim() || '#000000',
+            categoryTitleBgColor: categoryTitleBgColor?.trim() || '#004b97ff',
+            categoryTitleColor: categoryTitleColor?.trim() || '#000000ff',
+            brandHeadingText: brandHeadingText.trim(),
+            brandHeadingTextColor: brandHeadingTextColor?.trim() || '#000000',
+            brandHeadingDescription: brandHeadingDescription?.trim() || '',
+            brandHeadingDescriptionColor: brandHeadingDescriptionColor?.trim() || '#000000',
+            QnaSectionBgColor: QnaSectionBgColor?.trim() || '#ffffff',
+            QnaHeadingText: QnaHeadingText.trim(),
+            QnaHeadingTextColor: QnaHeadingTextColor?.trim() || '#000000',
+            trustedByHeadingText: trustedByHeadingText.trim(),
+            trustedByHeadingTextColor: trustedByHeadingTextColor?.trim() || '#000000',
+            questions: questionsArray,
+            answers: answersArray,
+            // Initialize with existing data
+            brandImages: existingBrandPage.brandImages,
+            heroCarouselImages: {
+                desktopImages: [...(existingBrandPage.heroCarouselImages?.desktopImages || [])],
+                mobileImages: [...(existingBrandPage.heroCarouselImages?.mobileImages || [])]
+            },
+            carouselImages: [...existingBrandPage.carouselImages],
+            categories: [...existingBrandPage.categories],
+            brands: [...existingBrandPage.brands]
+        };
 
         // 1. Handle Brand Image
         if (removedBrandImage === 'true') {
@@ -581,35 +622,36 @@ const updateBrandPage = async (req, res) => {
             updateData.brandImages = `${brandSlug}_brand_${timestamp}.${brandImageExt}`;
         }
 
-        // 2. Handle Hero Carousel Images
-        // Remove images marked for deletion
-        updateData.heroCarouselImages = updateData.heroCarouselImages.filter((_, index) =>
-            !removedHeroIndices.includes(index)
-        );
-
-        // Delete removed images from S3
-        for (const index of removedHeroIndices) {
-            if (existingBrandPage.heroCarouselImages[index]) {
+        // 2. Handle Desktop Hero Carousel Images
+        // Remove desktop images marked for deletion
+        for (const index of removedDesktopHeroIndicesArray) {
+            if (existingBrandPage.heroCarouselImages?.desktopImages?.[index]) {
                 try {
                     const deleteCommand = new DeleteObjectCommand({
                         Bucket: process.env.S3_BUCKET_NAME,
-                        Key: `brand-page-images/${existingBrandPage.heroCarouselImages[index]}`
+                        Key: `brand-page-images/${existingBrandPage.heroCarouselImages.desktopImages[index]}`
                     });
                     await s3.send(deleteCommand);
                 } catch (deleteError) {
-                    console.error("Error deleting hero carousel image:", deleteError);
+                    console.error("Error deleting desktop hero carousel image:", deleteError);
                 }
             }
         }
 
-        // Add new hero carousel images
-        if (req.files?.heroCarouselImages?.length > 0) {
-            const heroCarouselFiles = req.files.heroCarouselImages;
+        // Filter out removed desktop images
+        const remainingDesktopHeroImages = (existingBrandPage.heroCarouselImages?.desktopImages || []).filter((_, index) =>
+            !removedDesktopHeroIndicesArray.includes(index)
+        );
 
-            for (let i = 0; i < heroCarouselFiles.length; i++) {
-                const file = heroCarouselFiles[i];
+        // Add new desktop hero carousel images
+        const newDesktopHeroImages = [];
+        if (req.files?.desktopHeroCarouselImages?.length > 0) {
+            const desktopHeroCarouselFiles = req.files.desktopHeroCarouselImages;
+
+            for (let i = 0; i < desktopHeroCarouselFiles.length; i++) {
+                const file = desktopHeroCarouselFiles[i];
                 const ext = getExtensionFromMime(file.mimetype);
-                const key = `brand-page-images/${brandSlug}_hero_${timestamp}_${i + 1}.${ext}`;
+                const key = `brand-page-images/${brandSlug}_hero_desktop_${timestamp}_${i + 1}.${ext}`;
 
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -621,13 +663,65 @@ const updateBrandPage = async (req, res) => {
                 await s3.send(command);
                 file.buffer = null;
 
-                updateData.heroCarouselImages.push(`${brandSlug}_hero_${timestamp}_${i + 1}.${ext}`);
+                newDesktopHeroImages.push(`${brandSlug}_hero_desktop_${timestamp}_${i + 1}.${ext}`);
             }
         }
 
-        // 3. Handle Categories with Images
+        // Combine remaining existing desktop images with new ones
+        updateData.heroCarouselImages.desktopImages = [...remainingDesktopHeroImages, ...newDesktopHeroImages];
+
+        // 3. Handle Mobile Hero Carousel Images
+        // Remove mobile images marked for deletion
+        for (const index of removedMobileHeroIndicesArray) {
+            if (existingBrandPage.heroCarouselImages?.mobileImages?.[index]) {
+                try {
+                    const deleteCommand = new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: `brand-page-images/${existingBrandPage.heroCarouselImages.mobileImages[index]}`
+                    });
+                    await s3.send(deleteCommand);
+                } catch (deleteError) {
+                    console.error("Error deleting mobile hero carousel image:", deleteError);
+                }
+            }
+        }
+
+        // Filter out removed mobile images
+        const remainingMobileHeroImages = (existingBrandPage.heroCarouselImages?.mobileImages || []).filter((_, index) =>
+            !removedMobileHeroIndicesArray.includes(index)
+        );
+
+        // Add new mobile hero carousel images
+        const newMobileHeroImages = [];
+        if (req.files?.mobileHeroCarouselImages?.length > 0) {
+            const mobileHeroCarouselFiles = req.files.mobileHeroCarouselImages;
+
+            for (let i = 0; i < mobileHeroCarouselFiles.length; i++) {
+                const file = mobileHeroCarouselFiles[i];
+                const ext = getExtensionFromMime(file.mimetype);
+                const key = `brand-page-images/${brandSlug}_hero_mobile_${timestamp}_${i + 1}.${ext}`;
+
+                const command = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: key,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                });
+
+                await s3.send(command);
+                file.buffer = null;
+
+                newMobileHeroImages.push(`${brandSlug}_hero_mobile_${timestamp}_${i + 1}.${ext}`);
+            }
+        }
+
+        // Combine remaining existing mobile images with new ones
+        updateData.heroCarouselImages.mobileImages = [...remainingMobileHeroImages, ...newMobileHeroImages];
+
+        // 4. Handle Categories with Images
         const processedCategories = [];
         const newCategoryImages = req.files?.categoryImages || [];
+        let categoryImageIndex = 0;
 
         for (let i = 0; i < categoriesArray.length; i++) {
             const categoryData = categoriesArray[i];
@@ -654,8 +748,8 @@ const updateBrandPage = async (req, res) => {
                 });
             }
             // Check if this category needs image replacement
-            else if (replacedCategoryIndicesArray.includes(i) && i < newCategoryImages.length) {
-                const file = newCategoryImages[i];
+            else if (replacedCategoryIndicesArray.includes(i) && categoryImageIndex < newCategoryImages.length) {
+                const file = newCategoryImages[categoryImageIndex];
                 const ext = getExtensionFromMime(file.mimetype);
                 const key = `brand-page-images/${brandSlug}_category_${timestamp}_${i + 1}.${ext}`;
 
@@ -687,6 +781,30 @@ const updateBrandPage = async (req, res) => {
                     categoryUrl: categoryData.categoryUrl || '',
                     categoryImage: `${brandSlug}_category_${timestamp}_${i + 1}.${ext}`
                 });
+                categoryImageIndex++;
+            }
+            // Check if this is a new category with image
+            else if (i >= existingBrandPage.categories.length && categoryImageIndex < newCategoryImages.length) {
+                const file = newCategoryImages[categoryImageIndex];
+                const ext = getExtensionFromMime(file.mimetype);
+                const key = `brand-page-images/${brandSlug}_category_${timestamp}_${i + 1}.${ext}`;
+
+                // Upload new image
+                const command = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: key,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                });
+                await s3.send(command);
+                file.buffer = null;
+
+                processedCategories.push({
+                    categoryTitle: categoryData.categoryTitle || '',
+                    categoryUrl: categoryData.categoryUrl || '',
+                    categoryImage: `${brandSlug}_category_${timestamp}_${i + 1}.${ext}`
+                });
+                categoryImageIndex++;
             }
             // Keep existing image (if any)
             else if (i < existingBrandPage.categories.length) {
@@ -708,9 +826,10 @@ const updateBrandPage = async (req, res) => {
 
         updateData.categories = processedCategories;
 
-        // 4. Handle Brands with Images
+        // 5. Handle Brands with Images
         const processedBrands = [];
         const newBrandLogos = req.files?.brandLogos || [];
+        let brandLogoIndex = 0;
 
         for (let i = 0; i < brandsArray.length; i++) {
             const brandData = brandsArray[i];
@@ -736,8 +855,8 @@ const updateBrandPage = async (req, res) => {
                 });
             }
             // Check if this brand needs image replacement
-            else if (replacedBrandLogoIndicesArray.includes(i) && i < newBrandLogos.length) {
-                const file = newBrandLogos[i];
+            else if (replacedBrandLogoIndicesArray.includes(i) && brandLogoIndex < newBrandLogos.length) {
+                const file = newBrandLogos[brandLogoIndex];
                 const ext = getExtensionFromMime(file.mimetype);
                 const key = `brand-page-images/${brandSlug}_brandlogo_${timestamp}_${i + 1}.${ext}`;
 
@@ -768,6 +887,29 @@ const updateBrandPage = async (req, res) => {
                     brandUrl: brandData.brandUrl || '',
                     brandImage: `${brandSlug}_brandlogo_${timestamp}_${i + 1}.${ext}`
                 });
+                brandLogoIndex++;
+            }
+            // Check if this is a new brand with image
+            else if (i >= existingBrandPage.brands.length && brandLogoIndex < newBrandLogos.length) {
+                const file = newBrandLogos[brandLogoIndex];
+                const ext = getExtensionFromMime(file.mimetype);
+                const key = `brand-page-images/${brandSlug}_brandlogo_${timestamp}_${i + 1}.${ext}`;
+
+                // Upload new image
+                const command = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: key,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                });
+                await s3.send(command);
+                file.buffer = null;
+
+                processedBrands.push({
+                    brandUrl: brandData.brandUrl || '',
+                    brandImage: `${brandSlug}_brandlogo_${timestamp}_${i + 1}.${ext}`
+                });
+                brandLogoIndex++;
             }
             // Keep existing image (if any)
             else if (i < existingBrandPage.brands.length) {
@@ -787,13 +929,8 @@ const updateBrandPage = async (req, res) => {
 
         updateData.brands = processedBrands;
 
-        // 5. Handle Carousel Images (Trusted By Section)
+        // 6. Handle Carousel Images (Trusted By Section)
         // Remove images marked for deletion
-        updateData.carouselImages = updateData.carouselImages.filter((_, index) =>
-            !removedCarouselIndicesArray.includes(index)
-        );
-
-        // Delete removed images from S3
         for (const index of removedCarouselIndicesArray) {
             if (existingBrandPage.carouselImages[index]) {
                 try {
@@ -808,7 +945,13 @@ const updateBrandPage = async (req, res) => {
             }
         }
 
+        // Filter out removed images from the existing array
+        const remainingCarouselImages = existingBrandPage.carouselImages.filter((_, index) =>
+            !removedCarouselIndicesArray.includes(index)
+        );
+
         // Add new carousel images
+        const newCarouselImages = [];
         if (req.files?.carouselImages?.length > 0) {
             const carouselImageFiles = req.files.carouselImages;
 
@@ -827,9 +970,12 @@ const updateBrandPage = async (req, res) => {
                 await s3.send(command);
                 file.buffer = null;
 
-                updateData.carouselImages.push(`${brandSlug}_carousel_${timestamp}_${i + 1}.${ext}`);
+                newCarouselImages.push(`${brandSlug}_carousel_${timestamp}_${i + 1}.${ext}`);
             }
         }
+
+        // Combine remaining existing images with new ones
+        updateData.carouselImages = [...remainingCarouselImages, ...newCarouselImages];
 
         // Update the brand page
         const brandPage = await BrandPages.findByIdAndUpdate(
@@ -848,9 +994,9 @@ const updateBrandPage = async (req, res) => {
         return res.json(new ApiResponse(200, brandPageWithUrls, "BrandPage updated successfully"));
     } catch (error) {
         console.error("Error updating brand page:", error);
-        throw new ApiError(500, error.message);
+        return res.json(new ApiResponse(500, null, error.message || "Internal server error"));
     }
-};
+};  
 
 const deleteBrandPage = async (req, res) => {
     try {
