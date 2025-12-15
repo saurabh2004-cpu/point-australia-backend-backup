@@ -263,6 +263,10 @@ const createNewAdmin = async (req, res) => {
 }
 
 const getAllUsers = async (req, res) => {
+
+    // await User.deleteMany({});
+    // return res.json(new ApiResponse(200, [], "All users deleted successfully"));
+
     try {
         const users = await User.find(
             { inactive: false }
@@ -1203,9 +1207,9 @@ const importUsers = async (req, res) => {
 
                 console.log(`Phone from CSV: "${phone}", Email: "${email}", Name: "${customerName}"`);
 
-                if (!phone || phone.trim() === '') {
-                    validationErrors.push('Phone is required');
-                }
+                // if (!phone || phone.trim() === '') {
+                //     validationErrors.push('Phone is required');
+                // }
 
                 if (!email || email.trim() === '') {
                     validationErrors.push('Email is required');

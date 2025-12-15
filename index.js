@@ -9,7 +9,7 @@ const port  = process.env.PORT || '3000'
 connectDb()
     .then(() => {
         app.listen(port, () => {
-            console.log(`Server is running at PORt: ${process.env.PORT || 3000}`);
+            console.log(`Server is running at PORt: ${process.env.PORT }`);
         })
 
         app.on("error", (error) => {
