@@ -264,8 +264,17 @@ const createNewAdmin = async (req, res) => {
 
 const getAllUsers = async (req, res) => {
 
-    // await User.deleteMany({});
-    // return res.json(new ApiResponse(200, [], "All users deleted successfully"));
+    // await User.updateMany(
+    //     {},
+    //     [
+    //         {
+    //             $set: {
+    //                 password: "$customerId"
+    //             }
+    //         }
+    //     ]
+    // );
+
 
     try {
         const users = await User.find(
@@ -346,13 +355,11 @@ const createSingleUser = async (req, res) => {
         const existingUser = await User.findOne({
             $or: [
                 { customerEmail },
-                // { CustomerPhoneNo },
-                { customerId }
             ],
         });
 
         if (existingUser) {
-            return res.json(new ApiResponse(400, null, "User already exists with same email/phone/customerId"));
+            return res.json(new ApiResponse(400, null, "User already exists with same email"));
         }
 
         // Create user with proper schema structure

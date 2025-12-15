@@ -8,6 +8,9 @@ import User from "../models/user.schema.js";
 
 // 1.signup
 const userSignup = async (req, res) => {
+
+    console.log("signup request received");
+
     try {
         const {
             contactName,
