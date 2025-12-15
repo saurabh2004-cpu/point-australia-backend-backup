@@ -125,6 +125,7 @@ const updateNetTerm = async (req, res) => {
         const { id } = req.params;
         const { netTermName, daysCount } = req.body;
 
+
         // Validate ID
         if (!id) {
             throw new ApiError(400, "Net term ID is required");
@@ -137,8 +138,6 @@ const updateNetTerm = async (req, res) => {
             throw new ApiError(404, "Net term not found");
         }
 
-
-
         // Check for duplicate name if name is being updated
         if (netTermName && netTermName.trim() !== netTerm.netTermName) {
             const existingNetTerm = await NetTermsList.findOne({
@@ -149,11 +148,19 @@ const updateNetTerm = async (req, res) => {
             if (existingNetTerm) {
                 throw new ApiError(400, "Net term with this name already exists");
             }
+        }
 
+        // Update netTermName if provided
+        if (netTermName) {
             netTerm.netTermName = netTermName.trim();
-            if (daysCount) {
-                netTerm.daysCount = parseInt(daysCount) ? parseInt(daysCount) : null;
-            }
+        }
+
+        // Update daysCount - handle empty string, null, undefined
+        if (daysCount !== undefined && daysCount !== null && daysCount !== '') {
+            const parsedDays = parseInt(daysCount);
+            netTerm.daysCount = isNaN(parsedDays) ? null : parsedDays;
+        } else {
+            netTerm.daysCount = null;
         }
 
         // Save updated net term
