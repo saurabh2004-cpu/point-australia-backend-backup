@@ -233,7 +233,7 @@ const createProduct = async (req, res) => {
 
 // Get all products with pagination and filtering frontend
 const getAllProducts = async (req, res) => {
-  
+
     try {
         // Get query parameters with defaults
         const page = parseInt(req.query.page) || 1
@@ -401,6 +401,8 @@ const getProductById = async (req, res) => {
         if (!product) {
             throw new ApiError(404, "Product not found");
         }
+
+
 
         // Convert product to plain object and add full S3 URLs
         const productObj = product.toObject();
@@ -586,6 +588,16 @@ const getProductByName = async (req, res) => {
         // Convert to plain JS object to manipulate fields
         const productObj = product.toObject();
 
+        // console.log("product by the name", productObj);
+
+        if (productObj.typesOfPacks && productObj.typesOfPacks.length > 0) {
+            productObj.typesOfPacks.sort((a, b) => {
+                const quantityA = parseInt(a.quantity) || 0;
+                const quantityB = parseInt(b.quantity) || 0;
+                return quantityA - quantityB;
+            });
+        }
+
         // Add full image URLs if exist
         if (productObj.images && productObj.images.length > 0) {
             productObj.images = productObj.images.map(
@@ -622,6 +634,14 @@ const getProductBySku = async (req, res) => {
         if (!product) {
             // throw new ApiError(404, "Product not found");
             return new ApiResponse(404, null, "Product not found");
+        }
+
+        if (productObj.typesOfPacks && productObj.typesOfPacks.length > 0) {
+            productObj.typesOfPacks.sort((a, b) => {
+                const quantityA = parseInt(a.quantity) || 0;
+                const quantityB = parseInt(b.quantity) || 0;
+                return quantityA - quantityB;
+            });
         }
 
         res.status(200).json(
@@ -2421,7 +2441,7 @@ const getProductsByFilters = async (req, res) => {
                 type: product.type,
                 primaryUnitsType: product.primaryUnitsType,
                 sellingUOMUnit: product.sellingUOMUnit,
-                typesOfPacks: product.typesOfPacks,
+                typesOfPacks: product.typesOfPacks.sort((a, b) => a.quantity - b.quantity),
                 pricingGroup: product.pricingGroup,
                 commerceCategoriesOne: product.commerceCategoriesOne,
                 commerceCategoriesTwo: product.commerceCategoriesTwo,
@@ -2676,7 +2696,7 @@ const getProductsByCategorySlugs = async (req, res) => {
                 type: product.type,
                 primaryUnitsType: product.primaryUnitsType,
                 sellingUOMUnit: product.sellingUOMUnit,
-                typesOfPacks: product.typesOfPacks,
+                typesOfPacks: product.typesOfPacks.sort((a, b) => a.quantity - b.quantity),
                 pricingGroup: product.pricingGroup,
                 commerceCategoriesOne: product.commerceCategoriesOne,
                 commerceCategoriesTwo: product.commerceCategoriesTwo,
@@ -2964,14 +2984,30 @@ const searchProducts = async (req, res) => {
                     obj.allImages = [];
                 }
 
+
+
                 return obj;
             })
         );
 
+        const productWithSortedPacks = productsWithImageUrls.map(product => {
+
+
+            if (product.packTypes && product.packTypes.length > 0) {
+                product.packTypes.sort((a, b) => {
+                    const quantityA = parseInt(a.quantity) || 0;
+                    const quantityB = parseInt(b.quantity) || 0;
+                    return quantityA - quantityB;
+                })
+            }
+            return product;
+        })
+
+
         const response = {
             statusCode: 200,
             message: "Products retrieved successfully",
-            data: productsWithImageUrls,
+            data: productWithSortedPacks,
             pagination: {
                 currentPage: result.page,
                 totalPages: result.totalPages,

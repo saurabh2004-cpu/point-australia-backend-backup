@@ -1078,6 +1078,9 @@ const createBulkSalesOrder = async (req, res) => {
 
         await session.commitTransaction();
 
+        // clear customers Cart 
+        await Cart.findOneAndDelete({ customer: customerDoc._id });
+
         const totalTime = Date.now() - startTime;
         console.log(`Total processing time: ${totalTime}ms (${(totalTime / items.length).toFixed(2)}ms per item)`);
 
