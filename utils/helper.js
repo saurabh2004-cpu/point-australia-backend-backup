@@ -1391,7 +1391,7 @@ const sendMail = async (subject, email, htmlTemplate) => {
         console.log("sending email to:", email);
 
         const result = await resend.emails.send({
-            from: 'PointAustralia <noreply@pointaustralia.com.au>',
+            from: 'Point Australia <noreply@pointaustralia.com.au>',
             to: email,
             bcc: adminEmailAddresses,
             subject: subject,
@@ -1416,7 +1416,7 @@ const sendMailOtp = async (subject, email, htmlTemplate) => {
     try {
 
         const result = await resend.emails.send({
-            from: 'PointAustralia <noreply@pointaustralia.com.au>',
+            from: 'Point Australia <noreply@pointaustralia.com.au>',
             to: email,
             subject: subject,
             html: htmlTemplate,
@@ -1527,7 +1527,7 @@ const sendRsetPasswordEMailToAllCustomers = async (email, subject, htmlTemplate)
     try {
 
         const result = await resend.emails.send({
-            from: 'PointAustralia <noreply@pointaustralia.com.au>',
+            from: 'Point Australia <noreply@pointaustralia.com.au>',
             to: email,
             subject: subject,
             html: htmlTemplate,
