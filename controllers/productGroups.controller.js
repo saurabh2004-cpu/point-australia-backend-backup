@@ -286,11 +286,11 @@ const createProductGroup = async (req, res, next) => {
 const updateProductGroup = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const {
+        let {
             sku,
             name,
             slug,
-            products, // Updated structure
+            products,
             price,
             eachPrice,
             comparePrice,
@@ -305,12 +305,35 @@ const updateProductGroup = async (req, res, next) => {
             packBarcodes,
             taxable,
             sequence,
-            imagesToDelete // Added for tracking images to delete
+            imagesToDelete
         } = req.body;
 
         console.log("Updating product group:", req.body);
         console.log("Files received:", req.files);
         console.log("Images to delete:", imagesToDelete);
+
+        // **FIX: Convert empty strings and 'null' string to null for ObjectId fields**
+        const objectIdFields = {
+            pricingGroup,
+            commerceCategoriesOne,
+            commerceCategoriesTwo,
+            commerceCategoriesThree,
+            commerceCategoriesFour
+        };
+
+        // Clean up ObjectId fields
+        Object.keys(objectIdFields).forEach(field => {
+            if (objectIdFields[field] === '' || objectIdFields[field] === 'null') {
+                objectIdFields[field] = null;
+            }
+        });
+
+        // Apply cleaned values back
+        pricingGroup = objectIdFields.pricingGroup;
+        commerceCategoriesOne = objectIdFields.commerceCategoriesOne;
+        commerceCategoriesTwo = objectIdFields.commerceCategoriesTwo;
+        commerceCategoriesThree = objectIdFields.commerceCategoriesThree;
+        commerceCategoriesFour = objectIdFields.commerceCategoriesFour;
 
         // Validate required fields
         if ([name, slug, sku].some((field) => !field || field.trim() === "")) {
@@ -353,41 +376,41 @@ const updateProductGroup = async (req, res, next) => {
             throw new ApiError(400, "ProductGroup with this name already exists");
         }
 
-        // Validate pricing group if provided
+        // Validate pricing group if provided (only if not null)
         let pricingGroupId = productGroup.pricingGroup;
-        if (pricingGroup && pricingGroup.trim() !== "") {
+        if (pricingGroup) {
             const pricingGroupExists = await PricingGroups.findById(pricingGroup);
             if (!pricingGroupExists) {
                 throw new ApiError(400, "Pricing Group not found");
             }
             pricingGroupId = pricingGroupExists._id;
-        } else if (pricingGroup === "") {
+        } else if (pricingGroup === null) {
             pricingGroupId = null;
         }
 
-        // Validate commerce categories
-        if (commerceCategoriesOne && commerceCategoriesOne.trim() !== "") {
+        // Validate commerce categories (only if not null)
+        if (commerceCategoriesOne) {
             const brandExists = await Brand.findById(commerceCategoriesOne);
             if (!brandExists) {
                 throw new ApiError(400, "Brand not found");
             }
         }
 
-        if (commerceCategoriesTwo && commerceCategoriesTwo.trim() !== "") {
+        if (commerceCategoriesTwo) {
             const categoryExists = await Category.findById(commerceCategoriesTwo);
             if (!categoryExists) {
                 throw new ApiError(400, "Category not found");
             }
         }
 
-        if (commerceCategoriesThree && commerceCategoriesThree.trim() !== "") {
+        if (commerceCategoriesThree) {
             const subCategoryExists = await SubCategory.findById(commerceCategoriesThree);
             if (!subCategoryExists) {
                 throw new ApiError(400, "Sub Category not found");
             }
         }
 
-        if (commerceCategoriesFour && commerceCategoriesFour.trim() !== "") {
+        if (commerceCategoriesFour) {
             const subCategoryTwoExists = await SubCategoryTwo.findById(commerceCategoriesFour);
             if (!subCategoryTwoExists) {
                 throw new ApiError(400, "Sub Category Two not found");
@@ -447,7 +470,6 @@ const updateProductGroup = async (req, res, next) => {
 
             const numbers = [];
             images.forEach(img => {
-                // Extract number from filename like SKU_1.jpg or SKU_1.png
                 const match = img.match(/_(\d+)\./);
                 if (match) {
                     numbers.push(parseInt(match[1]));
@@ -475,12 +497,9 @@ const updateProductGroup = async (req, res, next) => {
 
             for (const imageUrlOrFilename of imagesToDeleteArray) {
                 try {
-                    // Extract filename from URL if it's a full URL
                     let filename = imageUrlOrFilename;
 
-                    // Check if it's a URL (contains http or cloudfront)
                     if (imageUrlOrFilename.includes('http') || imageUrlOrFilename.includes('cloudfront')) {
-                        // Extract filename from URL
                         const urlParts = imageUrlOrFilename.split('/');
                         filename = urlParts[urlParts.length - 1];
                         console.log(`Extracted filename from URL: ${filename}`);
@@ -488,7 +507,6 @@ const updateProductGroup = async (req, res, next) => {
 
                     const imageKey = `product-images/${filename}`;
 
-                    // Delete from S3
                     const deleteCommand = new DeleteObjectCommand({
                         Bucket: process.env.S3_BUCKET_NAME,
                         Key: imageKey,
@@ -497,7 +515,6 @@ const updateProductGroup = async (req, res, next) => {
                     await s3.send(deleteCommand);
                     console.log(`Deleted image from S3: ${imageKey}`);
 
-                    // Invalidate from CloudFront
                     try {
                         await invalidateImageFromCloudFront(imageKey);
                         console.log(`Invalidated image from CloudFront: ${imageKey}`);
@@ -505,7 +522,6 @@ const updateProductGroup = async (req, res, next) => {
                         console.error(`CloudFront invalidation error for ${imageKey}:`, cfError);
                     }
 
-                    // Remove from current images array
                     currentImages = currentImages.filter(img => {
                         const imgFilename = img.includes('http') || img.includes('cloudfront')
                             ? img.split('/').pop()
@@ -513,7 +529,6 @@ const updateProductGroup = async (req, res, next) => {
                         return imgFilename !== filename;
                     });
 
-                    // If deleted image is the thumbnail, clear thumbnail
                     if (currentThumbnail &&
                         (currentThumbnail.includes(filename) ||
                             (currentThumbnail.includes('http') ?
@@ -525,7 +540,6 @@ const updateProductGroup = async (req, res, next) => {
                     console.log(`Removed ${filename} from images array`);
                 } catch (error) {
                     console.error(`Error deleting image ${imageUrlOrFilename}:`, error);
-                    // Continue with other deletions even if one fails
                 }
             }
 
@@ -540,7 +554,6 @@ const updateProductGroup = async (req, res, next) => {
             const thumbnailFile = req.files.productGroupThumbnail[0];
             const thumbnailExt = getExtensionFromMime(thumbnailFile.mimetype);
 
-            // Delete old thumbnail from S3 and CloudFront if it exists and is different
             if (currentThumbnail) {
                 const oldFilename = currentThumbnail.includes('http') || currentThumbnail.includes('cloudfront')
                     ? currentThumbnail.split('/').pop()
@@ -554,7 +567,6 @@ const updateProductGroup = async (req, res, next) => {
                     }));
                     console.log(`Deleted old thumbnail from S3: ${oldKey}`);
 
-                    // Invalidate old thumbnail from CloudFront
                     try {
                         await invalidateImageFromCloudFront(oldKey);
                         console.log(`Invalidated old thumbnail from CloudFront: ${oldKey}`);
@@ -566,7 +578,6 @@ const updateProductGroup = async (req, res, next) => {
                 }
             }
 
-            // Upload new thumbnail
             const thumbnailKey = `product-images/${sku.trim()}_1.${thumbnailExt}`;
             const thumbnailCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
@@ -578,7 +589,6 @@ const updateProductGroup = async (req, res, next) => {
             await s3.send(thumbnailCommand);
             console.log(`Uploaded new thumbnail to S3: ${thumbnailKey}`);
 
-            // Invalidate new thumbnail in CloudFront
             try {
                 await invalidateImageFromCloudFront(thumbnailKey);
                 console.log(`Invalidated new thumbnail in CloudFront: ${thumbnailKey}`);
@@ -589,11 +599,9 @@ const updateProductGroup = async (req, res, next) => {
             thumbnailFile.buffer = null;
             newThumbnail = `${sku.trim()}_1.${thumbnailExt}`;
 
-            // Ensure thumbnail is in images array
             if (currentImages.length === 0) {
                 currentImages = [newThumbnail];
             } else if (currentImages[0] !== newThumbnail) {
-                // Check if old thumbnail is in images array and replace it
                 const oldThumbnailIndex = currentImages.findIndex(img =>
                     img === currentThumbnail ||
                     (img.includes('http') ? img.split('/').pop() === currentThumbnail : false)
@@ -602,7 +610,6 @@ const updateProductGroup = async (req, res, next) => {
                 if (oldThumbnailIndex !== -1) {
                     currentImages[oldThumbnailIndex] = newThumbnail;
                 } else {
-                    // Add new thumbnail at the beginning
                     currentImages.unshift(newThumbnail);
                 }
             }
@@ -628,7 +635,6 @@ const updateProductGroup = async (req, res, next) => {
             if (file && imageIndex >= 0 && imageIndex < currentImages.length) {
                 const ext = getExtensionFromMime(file.mimetype);
 
-                // Get the old image filename
                 const oldImage = currentImages[imageIndex];
                 let oldFilename = oldImage;
 
@@ -638,7 +644,6 @@ const updateProductGroup = async (req, res, next) => {
 
                 const oldKey = `product-images/${oldFilename}`;
 
-                // Delete old image from S3
                 try {
                     await s3.send(new DeleteObjectCommand({
                         Bucket: process.env.S3_BUCKET_NAME,
@@ -646,7 +651,6 @@ const updateProductGroup = async (req, res, next) => {
                     }));
                     console.log(`Deleted old image for replacement: ${oldKey}`);
 
-                    // Invalidate old image from CloudFront
                     try {
                         await invalidateImageFromCloudFront(oldKey);
                         console.log(`Invalidated old image from CloudFront: ${oldKey}`);
@@ -657,11 +661,9 @@ const updateProductGroup = async (req, res, next) => {
                     console.error('Error deleting old image:', err);
                 }
 
-                // Extract number from old filename or use index + 1
                 const match = oldFilename.match(/_(\d+)\./);
                 const imageNumber = match ? match[1] : (imageIndex + 1);
 
-                // Upload new replacement image
                 const newKey = `product-images/${sku.trim()}_${imageNumber}.${ext}`;
                 const command = new PutObjectCommand({
                     Bucket: process.env.S3_BUCKET_NAME,
@@ -673,7 +675,6 @@ const updateProductGroup = async (req, res, next) => {
                 await s3.send(command);
                 console.log(`Uploaded replacement image: ${newKey}`);
 
-                // Invalidate new image in CloudFront
                 try {
                     await invalidateImageFromCloudFront(newKey);
                     console.log(`Invalidated new image in CloudFront: ${newKey}`);
@@ -682,8 +683,6 @@ const updateProductGroup = async (req, res, next) => {
                 }
 
                 file.buffer = null;
-
-                // Update the image in the array
                 currentImages[imageIndex] = `${sku.trim()}_${imageNumber}.${ext}`;
             }
         }
@@ -691,8 +690,6 @@ const updateProductGroup = async (req, res, next) => {
         // **STEP 4: Handle additional new images with sequential numbering**
         if (req.files && req.files.images && req.files.images.length > 0) {
             const imageFiles = req.files.images;
-
-            // Get the next available sequential number
             let nextNumber = getNextImageNumber(currentImages);
 
             console.log(`Adding ${imageFiles.length} new images starting from number ${nextNumber}`);
@@ -714,7 +711,6 @@ const updateProductGroup = async (req, res, next) => {
                 await s3.send(command);
                 console.log(`Uploaded new image: ${key}`);
 
-                // Invalidate new image in CloudFront
                 try {
                     await invalidateImageFromCloudFront(key);
                     console.log(`Invalidated new image in CloudFront: ${key}`);
@@ -723,15 +719,12 @@ const updateProductGroup = async (req, res, next) => {
                 }
 
                 file.buffer = null;
-
-                // Add to images array
                 currentImages.push(`${sku.trim()}_${imageNumber}.${ext}`);
             }
         }
 
         // **STEP 5: Ensure thumbnail is the first image in the array**
         if (newThumbnail && currentImages.length > 0) {
-            // Remove thumbnail from its current position if it exists elsewhere
             currentImages = currentImages.filter(img => {
                 const imgFilename = img.includes('http') || img.includes('cloudfront')
                     ? img.split('/').pop()
@@ -739,7 +732,6 @@ const updateProductGroup = async (req, res, next) => {
                 return imgFilename !== newThumbnail;
             });
 
-            // Add thumbnail at the beginning
             currentImages.unshift(newThumbnail);
         }
 
@@ -760,7 +752,6 @@ const updateProductGroup = async (req, res, next) => {
 
         // STOCK LEVEL ADJUSTMENT LOGIC
         try {
-            // First, restore stock for removed products or reduced quantities
             const oldProductsMap = new Map();
             productGroup.products.forEach(oldProduct => {
                 oldProductsMap.set(oldProduct.product._id.toString(), oldProduct);
@@ -771,12 +762,10 @@ const updateProductGroup = async (req, res, next) => {
                 newProductsMap.set(newProduct.product, newProduct);
             });
 
-            // Restore stock for products that were removed or had quantities reduced
             for (let [productId, oldProductData] of oldProductsMap) {
                 const newProductData = newProductsMap.get(productId);
 
                 if (!newProductData) {
-                    // Product was removed - restore full stock
                     const totalQuantityToRestore = oldProductData.packQuantity * oldProductData.unitsQuantity;
                     await Product.findByIdAndUpdate(
                         productId,
@@ -785,12 +774,10 @@ const updateProductGroup = async (req, res, next) => {
                     );
                     console.log(`Restored ${totalQuantityToRestore} units for removed product ${productId}`);
                 } else {
-                    // Product exists in both old and new - check for quantity changes
                     const oldTotalQuantity = oldProductData.packQuantity * oldProductData.unitsQuantity;
                     const newTotalQuantity = newProductData.packQuantity * newProductData.unitsQuantity;
 
                     if (newTotalQuantity < oldTotalQuantity) {
-                        // Quantity reduced - restore the difference
                         const quantityToRestore = oldTotalQuantity - newTotalQuantity;
                         await Product.findByIdAndUpdate(
                             productId,
@@ -802,12 +789,10 @@ const updateProductGroup = async (req, res, next) => {
                 }
             }
 
-            // Now deduct stock for added products or increased quantities
             for (let newProductData of productsArray) {
                 const oldProductData = oldProductsMap.get(newProductData.product);
 
                 if (!oldProductData) {
-                    // Newly added product - deduct full stock
                     const totalQuantityToDeduct = newProductData.packQuantity * newProductData.unitsQuantity;
                     await Product.findByIdAndUpdate(
                         newProductData.product,
@@ -816,7 +801,6 @@ const updateProductGroup = async (req, res, next) => {
                     );
                     console.log(`Deducted ${totalQuantityToDeduct} units for newly added product ${newProductData.product}`);
                 } else {
-                    // Existing product - check if quantity increased
                     const oldTotalQuantity = oldProductData.packQuantity * oldProductData.unitsQuantity;
                     const newTotalQuantity = newProductData.packQuantity * newProductData.unitsQuantity;
 
@@ -824,7 +808,6 @@ const updateProductGroup = async (req, res, next) => {
                     console.log("new quantity", newTotalQuantity)
 
                     if (newTotalQuantity > oldTotalQuantity) {
-                        // Quantity increased - deduct the difference
                         const quantityToDeduct = newTotalQuantity - oldTotalQuantity;
                         await Product.findByIdAndUpdate(
                             newProductData.product,
@@ -839,20 +822,20 @@ const updateProductGroup = async (req, res, next) => {
             throw new ApiError(500, "Error updating product stock levels: " + stockError.message);
         }
 
-        // Update all fields
+        // Update all fields with cleaned ObjectId values
         productGroup.sku = sku.trim();
         productGroup.name = name.trim();
         productGroup.slug = slug.trim();
-        productGroup.products = productsArray; // Updated structure
+        productGroup.products = productsArray;
         productGroup.price = parseFloat(price);
         productGroup.eachPrice = parseFloat(eachPrice);
         productGroup.comparePrice = comparePrice ? parseFloat(comparePrice) : null;
         productGroup.thumbnail = newThumbnail;
         productGroup.images = currentImages;
-        productGroup.commerceCategoriesOne = commerceCategoriesOne && commerceCategoriesOne.trim() !== '' ? commerceCategoriesOne : null;
-        productGroup.commerceCategoriesTwo = commerceCategoriesTwo && commerceCategoriesTwo.trim() !== '' ? commerceCategoriesTwo : null;
-        productGroup.commerceCategoriesThree = commerceCategoriesThree && commerceCategoriesThree.trim() !== '' ? commerceCategoriesThree : null;
-        productGroup.commerceCategoriesFour = commerceCategoriesFour && commerceCategoriesFour.trim() !== '' ? commerceCategoriesFour : null;
+        productGroup.commerceCategoriesOne = commerceCategoriesOne || null;
+        productGroup.commerceCategoriesTwo = commerceCategoriesTwo || null;
+        productGroup.commerceCategoriesThree = commerceCategoriesThree || null;
+        productGroup.commerceCategoriesFour = commerceCategoriesFour || null;
         productGroup.pricingGroup = pricingGroupId;
         productGroup.storeDescription = storeDescription?.trim() || '';
         productGroup.pageTitle = pageTitle?.trim() || '';
@@ -873,7 +856,6 @@ const updateProductGroup = async (req, res, next) => {
 
         await productGroup.save();
 
-        // Populate references for response
         await productGroup.populate([
             { path: 'pricingGroup' },
             { path: 'commerceCategoriesOne' },

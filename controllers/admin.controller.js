@@ -1252,7 +1252,7 @@ const importUsers = async (req, res) => {
 
                         if (netTermsDoc) {
                             netTermsValue = netTermsDoc._id;
-                            console.log(`✓ Found net terms: ${netTermsDoc.netTermName}`);
+                            console.log(`✓ Found net terms: ${netTermsDoc.netTermName}, with net terms value: ${netTermsValue}`);
                         } else {
                             console.log(`⚠️ Net terms not found for: ${netTermsStr}`);
                         }
@@ -1409,13 +1409,15 @@ const importUsers = async (req, res) => {
                     }
                 }
 
+
+
                 // Check if user already exists by customerId or email
                 const existingUser = await User.findOne({
                     $or: [
                         { customerId: customerId },
                         { customerEmail: email.toLowerCase() }
                     ]
-                });
+                }).populate('netTerms');
 
                 if (existingUser) {
                     console.log(`Updating existing user: ${customerId}`);
@@ -1438,13 +1440,15 @@ const importUsers = async (req, res) => {
                         }
 
                         existingUser.category = userData['Category'] || existingUser.category;
-                        existingUser.netTerms = netTermsValue || existingUser.netTerms;
+                        existingUser.netTerms = netTermsValue ? netTermsValue : existingUser.netTerm;
 
                         // Update addresses
                         existingUser.shippingAddresses = [shippingAddress];
                         existingUser.billingAddresses = [billingAddress];
 
                         existingUser.primaryBrand = userData['Primary Brand'] || existingUser.primaryBrand;
+
+
 
                         // Process default shipping rate
                         let defaultShippingRate = null;
@@ -1466,6 +1470,9 @@ const importUsers = async (req, res) => {
                         // Save the updated user
                         const updatedUser = await existingUser.save({ validateBeforeSave: false });
                         console.log(`✓ User with ID ${customerId} updated.`);
+                        // console.log("net term value", netTermsValue)
+                        // console.log("updated customer net terms :", updatedUser)
+
 
                         // Update sales rep assignment if sales rep exists
                         if (salesRepData) {
@@ -1508,6 +1515,7 @@ const importUsers = async (req, res) => {
                     }
                     continue;
                 }
+
 
                 console.log(`Creating new user: ${customerId}`);
 

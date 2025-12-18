@@ -667,6 +667,22 @@ const updateProduct = async (req, res) => {
             throw new ApiError(404, "Product not found");
         }
 
+        // **FIX: Convert empty strings to null for ObjectId fields**
+        const objectIdFields = [
+            'pricingGroup',
+            'commerceCategoriesOne',
+            'commerceCategoriesTwo',
+            'commerceCategoriesThree',
+            'commerceCategoriesFour',
+            'badge'
+        ];
+
+        objectIdFields.forEach(field => {
+            if (updateData[field] === '' || updateData[field] === 'null') {
+                updateData[field] = null;
+            }
+        });
+
         // Check for duplicate SKU if SKU is being updated
         if (updateData.sku && updateData.sku !== product.sku) {
             const existingProduct = await Product.findOne({
@@ -679,7 +695,7 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        // Validate referenced documents
+        // Validate referenced documents - only if they have values
         if (updateData.pricingGroup) {
             const pricingGroupExists = await PricingGroups.findById(updateData.pricingGroup);
             if (!pricingGroupExists) {
@@ -792,7 +808,6 @@ const updateProduct = async (req, res) => {
 
             const numbers = [];
             images.forEach(img => {
-                // Extract number from filename like TEST3_1.jpg or TEST3_1.png
                 const match = img.match(/_(\d+)\./);
                 if (match) {
                     numbers.push(parseInt(match[1]));
@@ -817,15 +832,11 @@ const updateProduct = async (req, res) => {
 
             console.log("Processing images to delete:", imagesToDeleteArray);
 
-            // Delete images from S3 and remove from array
             for (const imageUrlOrFilename of imagesToDeleteArray) {
                 try {
-                    // Extract filename from URL if it's a full URL
                     let filename = imageUrlOrFilename;
 
-                    // Check if it's a URL (contains http or cloudfront)
                     if (imageUrlOrFilename.includes('http') || imageUrlOrFilename.includes('cloudfront')) {
-                        // Extract filename from URL
                         const urlParts = imageUrlOrFilename.split('/');
                         filename = urlParts[urlParts.length - 1];
                         console.log(`Extracted filename from URL: ${filename}`);
@@ -841,12 +852,9 @@ const updateProduct = async (req, res) => {
                     await s3.send(deleteCommand);
                     console.log(`Deleted image from S3: ${imageKey}`);
 
-                    // Invalidate from CloudFront
                     await invalidateImageFromCloudFront(imageKey);
 
-                    // Remove from imageUrls array using the extracted filename
                     imageUrls = imageUrls.filter(url => {
-                        // Handle both full URLs and filenames in the array
                         const urlFilename = url.includes('http') || url.includes('cloudfront')
                             ? url.split('/').pop()
                             : url;
@@ -856,7 +864,6 @@ const updateProduct = async (req, res) => {
                     console.log(`Removed ${filename} from images array`);
                 } catch (error) {
                     console.error(`Error deleting image ${imageUrlOrFilename}:`, error);
-                    // Continue with other deletions even if one fails
                 }
             }
 
@@ -872,7 +879,6 @@ const updateProduct = async (req, res) => {
                 const thumbnailFile = req.files.thumbnail[0];
                 const ext = getExtensionFromMime(thumbnailFile.mimetype);
 
-                // Delete old thumbnail from S3 if it exists
                 if (imageUrls[0]) {
                     const oldFilename = imageUrls[0].includes('http') || imageUrls[0].includes('cloudfront')
                         ? imageUrls[0].split('/').pop()
@@ -886,7 +892,6 @@ const updateProduct = async (req, res) => {
                         }));
                         console.log(`Deleted old thumbnail: ${oldKey}`);
 
-                        // Invalidate old thumbnail from CloudFront
                         await invalidateImageFromCloudFront(oldKey);
                     } catch (err) {
                         console.error('Error deleting old thumbnail:', err);
@@ -904,14 +909,12 @@ const updateProduct = async (req, res) => {
                 await s3.send(thumbnailCommand);
                 console.log(`Uploaded new thumbnail: ${thumbnailKey}`);
 
-                // Invalidate new thumbnail in CloudFront
                 await invalidateImageFromCloudFront(thumbnailKey);
 
                 thumbnailFile.buffer = null;
 
                 const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
 
-                // Replace the first image (thumbnail)
                 if (imageUrls.length > 0) {
                     imageUrls[0] = thumbnailUrl;
                 } else {
@@ -939,7 +942,6 @@ const updateProduct = async (req, res) => {
                 if (file && imageIndex >= 0 && imageIndex < imageUrls.length) {
                     const ext = getExtensionFromMime(file.mimetype);
 
-                    // Delete old image from S3
                     const oldImage = imageUrls[imageIndex];
                     if (oldImage) {
                         const oldFilename = oldImage.includes('http') || oldImage.includes('cloudfront')
@@ -954,13 +956,11 @@ const updateProduct = async (req, res) => {
                             }));
                             console.log(`Deleted old image for replacement: ${oldKey}`);
 
-                            // Invalidate old image from CloudFront
                             await invalidateImageFromCloudFront(oldKey);
                         } catch (err) {
                             console.error('Error deleting old image:', err);
                         }
 
-                        // Extract the number from old filename to maintain same number
                         const match = oldFilename.match(/_(\d+)\./);
                         const imageNumber = match ? match[1] : (imageIndex + 1);
 
@@ -976,7 +976,6 @@ const updateProduct = async (req, res) => {
                         await s3.send(command);
                         console.log(`Uploaded replacement image: ${replaceKey}`);
 
-                        // Invalidate new replacement image in CloudFront
                         await invalidateImageFromCloudFront(replaceKey);
 
                         file.buffer = null;
@@ -993,7 +992,6 @@ const updateProduct = async (req, res) => {
             if (req.files.images && req.files.images.length > 0) {
                 const imageFiles = req.files.images;
 
-                // Get the next available sequential number
                 let nextNumber = getNextImageNumber(imageUrls);
 
                 console.log(`Adding ${imageFiles.length} new images starting from number ${nextNumber}`);
@@ -1015,7 +1013,6 @@ const updateProduct = async (req, res) => {
                     await s3.send(command);
                     console.log(`Uploaded new image: ${key}`);
 
-                    // Invalidate new image in CloudFront
                     await invalidateImageFromCloudFront(key);
 
                     file.buffer = null;
@@ -1026,7 +1023,6 @@ const updateProduct = async (req, res) => {
 
             updateData.images = imageUrls;
         } else {
-            // If no new files uploaded, but images were deleted, update the images array
             updateData.images = imageUrls;
         }
 
@@ -1039,9 +1035,9 @@ const updateProduct = async (req, res) => {
             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
         }
 
-        // Remove imagesToDelete from updateData as it's already processed
         delete updateData.imagesToDelete;
 
+        console.log("Final update data before save:", updateData);
         console.log("Final images array to save:", updateData.images);
 
         const updatedProduct = await Product.findByIdAndUpdate(
