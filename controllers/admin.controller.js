@@ -355,11 +355,12 @@ const createSingleUser = async (req, res) => {
         const existingUser = await User.findOne({
             $or: [
                 { customerEmail },
+                { customerId },
             ],
         });
 
         if (existingUser) {
-            return res.json(new ApiResponse(400, null, "User already exists with same email"));
+            return res.json(new ApiResponse(400, null, "User already exists with same E-mail or customer ID"));
         }
 
         // Create user with proper schema structure
@@ -494,6 +495,20 @@ const updateUserDetails = async (req, res) => {
         const existingUser = await User.findById(id);
         if (!existingUser) {
             return res.json(new ApiResponse(404, null, "User not found"));
+        }
+
+        const existingOtherUser = await User.findOne({
+            _id: { $ne: id }, // exclude current user
+            $or: [
+                { customerId: updateData.customerId },
+                { email: updateData.customerEmail }
+            ]
+        });
+
+        if (existingOtherUser) {
+            return res.json(
+                new ApiResponse(400, null, "Email or Customer ID already in use by another user")
+            );
         }
 
         // Handle markupDiscount updates if provided
@@ -2260,11 +2275,11 @@ const approveCustomer = async (req, res) => {
         }
 
 
-        await sendMail(
-            'Account Approved',
-            updatedUser.customerEmail,
-            buildCustomerAccountApprovedHtmlTemplate(updatedUser.customerName, updatedUser.customerEmail)
-        );
+        // await sendMail(
+        //     'Account Approved',
+        //     updatedUser.customerEmail,
+        //     buildCustomerAccountApprovedHtmlTemplate(updatedUser.customerName, updatedUser.customerEmail)
+        // );
 
         res.json(new ApiResponse(200, updatedUser, "User approved successfully"));
     } catch (error) {

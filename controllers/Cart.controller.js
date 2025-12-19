@@ -935,7 +935,12 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         let totalAmount = 0;
         let totalTax = 0;
         let totalQuantity = 0;
+        let shippingTax = 0;
+        let shippingTaxApplied = false;
+        let shippingTaxPercent = 0;
+        const shippingRate = Number(req.user.defaultShippingRate || 0);
         const brandWiseTotals = {};
+
 
         // NEW: Identify out of stock items AND stock exceeded items
         const outOfStockItems = [];
@@ -1001,7 +1006,13 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 if (item.product.taxable && item.product.taxPercentages > 0) {
                     const productSubtotal = itemQuantity * item.amount;
                     totalTax += (productSubtotal * item.product.taxPercentages) / 100;
+
+                    if (!shippingTaxApplied) {
+                        shippingTaxPercent = item.product.taxPercentages;
+                        shippingTaxApplied = true;
+                    }
                 }
+
             }
             // For product groups
             else if (item.productGroup && item.productGroup._id) {
@@ -1060,10 +1071,16 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 }
 
                 // Calculate tax for product groups
-                if (item.productGroup.taxable && item.productGroup.taxPercentages) {
+                if (item.productGroup.taxable && item.productGroup.taxPercentages > 0) {
                     const productGroupSubtotal = itemQuantity * item.amount;
                     totalTax += (productGroupSubtotal * item.productGroup.taxPercentages) / 100;
+
+                    if (!shippingTaxApplied) {
+                        shippingTaxPercent = item.productGroup.taxPercentages;
+                        shippingTaxApplied = true;
+                    }
                 }
+
             }
 
             // Only add to totals if item is in stock AND doesn't exceed stock level
@@ -1088,12 +1105,17 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }
         });
 
+        if (shippingTaxApplied && shippingRate > 0) {
+            shippingTax = (shippingRate * shippingTaxPercent) / 100;
+            totalTax += shippingTax;
+        }
+
         const grandTotal = totalAmount + totalTax;
 
         // Convert brandWiseTotals object to array
         const brandWiseTotalsArray = Object.values(brandWiseTotals).map(brand => ({
             ...brand,
-            totalAmount: parseFloat(brand.totalAmount.toFixed(2))
+            totalAmount: parseFloat(brand.totalAmount.toFixed(9))
         }));
 
         // Sort brandWiseTotalsArray by brand name alphabetically
@@ -1164,9 +1186,9 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         const responseData = {
             items: processedItems,
             totals: {
-                subtotal: parseFloat(totalAmount.toFixed(2)),
-                tax: parseFloat(totalTax.toFixed(2)),
-                grandTotal: parseFloat(grandTotal.toFixed(2)),
+                subtotal: parseFloat(totalAmount.toFixed(9)),
+                tax: parseFloat(totalTax.toFixed(9)),
+                grandTotal: parseFloat(grandTotal.toFixed(9)),
                 totalQuantity: totalQuantity,
                 totalItems: cartItemsCount - (outOfStockItems.length + stockExceededItems.length) // Only count valid items
             },

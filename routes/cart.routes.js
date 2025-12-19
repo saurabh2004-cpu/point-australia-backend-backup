@@ -10,6 +10,7 @@ import {
     getAllUsersWithCartItems,
     removeMultipleFromCart
 } from "../controllers/Cart.controller.js";
+import verifyJwt from "../middlewares/user.middleware.js";
 const router = Router();
 
 router.route('/add-to-cart').post(addToCart);
@@ -24,7 +25,7 @@ router.route('/get-cart-by-customer-id/:customerId').get(getCartByCustomerId);
 
 router.route('/remove-out-of-stock-items/:customerId').delete(removeOutOfStockItems);
 
-router.route('/get-paginated-cart-by-customer-id/:customerId').get(getPaginatedCartByCustomerId);
+router.route('/get-paginated-cart-by-customer-id/:customerId').get(verifyJwt, getPaginatedCartByCustomerId);
 
 router.route('/get-all-users-with-cart-items').get(getAllUsersWithCartItems);
 

@@ -38,7 +38,7 @@ const createContactUs = async (req, res) => {
 
         const htmlTemplate = buildHtmlTemplateContactUs(savedContactUs);
 
-        await sendMail("New Contact Us Entry", 'no-reply@thesocio.in', htmlTemplate);
+        await sendMail("New Contact Us Entry", 'noreply@pointaustralia.com.au', htmlTemplate);
 
         res.json(new ApiResponse(201, savedContactUs, "Contact us entry created successfully"));
 

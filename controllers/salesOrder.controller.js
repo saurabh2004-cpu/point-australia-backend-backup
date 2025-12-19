@@ -12,11 +12,12 @@ import mongoose from 'mongoose';
 import ProductGroup from '../models/productGroups.schema.js';
 import { buildBulkSalesOrderCreatedHtmlTemplate, formatAddress, sendMail } from '../utils/helper.js';
 import Cart from '../models/Cart.schema.js';
-import path, { dirname } from 'path';
+import path, { dirname, parse } from 'path';
 import { Worker } from 'worker_threads';
 import { fileURLToPath } from 'url';
 import os from 'os';
 import axios from 'axios';
+import Tax from '../models/tax.schema.js';
 
 
 
@@ -596,8 +597,6 @@ const createBulkSalesOrder = async (req, res) => {
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
 
-
-
     const items = cartItems.map(cartItem => {
         const product = cartItem.product;
         const productGroup = cartItem.productGroup;
@@ -637,8 +636,6 @@ const createBulkSalesOrder = async (req, res) => {
     const totalAmount = parseFloat((subTotal + taxAmount + shippingRate) * 100) / 100;
 
 
-
-
     const session = await mongoose.startSession();
     session.startTransaction();
 
@@ -657,7 +654,7 @@ const createBulkSalesOrder = async (req, res) => {
         // Basic item validation
         for (const item of items) {
             if ((!item.itemSku && (!item.product && !item.productGroup)) ||
-                !item.unitsQuantity || !item.packQuantity || !item.amount) {
+                !item.unitsQuantity || !item.packQuantity) {
                 await session.abortTransaction();
                 return res.json(new ApiResponse(400, null, `Invalid item data: ${JSON.stringify(item)}`));
             }
@@ -737,11 +734,18 @@ const createBulkSalesOrder = async (req, res) => {
             ProductGroup.find({ _id: { $in: allProductGroupIds } })
                 .populate({
                     path: 'products.product',
-                    select: '_id sku ProductName stockLevel eachPrice' // Select only needed fields
+                    select: '_id sku ProductName stockLevel eachPrice taxPercentages' // Select only needed fields
                 })
                 .session(session)
                 .lean()
         ]);
+
+        console.log("products ", products)
+        console.log("products groups ", productGroups)
+
+        const tax = await Tax.find({})
+        const shippingTaxableAmount = (parseFloat(customerDoc.defaultShippingRate) * tax[0].percentage) / 100
+
 
         console.log(`Database fetch completed in ${Date.now() - fetchStart}ms`);
         console.log(`Fetched ${products.length} products and ${productGroups.length} product groups`);
@@ -853,9 +857,7 @@ const createBulkSalesOrder = async (req, res) => {
                         date,
                         documentNumber,
                         subTotal,
-                        taxAmount,
-                        shippingRate,
-                        totalAmount,
+                        taxAmount: taxAmount + shippingTaxableAmount,
                         shippingRate,
                         customerName,
                         customerNumber: customer.customerId,
@@ -914,7 +916,7 @@ const createBulkSalesOrder = async (req, res) => {
                     date,
                     documentNumber,
                     subTotal,
-                    taxAmount,
+                    taxAmount: taxAmount + shippingTaxableAmount,
                     shippingRate,
                     totalAmount,
                     customerName,
@@ -1187,7 +1189,7 @@ const createBulkSalesOrderAdmin = async (req, res) => {
                 .session(session);
         }
 
-        console.log("customer doc in create sales orders", customerDoc);
+        // console.log("customer doc in create sales orders", customerDoc);
 
         if (!customerDoc) {
             await session.abortTransaction();
@@ -1800,6 +1802,7 @@ const getProductsBySalesOrderNumber = async (req, res) => {
                     }
                 }
             },
+
             // Add pagination for products within an order
             { $skip: skip },
             { $limit: limit },
@@ -1984,6 +1987,14 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                             else: "$productData.ProductName"
                         }
                     }
+                }
+            },
+            {
+                $addFields: {
+                    subTotal: { $round: ["$subTotal", 2] },
+                    taxAmount: { $round: ["$taxAmount", 2] },
+                    shippingRate: { $round: ["$shippingRate", 2] },
+                    totalAmount: { $round: ["$totalAmount", 2] }
                 }
             },
             {
@@ -3233,7 +3244,15 @@ const getSalesOrdersByDocumentNumber = async (req, res) => {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
         }
 
-        res.json(new ApiResponse(200, salesOrder, "Sales order retrieved successfully"));
+        const formattedOrders = salesOrder.map(order => ({
+            ...order,
+            subTotal: order.subTotal !== undefined ? Number(order.subTotal.toFixed(2)) : 0,
+            taxAmount: order.taxAmount !== undefined ? Number(order.taxAmount.toFixed(2)) : 0,
+            shippingRate: order.shippingRate !== undefined ? Number(order.shippingRate.toFixed(2)) : 0,
+            totalAmount: order.totalAmount !== undefined ? Number(order.totalAmount.toFixed(2)) : 0
+        }));
+
+        res.json(new ApiResponse(200, formattedOrders, "Sales order retrieved successfully"));
     } catch (error) {
         throw new ApiError(500, 'Failed to retrieve sales order by document number');
     }
@@ -3449,7 +3468,7 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
 const createPayment = async (req, res) => {
     const { cardNumber, cvn, expiryMonth, expiryYear, firstName, fullName, lastName, totalAmount, invoiceReference } = req.body
 
-    console.log("req.body sale order card data", req.body);
+    console.log("req.body sale order card data", req.body.totalAmount);
     const apiKey = process.env.EWAY_API_KEY;
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
