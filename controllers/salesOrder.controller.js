@@ -592,7 +592,7 @@ const createBulkSalesOrder = async (req, res) => {
         card // Add card to destructuring
     } = req.body;
 
-    console.log("create bulk sales order", customer);
+    // console.log("create bulk sales order", customer);
 
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];

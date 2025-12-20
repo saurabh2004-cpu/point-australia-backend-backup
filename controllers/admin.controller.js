@@ -1764,18 +1764,228 @@ const processPricingGroupDiscounts = async (customerId, userId, markupDiscounts)
     }
 };
 
+// const exportUsersToCSV = async (req, res) => {
+//     console.log("export users request received");
+//     try {
+//         // Fetch all users from the database with populated pricing groups
+//         const users = await User.find({ inactive: false })
+//             .populate('markupDiscount.pricingGroup')
+//             .sort({ internalId: 1 });
+
+//         if (!users || users.length === 0) {
+//             return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
+//         }
+
+//         // Find the maximum number of pricing groups across all users
+//         let maxPricingGroups = 0;
+//         users.forEach(user => {
+//             if (user.markupDiscount && user.markupDiscount.length > maxPricingGroups) {
+//                 maxPricingGroups = user.markupDiscount.length;
+//             }
+//         });
+
+//         // Prepare CSV header - single row per user
+//         let csvContent = '';
+
+//         // Create header row
+//         let headerRow = [
+//             'Internal ID',
+//             'Unique Customer ID',
+//             'Customer Name',
+//             'Customer Email',
+//             'Customer Phone',
+//             'Category',
+//             'Net Terms',
+//             'Shipping Address 1',
+//             'Shipping Address 2',
+//             'Shipping Address 3',
+//             'Shipping City',
+//             'Shipping State/Province',
+//             'Shipping Zip',
+//             'Billing Address 1',
+//             'Billing Address 2',
+//             'Billing Address 3',
+//             'Billing City',
+//             'Billing State/Province',
+//             'Billing Zip',
+//             'Contact name',
+//             'Contact Email',
+//             'Contact Phone',
+//             'Primary Brand',
+//             'Default Shipping Rate',
+//             'Order Approval',
+//             'Comments',
+//             'Inactive',
+//             'Sales Rep',
+//         ];
+
+//         // Add dynamic pricing group columns
+//         for (let i = 1; i <= maxPricingGroups; i++) {
+//             headerRow.push(`Pricing Group Level ${i}`);
+//             headerRow.push(`Pricing Group Discount Level ${i}`);
+//         }
+
+//         csvContent += headerRow.join(',') + '\n';
+
+//         // Add user data - one row per user
+//         for (const userDoc of users) {
+//             const user = userDoc.toObject();
+
+//             const netTerms = await NetTermsList.findById(user.netTerms);
+//             if (netTerms) {
+//                 user.netTerms = `${netTerms.netTermName} (${netTerms.daysCount} days)`;
+//             } else {
+//                 user.netTerms = '';
+//             }
+
+//             // Use first shipping and billing addresses
+//             const shippingAddr = user.shippingAddresses.find(address => address.isDefaultShippingAddress) || {};
+//             const billingAddr = user.billingAddresses.find(address => address.isDefaultBillingAddress) || {};
+
+
+//             const salesRep = await SalesRep.findOne({
+//                 customers: { $in: [user._id] }
+//             });
+
+//             // Base row data
+//             const baseRow = [
+//                 user.internalId || '',
+//                 user.customerId || '',
+//                 user.customerName || '',
+//                 user.customerEmail || '',
+//                 user.CustomerPhoneNo || '',
+//                 user.category || '',
+//                 user.netTerms || '',
+//                 // Shipping Address fields
+//                 shippingAddr.shippingAddressOne || '',
+//                 shippingAddr.shippingAddressTwo || '',
+//                 shippingAddr.shippingAddressThree || '',
+//                 shippingAddr.shippingCity || '',
+//                 shippingAddr.shippingState || '',
+//                 shippingAddr.shippingZip || '',
+//                 // Billing Address fields
+//                 billingAddr.billingAddressOne || '',
+//                 billingAddr.billingAddressTwo || '',
+//                 billingAddr.billingAddressThree || '',
+//                 billingAddr.billingCity || '',
+//                 billingAddr.billingState || '',
+//                 billingAddr.billingZip || '',
+//                 // Contact fields
+//                 user.contactName || '',
+//                 user.contactEmail || '',
+//                 user.contactPhone || '',
+//                 user.primaryBrand || '',
+//                 // Format default shipping rate
+//                 user.defaultShippingRate === '0' ? 'Free' :
+//                     (user.defaultShippingRate ? `Flat Rate $${user.defaultShippingRate}` : ''),
+//                 user.orderApproval || '',
+//                 user.comments || '',
+//                 user.inactive ? 'Yes' : 'No',
+//                 salesRep ? salesRep.email : '',
+//             ];
+
+//             // Prepare pricing groups data
+//             const pricingGroupsData = [];
+//             if (user.markupDiscount && user.markupDiscount.length > 0) {
+//                 user.markupDiscount.forEach((discount, index) => {
+//                     if (discount.pricingGroup && discount.percentage) {
+//                         // Add percentage symbol and format the value
+//                         let formattedPercentage = discount.percentage.toString();
+
+//                         // Remove existing percentage symbol if present
+//                         formattedPercentage = formattedPercentage.replace('%', '');
+
+//                         // Add percentage symbol at the end
+//                         if (formattedPercentage !== '') {
+//                             formattedPercentage = `${formattedPercentage}%`;
+//                         }
+
+//                         pricingGroupsData.push({
+//                             pricingGroup: discount.pricingGroup.name || '',
+//                             priceLevel: formattedPercentage
+//                         });
+//                     }
+//                 });
+//             }
+
+//             // Combine base row with pricing groups data
+//             const row = [...baseRow];
+
+//             // Add pricing groups to the row
+//             for (let i = 0; i < maxPricingGroups; i++) {
+//                 if (pricingGroupsData[i]) {
+//                     row.push(pricingGroupsData[i].pricingGroup);
+//                     row.push(pricingGroupsData[i].priceLevel);
+//                 } else {
+//                     row.push('', ''); // Empty columns for missing pricing groups
+//                 }
+//             }
+
+//             // Escape fields for CSV
+//             const escapedRow = row.map(field => {
+//                 if (typeof field === 'string') {
+//                     // Handle multi-line fields and special characters
+//                     const cleanedField = field;
+//                     if (cleanedField.includes(',') || cleanedField.includes('"') || cleanedField.includes('\n')) {
+//                         return `"${cleanedField.replace(/"/g, '""')}"`;
+//                     }
+//                     return cleanedField;
+//                 }
+//                 return field;
+//             });
+
+//             csvContent += escapedRow.join(',') + '\n';
+//         }
+
+//         // Set response headers for file download
+//         res.setHeader('Content-Type', 'text/csv');
+//         res.setHeader('Content-Disposition', `attachment; filename=customers_export_${Date.now()}.csv`);
+
+//         // Send the CSV content
+//         res.send(csvContent);
+
+//     } catch (error) {
+//         console.error("Error exporting users to CSV:", error.message);
+//         throw new ApiError(500, "Error exporting users to CSV");
+//     }
+// };
+
 const exportUsersToCSV = async (req, res) => {
+    console.log("export users request received");
     try {
-        // Fetch all users from the database with populated pricing groups
+        // Set a longer timeout for this response
+        req.setTimeout(300000); // 5 minutes
+
         const users = await User.find({ inactive: false })
             .populate('markupDiscount.pricingGroup')
-            .sort({ internalId: 1 });
+            .sort({ internalId: 1 })
+            .lean(); // Use lean() for better performance
 
         if (!users || users.length === 0) {
             return res.status(404).json(new ApiResponse(404, null, "No users found to export"));
         }
 
-        // Find the maximum number of pricing groups across all users
+        // BATCH FETCH: Get all unique netTerms IDs and fetch them at once
+        const netTermsIds = [...new Set(users.map(u => u.netTerms).filter(Boolean))];
+        const netTermsMap = {};
+        if (netTermsIds.length > 0) {
+            const netTermsList = await NetTermsList.find({ _id: { $in: netTermsIds } });
+            netTermsList.forEach(nt => {
+                netTermsMap[nt._id.toString()] = `${nt.netTermName} (${nt.daysCount} days)`;
+            });
+        }
+
+        // BATCH FETCH: Get all sales reps at once
+        const userIds = users.map(u => u._id);
+        const salesReps = await SalesRep.find({ customers: { $in: userIds } });
+        const salesRepMap = {};
+        salesReps.forEach(sr => {
+            sr.customers.forEach(customerId => {
+                salesRepMap[customerId.toString()] = sr.email;
+            });
+        });
+
+        // Find max pricing groups
         let maxPricingGroups = 0;
         users.forEach(user => {
             if (user.markupDiscount && user.markupDiscount.length > maxPricingGroups) {
@@ -1783,42 +1993,21 @@ const exportUsersToCSV = async (req, res) => {
             }
         });
 
-        // Prepare CSV header - single row per user
         let csvContent = '';
 
         // Create header row
         let headerRow = [
-            'Internal ID',
-            'Unique Customer ID',
-            'Customer Name',
-            'Customer Email',
-            'Customer Phone',
-            'Category',
-            'Net Terms',
-            'Shipping Address 1',
-            'Shipping Address 2',
-            'Shipping Address 3',
-            'Shipping City',
-            'Shipping State/Province',
-            'Shipping Zip',
-            'Billing Address 1',
-            'Billing Address 2',
-            'Billing Address 3',
-            'Billing City',
-            'Billing State/Province',
-            'Billing Zip',
-            'Contact name',
-            'Contact Email',
-            'Contact Phone',
-            'Primary Brand',
-            'Default Shipping Rate',
-            'Order Approval',
-            'Comments',
-            'Inactive',
-            'Sales Rep',
+            'Internal ID', 'Unique Customer ID', 'Customer Name', 'Customer Email',
+            'Customer Phone', 'Category', 'Net Terms', 'Shipping Address 1',
+            'Shipping Address 2', 'Shipping Address 3', 'Shipping City',
+            'Shipping State/Province', 'Shipping Zip', 'Billing Address 1',
+            'Billing Address 2', 'Billing Address 3', 'Billing City',
+            'Billing State/Province', 'Billing Zip', 'Contact name',
+            'Contact Email', 'Contact Phone', 'Primary Brand',
+            'Default Shipping Rate', 'Order Approval', 'Comments',
+            'Inactive', 'Sales Rep',
         ];
 
-        // Add dynamic pricing group columns
         for (let i = 1; i <= maxPricingGroups; i++) {
             headerRow.push(`Pricing Group Level ${i}`);
             headerRow.push(`Pricing Group Discount Level ${i}`);
@@ -1826,27 +2015,15 @@ const exportUsersToCSV = async (req, res) => {
 
         csvContent += headerRow.join(',') + '\n';
 
-        // Add user data - one row per user
-        for (const userDoc of users) {
-            const user = userDoc.toObject();
+        // Process users
+        for (const user of users) {
+            // Use the pre-fetched data
+            const netTermsDisplay = user.netTerms ? (netTermsMap[user.netTerms.toString()] || '') : '';
 
-            const netTerms = await NetTermsList.findById(user.netTerms);
-            if (netTerms) {
-                user.netTerms = `${netTerms.netTermName} (${netTerms.daysCount} days)`;
-            } else {
-                user.netTerms = '';
-            }
+            const shippingAddr = user.shippingAddresses?.find(a => a.isDefaultShippingAddress) || {};
+            const billingAddr = user.billingAddresses?.find(a => a.isDefaultBillingAddress) || {};
+            const salesRepEmail = salesRepMap[user._id.toString()] || '';
 
-            // Use first shipping and billing addresses
-            const shippingAddr = user.shippingAddresses.find(address => address.isDefaultShippingAddress) || {};
-            const billingAddr = user.billingAddresses.find(address => address.isDefaultBillingAddress) || {};
-
-
-            const salesRep = await SalesRep.findOne({
-                customers: { $in: [user._id] }
-            });
-
-            // Base row data
             const baseRow = [
                 user.internalId || '',
                 user.customerId || '',
@@ -1854,51 +2031,40 @@ const exportUsersToCSV = async (req, res) => {
                 user.customerEmail || '',
                 user.CustomerPhoneNo || '',
                 user.category || '',
-                user.netTerms || '',
-                // Shipping Address fields
+                netTermsDisplay,
                 shippingAddr.shippingAddressOne || '',
                 shippingAddr.shippingAddressTwo || '',
                 shippingAddr.shippingAddressThree || '',
                 shippingAddr.shippingCity || '',
                 shippingAddr.shippingState || '',
                 shippingAddr.shippingZip || '',
-                // Billing Address fields
                 billingAddr.billingAddressOne || '',
                 billingAddr.billingAddressTwo || '',
                 billingAddr.billingAddressThree || '',
                 billingAddr.billingCity || '',
                 billingAddr.billingState || '',
                 billingAddr.billingZip || '',
-                // Contact fields
                 user.contactName || '',
                 user.contactEmail || '',
                 user.contactPhone || '',
                 user.primaryBrand || '',
-                // Format default shipping rate
                 user.defaultShippingRate === '0' ? 'Free' :
                     (user.defaultShippingRate ? `Flat Rate $${user.defaultShippingRate}` : ''),
                 user.orderApproval || '',
                 user.comments || '',
                 user.inactive ? 'Yes' : 'No',
-                salesRep ? salesRep.email : '',
+                salesRepEmail,
             ];
 
-            // Prepare pricing groups data
+            // Pricing groups
             const pricingGroupsData = [];
             if (user.markupDiscount && user.markupDiscount.length > 0) {
-                user.markupDiscount.forEach((discount, index) => {
+                user.markupDiscount.forEach((discount) => {
                     if (discount.pricingGroup && discount.percentage) {
-                        // Add percentage symbol and format the value
-                        let formattedPercentage = discount.percentage.toString();
-
-                        // Remove existing percentage symbol if present
-                        formattedPercentage = formattedPercentage.replace('%', '');
-
-                        // Add percentage symbol at the end
+                        let formattedPercentage = discount.percentage.toString().replace('%', '');
                         if (formattedPercentage !== '') {
                             formattedPercentage = `${formattedPercentage}%`;
                         }
-
                         pricingGroupsData.push({
                             pricingGroup: discount.pricingGroup.name || '',
                             priceLevel: formattedPercentage
@@ -1907,23 +2073,18 @@ const exportUsersToCSV = async (req, res) => {
                 });
             }
 
-            // Combine base row with pricing groups data
             const row = [...baseRow];
-
-            // Add pricing groups to the row
             for (let i = 0; i < maxPricingGroups; i++) {
                 if (pricingGroupsData[i]) {
                     row.push(pricingGroupsData[i].pricingGroup);
                     row.push(pricingGroupsData[i].priceLevel);
                 } else {
-                    row.push('', ''); // Empty columns for missing pricing groups
+                    row.push('', '');
                 }
             }
 
-            // Escape fields for CSV
             const escapedRow = row.map(field => {
                 if (typeof field === 'string') {
-                    // Handle multi-line fields and special characters
                     const cleanedField = field;
                     if (cleanedField.includes(',') || cleanedField.includes('"') || cleanedField.includes('\n')) {
                         return `"${cleanedField.replace(/"/g, '""')}"`;
@@ -1936,11 +2097,8 @@ const exportUsersToCSV = async (req, res) => {
             csvContent += escapedRow.join(',') + '\n';
         }
 
-        // Set response headers for file download
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', `attachment; filename=customers_export_${Date.now()}.csv`);
-
-        // Send the CSV content
         res.send(csvContent);
 
     } catch (error) {
@@ -1948,6 +2106,7 @@ const exportUsersToCSV = async (req, res) => {
         throw new ApiError(500, "Error exporting users to CSV");
     }
 };
+
 
 const exportUnapprovedCustomersToCSV = async (req, res) => {
     try {
