@@ -15,7 +15,7 @@ export class CSVProcessor {
 
     splitCSV(filePath) {
         console.log("=== STARTING PROCESS FILE ===");
-        
+
         const fileData = fs.readFileSync(filePath, "utf8");
         const lines = fileData.split(/\r?\n/);
         console.log("Total lines in file:", lines.length);
@@ -25,11 +25,11 @@ export class CSVProcessor {
             .filter(row => {
                 const trimmed = row.trim();
                 // Skip empty rows and rows that are mostly commas (empty CSV rows)
-                return trimmed && 
-                       !trimmed.startsWith(',,,') && 
-                       trimmed.split(',').filter(col => col.trim()).length >= 3; // At least 3 non-empty columns
+                return trimmed &&
+                    !trimmed.startsWith(',,,') &&
+                    trimmed.split(',').filter(col => col.trim()).length >= 3; // At least 3 non-empty columns
             });
-        
+
         console.log("Valid data rows after filtering:", dataRows.length);
         console.log("Rows skipped during filtering:", lines.length - 3 - dataRows.length);
 
@@ -57,57 +57,40 @@ export class CSVProcessor {
 
         const results = [];
         const errors = [];
-        
+
         const promises = chunks.map((chunk, index) => {
             return new Promise((resolve, reject) => {
                 const worker = new Worker(workerPath, {
-                    workerData: { 
-                        chunk, 
+                    workerData: {
+                        chunk,
                         chunkIndex: index,
-                        totalChunks: chunks.length 
+                        totalChunks: chunks.length
                     },
                 });
+                let settled = false;
 
-                worker.on("message", (msg) => {
-                    console.log(`Worker ${index} finished: ${msg.processed} processed, ${msg.created} created, ${msg.updated} updated, ${msg.errors} errors`);
-                    results.push(msg);
-                    
-                    // Collect errors
-                    if (msg.errorDetails && msg.errorDetails.length > 0) {
-                        errors.push(...msg.errorDetails.map(err => ({
-                            ...err,
-                            chunk: index
-                        })));
-                    }
-                    
+                worker.once("message", (msg) => {
+                    settled = true;
+                    worker.terminate();
                     resolve(msg);
                 });
 
-                worker.on("error", (err) => {
-                    console.error(`Worker ${index} error:`, err);
-                    errors.push({
-                        chunk: index,
-                        error: err.message,
-                        type: 'worker_error'
-                    });
+                worker.once("error", (err) => {
+                    settled = true;
+                    worker.terminate();
                     reject(err);
                 });
 
-                worker.on("exit", (code) => {
-                    if (code !== 0) {
-                        console.error(`Worker ${index} exited with code ${code}`);
-                        errors.push({
-                            chunk: index,
-                            error: `Worker exited with code ${code}`,
-                            type: 'worker_exit'
-                        });
+                worker.once("exit", (code) => {
+                    if (!settled && code !== 0) {
+                        reject(new Error(`Worker exited with code ${code}`));
                     }
                 });
             });
         });
 
         await Promise.allSettled(promises);
-        
+
         // Calculate totals
         const totals = {
             totalProcessed: 0,
@@ -134,7 +117,7 @@ export class CSVProcessor {
         console.log(`Products updated: ${totals.totalUpdated}`);
         console.log(`Rows skipped: ${totals.totalSkipped}`);
         console.log(`Errors: ${totals.totalErrors}`);
-        
+
         return totals;
     }
 }

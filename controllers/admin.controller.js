@@ -1630,8 +1630,6 @@ const importUsers = async (req, res) => {
     }
 };
 
-
-
 const processPricingGroupDiscounts = async (customerId, userId, markupDiscounts) => {
     try {
         console.log(`\n=== Starting processPricingGroupDiscounts for ${customerId} ===`);
@@ -2106,7 +2104,6 @@ const exportUsersToCSV = async (req, res) => {
         throw new ApiError(500, "Error exporting users to CSV");
     }
 };
-
 
 const exportUnapprovedCustomersToCSV = async (req, res) => {
     try {
