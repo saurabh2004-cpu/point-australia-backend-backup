@@ -55,9 +55,6 @@ export class CSVProcessor {
             throw new Error(`❌ Worker file not found at path: ${workerPath}`);
         }
 
-        const results = [];
-        const errors = [];
-
         const promises = chunks.map((chunk, index) => {
             return new Promise((resolve, reject) => {
                 const worker = new Worker(workerPath, {
@@ -67,29 +64,97 @@ export class CSVProcessor {
                         totalChunks: chunks.length
                     },
                 });
+                
                 let settled = false;
+                let messageReceived = false;
+
+                // Set a timeout for worker completion (e.g., 5 minutes per chunk)
+                const timeout = setTimeout(() => {
+                    if (!settled) {
+                        console.error(`Worker ${index} timed out after 5 minutes`);
+                        settled = true;
+                        worker.terminate();
+                        reject(new Error(`Worker ${index} timed out`));
+                    }
+                }, 5 * 60 * 1000); // 5 minutes
 
                 worker.once("message", (msg) => {
-                    settled = true;
-                    worker.terminate();
-                    resolve(msg);
+                    messageReceived = true;
+                    clearTimeout(timeout);
+                    
+                    if (!settled) {
+                        settled = true;
+                        console.log(`Worker ${index} completed successfully`);
+                        
+                        // Give worker a moment to cleanup, then terminate
+                        setTimeout(() => {
+                            worker.terminate();
+                        }, 100);
+                        
+                        resolve(msg);
+                    }
                 });
 
                 worker.once("error", (err) => {
-                    settled = true;
-                    worker.terminate();
-                    reject(err);
+                    clearTimeout(timeout);
+                    
+                    if (!settled) {
+                        settled = true;
+                        console.error(`Worker ${index} error:`, err.message);
+                        worker.terminate();
+                        reject(err);
+                    }
                 });
 
                 worker.once("exit", (code) => {
-                    if (!settled && code !== 0) {
-                        reject(new Error(`Worker exited with code ${code}`));
+                    clearTimeout(timeout);
+                    
+                    if (!settled) {
+                        settled = true;
+                        
+                        if (code !== 0) {
+                            console.error(`Worker ${index} exited with code ${code}`);
+                            reject(new Error(`Worker ${index} exited with code ${code}`));
+                        } else if (!messageReceived) {
+                            console.error(`Worker ${index} exited without sending results`);
+                            reject(new Error(`Worker ${index} exited without sending results`));
+                        } else {
+                            // This shouldn't happen but handle it gracefully
+                            resolve({
+                                chunkIndex: index,
+                                processed: 0,
+                                created: 0,
+                                updated: 0,
+                                skipped: 0,
+                                errors: 0,
+                                errorDetails: []
+                            });
+                        }
                     }
                 });
             });
         });
 
-        await Promise.allSettled(promises);
+        // Wait for all workers to complete
+        const settledResults = await Promise.allSettled(promises);
+
+        // Process results and errors separately
+        const results = [];
+        const errors = [];
+
+        settledResults.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                results.push(result.value);
+            } else {
+                console.error(`Worker ${index} failed:`, result.reason.message);
+                errors.push({
+                    chunk: index,
+                    error: result.reason.message,
+                    sku: 'N/A',
+                    row: 'N/A'
+                });
+            }
+        });
 
         // Calculate totals
         const totals = {
@@ -99,6 +164,7 @@ export class CSVProcessor {
             totalSkipped: 0,
             totalErrors: 0,
             chunksProcessed: results.length,
+            chunksTotal: chunks.length,
             errors: errors
         };
 
@@ -108,10 +174,22 @@ export class CSVProcessor {
             totals.totalUpdated += result.updated || 0;
             totals.totalSkipped += result.skipped || 0;
             totals.totalErrors += result.errors || 0;
+            
+            // Collect error details from each chunk
+            if (result.errorDetails && result.errorDetails.length > 0) {
+                result.errorDetails.forEach(err => {
+                    errors.push({
+                        chunk: result.chunkIndex,
+                        row: err.row,
+                        sku: err.sku,
+                        error: err.error
+                    });
+                });
+            }
         });
 
         console.log("=== IMPORT SUMMARY ===");
-        console.log(`Chunks processed: ${totals.chunksProcessed}`);
+        console.log(`Chunks processed: ${totals.chunksProcessed}/${totals.chunksTotal}`);
         console.log(`Total rows processed: ${totals.totalProcessed}`);
         console.log(`Products created: ${totals.totalCreated}`);
         console.log(`Products updated: ${totals.totalUpdated}`);
