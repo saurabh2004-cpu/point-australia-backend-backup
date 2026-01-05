@@ -48,12 +48,12 @@
 
 //     // Extract just the filenames (remove the folder prefix)
 //     const imagePaths = objects.map(obj => obj.Key.replace("product-images/", ""));
-    
+
 //     console.log(`Found ${imagePaths.length} images for SKU: ${sku}`);
 //     if (imagePaths.length > 0) {
 //       console.log(`Images for ${sku}:`, imagePaths);
 //     }
-    
+
 //     return imagePaths;
 //   } catch (err) {
 //     console.error(`Error listing images for SKU ${sku}:`, err);
@@ -65,7 +65,7 @@
 // // Helper function to handle comma-separated values
 // function parseCommaSeparatedValues(value) {
 //   if (!value || value.trim() === '') return [];
-  
+
 //   // Remove quotes and split by comma
 //   const cleanValue = value.replace(/^"|"$/g, '').trim();
 //   return cleanValue.split(',').map(item => item.trim()).filter(item => item);
@@ -77,7 +77,7 @@
 
 //   try {
 //     const packTypes = parseCommaSeparatedValues(typesOfPacks);
-    
+
 //     console.log(`Processing pack types: ${packTypes.join(', ')}`);
 
 //     for (const packName of packTypes) {
@@ -143,7 +143,7 @@
 // // Function to clean text fields from HTML and extra spaces
 // function cleanTextField(text) {
 //   if (!text) return '';
-  
+
 //   // Remove HTML tags
 //   let cleanText = text.replace(/<[^>]*>/g, '');
 //   // Remove extra spaces
@@ -152,7 +152,7 @@
 //   if (cleanText.length > 1000) {
 //     cleanText = cleanText.substring(0, 1000) + '...';
 //   }
-  
+
 //   return cleanText;
 // }
 
@@ -160,18 +160,18 @@
 //   if (columns.length < 5) {
 //     return { valid: false, reason: 'Not enough columns' };
 //   }
-  
+
 //   const sku = columns[1]?.trim();
 //   const productName = columns[2]?.trim();
-  
+
 //   if (!sku || sku === '' || !productName || productName === '') {
 //     return { valid: false, reason: 'Missing SKU or Product Name' };
 //   }
-  
+
 //   if (sku === 'Name' || sku === 'Product Description' || productName === 'Name') {
 //     return { valid: false, reason: 'Header row' };
 //   }
-  
+
 //   return { valid: true };
 // }
 
@@ -191,7 +191,7 @@
 //       results.brand = await Brand.findOne({
 //         name: { $regex: new RegExp(`^${brandName}$`, "i") }
 //       });
-      
+
 //       // If brand doesn't exist, create it
 //       if (!results.brand) {
 //         try {
@@ -219,13 +219,13 @@
 //     const categoryNames = parseCommaSeparatedValues(level2);
 //     if (categoryNames.length > 0 && results.brand) {
 //       const categoryName = categoryNames[0];
-      
+
 //       // Try to find existing category first with proper brand reference
 //       results.category = await Category.findOne({
 //         name: { $regex: new RegExp(`^${categoryName}$`, "i") },
 //         brand: results.brand._id
 //       });
-      
+
 //       // If category doesn't exist, create it with proper brand reference
 //       if (!results.category) {
 //         try {
@@ -251,13 +251,13 @@
 //     const subCategoryNames = parseCommaSeparatedValues(level3);
 //     if (subCategoryNames.length > 0 && results.category) {
 //       const subCategoryName = subCategoryNames[0];
-      
+
 //       // Try to find existing subcategory first with proper category reference
 //       results.subCategory = await SubCategory.findOne({
 //         name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
 //         category: results.category._id
 //       });
-      
+
 //       // If subcategory doesn't exist, create it with proper category reference
 //       if (!results.subCategory) {
 //         try {
@@ -283,27 +283,27 @@
 //     const subCategoryTwoNames = parseCommaSeparatedValues(level4);
 //     if (subCategoryTwoNames.length > 0 && results.subCategory) {
 //       const subCategoryTwoName = subCategoryTwoNames[0];
-      
+
 //       // DEBUG: Check what field name SubCategoryTwo schema uses for parent reference
 //       console.log(`DEBUG: Creating SubCategoryTwo "${subCategoryTwoName}" with parent subCategory:`, results.subCategory._id);
-      
+
 //       // Try to find existing subcategory two first
 //       results.subCategoryTwo = await SubCategoryTwo.findOne({
 //         name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
 //         subCategory: results.subCategory._id  // Using 'subCategory' as field name
 //       });
-      
+
 //       // If subcategory two doesn't exist, create it
 //       if (!results.subCategoryTwo) {
 //         try {
 //           const subCategoryTwoSlug = `${results.subCategory.slug}/${createSlug(subCategoryTwoName)}`;
-          
+
 //           // Create with proper parent reference - try different field names
 //           const subCategoryTwoData = {
 //             name: subCategoryTwoName,
 //             slug: subCategoryTwoSlug
 //           };
-          
+
 //           // Try different possible field names for the parent reference
 //           if (results.subCategory && results.subCategory._id) {
 //             // Try the most common field names
@@ -313,20 +313,20 @@
 //             // subCategoryTwoData.subCategoryParent = results.subCategory._id;
 //             // subCategoryTwoData.category = results.subCategory._id; // if it references category directly
 //           }
-          
+
 //           results.subCategoryTwo = await SubCategoryTwo.create(subCategoryTwoData);
 //           console.log(`✓ Created subcategory two: ${subCategoryTwoName} with parent: ${results.subCategory.name}`);
-          
+
 //         } catch (error) {
 //           console.log(`⚠️ SubCategoryTwo creation failed for "${subCategoryTwoName}": ${error.message}`);
 //           console.log(`DEBUG: Error details:`, error);
-          
+
 //           // Try alternative field names for finding existing
 //           let existingSubCategoryTwo = await SubCategoryTwo.findOne({
 //             name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
 //             subCategory: results.subCategory._id
 //           });
-          
+
 //           if (!existingSubCategoryTwo) {
 //             // Try alternative field names
 //             existingSubCategoryTwo = await SubCategoryTwo.findOne({
@@ -334,21 +334,21 @@
 //               parentSubCategory: results.subCategory._id
 //             });
 //           }
-          
+
 //           if (!existingSubCategoryTwo) {
 //             existingSubCategoryTwo = await SubCategoryTwo.findOne({
 //               name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
 //               subCategoryParent: results.subCategory._id
 //             });
 //           }
-          
+
 //           if (!existingSubCategoryTwo) {
 //             existingSubCategoryTwo = await SubCategoryTwo.findOne({
 //               name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
 //               category: results.subCategory._id
 //             });
 //           }
-          
+
 //           results.subCategoryTwo = existingSubCategoryTwo;
 //         }
 //       }
@@ -378,10 +378,10 @@
 
 //   for (const [rowIndex, row] of chunk.entries()) {
 //     let columns = [];
-    
+
 //     try {
 //       columns = parseCSVRow(row);
-      
+
 //       // Validate row before processing
 //       const validation = validateRowData(columns);
 //       if (!validation.valid) {
@@ -431,7 +431,7 @@
 
 //       const cleanSku = sku.trim().toUpperCase();
 //       const cleanProductName = cleanTextField(productName);
-      
+
 //       // Parse numeric values safely
 //       const cleanEachPrice = parseFloat(eachPrice?.toString().replace(/[^\d.]/g, "")) || 0;
 //       const cleanStockLevel = parseInt(stockLevel) || 0;
@@ -450,21 +450,21 @@
 //       try {
 //         console.log(`\n=== Processing categories for SKU: ${cleanSku} ===`);
 //         console.log(`Brand: ${commerceLevel1}, Category: ${commerceLevel2}, SubCategory: ${commerceLevel3}, SubCategoryTwo: ${commerceLevel4}`);
-        
+
 //         categoryHierarchy = await processCategoryHierarchy(
 //           commerceLevel1, 
 //           commerceLevel2, 
 //           commerceLevel3, 
 //           commerceLevel4
 //         );
-        
+
 //         // Log the hierarchy results
 //         console.log(`✓ Category hierarchy for ${cleanSku}:`);
 //         console.log(`  Brand: ${categoryHierarchy.brand?.name || 'None'}`);
 //         console.log(`  Category: ${categoryHierarchy.category?.name || 'None'}`);
 //         console.log(`  SubCategory: ${categoryHierarchy.subCategory?.name || 'None'}`);
 //         console.log(`  SubCategoryTwo: ${categoryHierarchy.subCategoryTwo?.name || 'None'}`);
-        
+
 //       } catch (categoryError) {
 //         console.log(`⚠️ Category processing had issues for SKU ${cleanSku}: ${categoryError.message}`);
 //         categoryHierarchy = {
@@ -672,7 +672,7 @@ async function fetchAllS3ImagesOnce() {
 
   console.log(`Worker ${workerData.chunkIndex}: Fetching ALL S3 images (ONE-TIME OPERATION)...`);
   const imageMap = new Map();
-  
+
   try {
     let continuationToken = null;
     let totalObjects = 0;
@@ -694,9 +694,9 @@ async function fetchAllS3ImagesOnce() {
       for (const obj of objects) {
         const filename = obj.Key.replace("product-images/", "");
         if (!filename || filename === '') continue;
-        
+
         const sku = filename.split('_')[0].toUpperCase(); // Extract SKU from filename
-        
+
         if (!imageMap.has(sku)) {
           imageMap.set(sku, []);
         }
@@ -709,7 +709,7 @@ async function fetchAllS3ImagesOnce() {
     console.log(`Worker ${workerData.chunkIndex}: ✅ Fetched ${totalObjects} S3 objects for ${imageMap.size} unique SKUs`);
     cache.s3Images = imageMap;
     return imageMap;
-    
+
   } catch (err) {
     console.error(`Worker ${workerData.chunkIndex}: ❌ Error fetching S3 images:`, err.message);
     cache.s3Images = new Map(); // Empty map on error
@@ -755,7 +755,7 @@ async function parsePackTypes(typesOfPacks) {
         const cleanPackName = packName.replace(/\s+/g, ' ').trim();
         packDoc = await PacksType.create({ name: cleanPackName, quantity });
       }
-      
+
       cache.packTypes.set(cacheKey, packDoc._id);
       packsTypeDocs.push(packDoc._id);
     }
@@ -799,18 +799,18 @@ function cleanTextField(text) {
 
 function validateRowData(columns) {
   if (columns.length < 5) return { valid: false, reason: 'Not enough columns' };
-  
+
   const sku = columns[1]?.trim();
   const productName = columns[2]?.trim();
-  
+
   if (!sku || sku === '' || !productName || productName === '') {
     return { valid: false, reason: 'Missing SKU or Product Name' };
   }
-  
+
   if (sku === 'Name' || sku === 'Product Description' || productName === 'Name') {
     return { valid: false, reason: 'Header row' };
   }
-  
+
   return { valid: true };
 }
 
@@ -824,12 +824,12 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
     if (brandNames.length > 0) {
       const brandName = brandNames[0];
       const brandKey = brandName.toLowerCase();
-      
+
       if (cache.brands.has(brandKey)) {
         results.brand = cache.brands.get(brandKey);
       } else {
         results.brand = await Brand.findOne({ name: { $regex: new RegExp(`^${brandName}$`, "i") } });
-        
+
         if (!results.brand) {
           try {
             results.brand = await Brand.create({ name: brandName, slug: createSlug(brandName) });
@@ -839,7 +839,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
             }
           }
         }
-        
+
         if (results.brand) cache.brands.set(brandKey, results.brand);
       }
     }
@@ -849,7 +849,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
     if (categoryNames.length > 0 && results.brand) {
       const categoryName = categoryNames[0];
       const categoryKey = `${results.brand._id}_${categoryName.toLowerCase()}`;
-      
+
       if (cache.categories.has(categoryKey)) {
         results.category = cache.categories.get(categoryKey);
       } else {
@@ -857,7 +857,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
           name: { $regex: new RegExp(`^${categoryName}$`, "i") },
           brand: results.brand._id
         });
-        
+
         if (!results.category) {
           try {
             const categorySlug = `${results.brand.slug}/${createSlug(categoryName)}`;
@@ -873,7 +873,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
             });
           }
         }
-        
+
         if (results.category) cache.categories.set(categoryKey, results.category);
       }
     }
@@ -883,7 +883,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
     if (subCategoryNames.length > 0 && results.category) {
       const subCategoryName = subCategoryNames[0];
       const subCategoryKey = `${results.category._id}_${subCategoryName.toLowerCase()}`;
-      
+
       if (cache.subCategories.has(subCategoryKey)) {
         results.subCategory = cache.subCategories.get(subCategoryKey);
       } else {
@@ -891,7 +891,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
           name: { $regex: new RegExp(`^${subCategoryName}$`, "i") },
           category: results.category._id
         });
-        
+
         if (!results.subCategory) {
           try {
             const subCategorySlug = `${results.category.slug}/${createSlug(subCategoryName)}`;
@@ -907,7 +907,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
             });
           }
         }
-        
+
         if (results.subCategory) cache.subCategories.set(subCategoryKey, results.subCategory);
       }
     }
@@ -917,7 +917,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
     if (subCategoryTwoNames.length > 0 && results.subCategory) {
       const subCategoryTwoName = subCategoryTwoNames[0];
       const subCategoryTwoKey = `${results.subCategory._id}_${subCategoryTwoName.toLowerCase()}`;
-      
+
       if (cache.subCategoryTwos.has(subCategoryTwoKey)) {
         results.subCategoryTwo = cache.subCategoryTwos.get(subCategoryTwoKey);
       } else {
@@ -925,7 +925,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
           name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") },
           subCategory: results.subCategory._id
         });
-        
+
         if (!results.subCategoryTwo) {
           try {
             const subCategoryTwoSlug = `${results.subCategory.slug}/${createSlug(subCategoryTwoName)}`;
@@ -941,14 +941,14 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
               { name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") }, parentSubCategory: results.subCategory._id },
               { name: { $regex: new RegExp(`^${subCategoryTwoName}$`, "i") }, category: results.subCategory._id }
             ];
-            
+
             for (const query of queries) {
               results.subCategoryTwo = await SubCategoryTwo.findOne(query);
               if (results.subCategoryTwo) break;
             }
           }
         }
-        
+
         if (results.subCategoryTwo) cache.subCategoryTwos.set(subCategoryTwoKey, results.subCategoryTwo);
       }
     }
@@ -963,7 +963,7 @@ async function processCategoryHierarchy(level1, level2, level3, level4) {
 // ✅ CRITICAL: Pre-load existing products to avoid repeated queries
 async function preloadExistingProducts(skus) {
   console.log(`Worker ${workerData.chunkIndex}: Pre-loading ${skus.length} existing products...`);
-  
+
   try {
     const existingProducts = await Product.find(
       { sku: { $in: skus } },
@@ -1006,7 +1006,7 @@ async function processChunk(chunkData) {
     const columns = parseCSVRow(row);
     return columns[1]?.trim().toUpperCase();
   }).filter(Boolean);
-  
+
   await preloadExistingProducts(allSkus);
 
   // ✅ STEP 3: Prepare bulk operations
@@ -1017,10 +1017,10 @@ async function processChunk(chunkData) {
 
   for (const [rowIndex, row] of chunk.entries()) {
     let columns = [];
-    
+
     try {
       columns = parseCSVRow(row);
-      
+
       const validation = validateRowData(columns);
       if (!validation.valid) {
         results.skipped++;
@@ -1076,7 +1076,7 @@ async function processChunk(chunkData) {
       let pricingGroupDoc = null;
       if (pricingGroupName && pricingGroupName.trim() !== '') {
         const pricingKey = pricingGroupName.trim().toLowerCase();
-        
+
         if (cache.pricingGroups.has(pricingKey)) {
           pricingGroupDoc = cache.pricingGroups.get(pricingKey);
         } else {
@@ -1093,7 +1093,7 @@ async function processChunk(chunkData) {
               // Ignore
             }
           }
-          
+
           if (pricingGroupDoc) cache.pricingGroups.set(pricingKey, pricingGroupDoc);
         }
       }
@@ -1145,10 +1145,22 @@ async function processChunk(chunkData) {
         excludedUnitsOnStore: excludedUnitsDocs,
         displayInWebsite: cleanDisplayInWebsite,
         inactive: cleanInactive,
-        commerceCategoriesOne: categoryHierarchy.brand?._id,
-        commerceCategoriesTwo: categoryHierarchy.category?._id,
-        commerceCategoriesThree: categoryHierarchy.subCategory?._id,
-        commerceCategoriesFour: categoryHierarchy.subCategoryTwo?._id,
+        commerceCategoriesOne: categoryHierarchy.brand?._id
+          ? [categoryHierarchy.brand._id]
+          : [],
+
+        commerceCategoriesTwo: categoryHierarchy.category?._id
+          ? [categoryHierarchy.category._id]
+          : [],
+
+        commerceCategoriesThree: categoryHierarchy.subCategory?._id
+          ? [categoryHierarchy.subCategory._id]
+          : [],
+
+        commerceCategoriesFour: categoryHierarchy.subCategoryTwo?._id
+          ? [categoryHierarchy.subCategoryTwo._id]
+          : [],
+
         storeDescription: cleanStoreDescription,
         pageTitle: cleanPageTitle,
         eachBarcodes: eachBarcodes || "",
@@ -1200,10 +1212,10 @@ async function processChunk(chunkData) {
 
     } catch (error) {
       results.errors++;
-      results.errorDetails.push({ 
-        row: rowIndex, 
+      results.errorDetails.push({
+        row: rowIndex,
         sku: columns[1] || 'UNKNOWN',
-        error: error.message 
+        error: error.message
       });
     }
   }
@@ -1220,9 +1232,9 @@ async function processChunk(chunkData) {
   }
 
   console.log(`\n✅ Worker ${chunkIndex} COMPLETED: ${results.processed} processed, ${results.created} created, ${results.updated} updated, ${results.errors} errors`);
-  
+
   await cleanup();
-  
+
   return results;
 }
 

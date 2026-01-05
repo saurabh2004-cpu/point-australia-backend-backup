@@ -66,22 +66,30 @@ const productSchema = new mongoose.Schema(
             type: Boolean,
             default: false
         },
-        commerceCategoriesOne: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'Brand',
-        },
-        commerceCategoriesTwo: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'Category',
-        },
-        commerceCategoriesThree: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'SubCategory',
-        },
-        commerceCategoriesFour: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'SubCategoryTwo',
-        },
+        commerceCategoriesOne: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'Brand',
+            }
+        ],
+        commerceCategoriesTwo: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'Category',
+            }
+        ],
+        commerceCategoriesThree: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'SubCategory',
+            }
+        ],
+        commerceCategoriesFour: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'SubCategoryTwo',
+            }
+        ],
         storeDescription: {
             type: String,
             trim: true

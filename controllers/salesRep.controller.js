@@ -267,12 +267,18 @@ export const logoutSalesRep = async (req, res) => {
     }
 }
 
-// Get Sales Rep Customers
 export const getSalesRepCustomers = async (req, res) => {
     try {
         const { id } = req.params;
 
         const salesRep = await SalesRep.findById(id).populate('customers');
+
+        const sortedCustomers = [...salesRep.customers].sort((a, b) => {
+            const nameA = a.customerName || "";
+            const nameB = b.customerName || "";
+
+            return nameA.localeCompare(nameB, undefined, { sensitivity: "base" });
+        });
 
         if (!salesRep) {
             throw new ApiError(404, "Sales representative not found");
@@ -282,7 +288,7 @@ export const getSalesRepCustomers = async (req, res) => {
         salesRep.customers.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
         return res.status(200).json(
-            new ApiResponse(200, salesRep, "Sales representative customers retrieved successfully")
+            new ApiResponse(200, sortedCustomers, "Sales representative customers retrieved successfully")
         );
 
     } catch (error) {

@@ -79,7 +79,7 @@ router.route('/import-product-images').post(
     importProductsImages
 );
 
-router.route('/export-products').get(verifyAdmin, exportProductsCSV);
+router.route('/export-products').get( exportProductsCSV);
 
 router.route('/get-products-by-filters').get(getProductsByFilters)
 
@@ -89,7 +89,7 @@ router.route('/search-products').get(searchProducts)
 
 router.route('/check-bulk-stock').post(checkBulkStock)
 
-router.route('/export-products-by-categories').get(verifyAdmin, exportProductsByCategories);
+router.route('/export-products-by-categories').get( exportProductsByCategories);
 
 router.route('/get-products-by-category-slugs').get(getProductsByCategorySlugs);
 

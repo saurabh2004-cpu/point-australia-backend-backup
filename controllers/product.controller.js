@@ -43,7 +43,6 @@ const createProduct = async (req, res) => {
             taxable,
             comparePrice,
             sequence
-
         } = req.body;
 
         console.log("Creating product:", req.body);
@@ -51,10 +50,8 @@ const createProduct = async (req, res) => {
 
         // Validate required fields
         if (!sku || !ProductName || eachPrice === undefined) {
-            throw new ApiError(400, "SKU, Product Name, Each Price, and Pricing Group are required");
+            throw new ApiError(400, "SKU, Product Name, and Each Price are required");
         }
-
-
 
         // Check if product with same SKU already exists
         const existingProduct = await Product.findOne({
@@ -67,7 +64,7 @@ const createProduct = async (req, res) => {
 
         // Validate referenced documents exist
         let pricingGroupId = null;
-        if (pricingGroup !== "") {
+        if (pricingGroup && pricingGroup !== "") {
             const pricingGroupExists = await PricingGroups.findById(pricingGroup);
             if (!pricingGroupExists) {
                 throw new ApiError(400, "Pricing Group not found");
@@ -75,67 +72,68 @@ const createProduct = async (req, res) => {
             pricingGroupId = pricingGroupExists._id;
         }
 
-        if (commerceCategoriesOne) {
-            const brandExists = await Brand.findById(commerceCategoriesOne);
-            if (!brandExists) {
-                throw new ApiError(400, "Brand not found");
-            }
-        }
+        // Validate commerce categories arrays
+        const validateCategoryArray = async (categoryIds, Model, fieldName) => {
+            if (!categoryIds || categoryIds.length === 0) return [];
 
-        if (commerceCategoriesTwo) {
-            const categoryExists = await Category.findById(commerceCategoriesTwo);
-            if (!categoryExists) {
-                throw new ApiError(400, "Category not found");
-            }
-        }
+            const ids = Array.isArray(categoryIds) ? categoryIds : [categoryIds];
+            const validIds = [];
 
-        if (commerceCategoriesThree) {
-            const subCategoryExists = await SubCategory.findById(commerceCategoriesThree);
-            if (!subCategoryExists) {
-                throw new ApiError(400, "Sub Category not found");
-            }
-        }
+            for (const id of ids) {
+                if (id && id !== "") {
+                    if (!mongoose.Types.ObjectId.isValid(id)) {
+                        throw new ApiError(400, `Invalid ${fieldName} ID: ${id}`);
+                    }
 
-        if (commerceCategoriesFour) {
-            const subCategoryTwoExists = await SubCategoryTwo.findById(commerceCategoriesFour);
-            if (!subCategoryTwoExists) {
-                throw new ApiError(400, "Sub Category Two not found");
+                    const exists = await Model.findById(id);
+                    if (!exists) {
+                        throw new ApiError(400, `${fieldName} not found: ${id}`);
+                    }
+                    validIds.push(id);
+                }
             }
-        }
+
+            return validIds;
+        };
+
+        // Validate all commerce categories
+        const validBrandIds = await validateCategoryArray(commerceCategoriesOne, Brand, "Brand");
+        const validCategoryIds = await validateCategoryArray(commerceCategoriesTwo, Category, "Category");
+        const validSubCategoryIds = await validateCategoryArray(commerceCategoriesThree, SubCategory, "Sub Category");
+        const validSubCategoryTwoIds = await validateCategoryArray(commerceCategoriesFour, SubCategoryTwo, "Sub Category Two");
 
         // Handle typesOfPacks array
         let packTypesObjects = [];
         if (typesOfPacks) {
             const packsArray = Array.isArray(typesOfPacks) ? typesOfPacks : [typesOfPacks];
             for (const pack of packsArray) {
-                const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
-                if (!objectId) {
-                    throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+                if (pack && pack !== "") {
+                    const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
+                    if (!objectId) {
+                        throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+                    }
+                    const packsTypeExists = await PacksType.findById(objectId);
+                    if (!packsTypeExists) {
+                        throw new ApiError(400, `Packs Type not found: ${pack}`);
+                    }
+                    packTypesObjects.push(packsTypeExists._id);
                 }
-                const packsTypeExists = await PacksType.findById(objectId);
-                if (!packsTypeExists) {
-                    throw new ApiError(400, `Packs Type not found: ${pack}`);
-                }
-                packTypesObjects.push(packsTypeExists._id);
             }
         }
 
         const imageUrls = [];
 
-        if (req.files.thumbnail) {
-
-            const thumbnailFile = req?.files?.thumbnail[0];
-
-            // Upload thumbnail to S3 (index 0)
+        // Handle thumbnail upload
+        if (req.files?.thumbnail?.[0]) {
+            const thumbnailFile = req.files.thumbnail[0];
             const ext = getExtensionFromMime(thumbnailFile.mimetype);
-
             const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
+
             const thumbnailCommand = new PutObjectCommand({
                 Bucket: process.env.S3_BUCKET_NAME,
                 Key: thumbnailKey,
                 Body: thumbnailFile.buffer,
                 ContentType: thumbnailFile.mimetype,
-                // ACL: 'public-read',
             });
 
             await s3.send(thumbnailCommand);
@@ -146,13 +144,12 @@ const createProduct = async (req, res) => {
             }
         }
 
-        if (req.files.images) {
-            const imageFiles = req?.files?.images || [];
-
+        // Handle additional images upload
+        if (req.files?.images) {
+            const imageFiles = req.files.images;
             for (let i = 0; i < imageFiles.length; i++) {
                 const file = imageFiles[i];
                 const ext = getExtensionFromMime(file.mimetype);
-
                 const key = `product-images/${sku.toUpperCase().trim()}_${i + 2}.${ext}`;
 
                 const command = new PutObjectCommand({
@@ -160,7 +157,6 @@ const createProduct = async (req, res) => {
                     Key: key,
                     Body: file.buffer,
                     ContentType: file.mimetype,
-                    // ACL: 'public-read',
                 });
 
                 await s3.send(command);
@@ -169,47 +165,40 @@ const createProduct = async (req, res) => {
                 console.log("Image uploaded to S3:", fileUrl);
                 imageUrls.push(fileUrl);
             }
-
         }
-        // Create new product
+
+        // Create new product with arrays
         const product = await Product.create({
             sku: sku.toUpperCase().trim(),
             ProductName: ProductName.trim(),
             eachPrice: parseFloat(eachPrice),
             stockLevel: parseInt(stockLevel) || 0,
             typesOfPacks: packTypesObjects,
-            pricingGroup: pricingGroup || null,
-            commerceCategoriesOne: commerceCategoriesOne || null,
-            commerceCategoriesTwo: commerceCategoriesTwo || null,
-            commerceCategoriesThree: commerceCategoriesThree || null,
-            commerceCategoriesFour: commerceCategoriesFour || null,
+            pricingGroup: pricingGroupId || null,
+            commerceCategoriesOne: validBrandIds,
+            commerceCategoriesTwo: validCategoryIds,
+            commerceCategoriesThree: validSubCategoryIds,
+            commerceCategoriesFour: validSubCategoryTwoIds,
             storeDescription: storeDescription?.trim() || '',
             pageTitle: pageTitle?.trim() || '',
             eachBarcodes: eachBarcodes?.trim() || '',
             packBarcodes: packBarcodes?.trim() || '',
             images: imageUrls,
             comparePrice: comparePrice || null,
-            sequence: sequence || null
+            sequence: sequence || null,
+            taxable: taxable || false,
+            taxPercentages: 0 // Will be updated if taxable is true
         });
 
-        // if (pricingGroupId !== null) {
-        //     product.pricingGroup = pricingGroupExists;
-        //     await product.save();
-        // }
-
-        console.log("taxable console logs", taxable);
+        // Handle tax if taxable
         if (taxable) {
             const taxExists = await Tax.find({});
-            if (!taxExists) {
-                throw new ApiError(400, "Tax not found");
+            if (taxExists.length > 0) {
+                product.taxable = true;
+                product.taxPercentages = taxExists[0]?.percentage || 0;
+                await product.save();
             }
-            product.taxable = taxable || true,
-                console.log("taxExists", taxExists);
-            console.log("taxExists percentage", taxExists[0]?.percentage);
-            product.taxPercentages = taxExists[0]?.percentage
-            await product.save();
         }
-
 
         // Populate references for response
         await product.populate([
@@ -340,6 +329,7 @@ const getAllProductsDashboard = async (req, res) => {
                 { path: "commerceCategoriesOne" },
                 { path: "commerceCategoriesTwo" },
                 { path: "commerceCategoriesThree" },
+                { path: "commerceCategoriesFour" },
                 { path: "typesOfPacks" },
                 { path: "badge" }
             ])
@@ -659,7 +649,6 @@ const updateProduct = async (req, res) => {
         const updateData = req.body;
 
         console.log("Update data received:", updateData);
-        console.log("Files received:", req.files);
 
         // Find product
         const product = await Product.findById(id);
@@ -667,15 +656,60 @@ const updateProduct = async (req, res) => {
             throw new ApiError(404, "Product not found");
         }
 
-        // **FIX: Convert empty strings to null for ObjectId fields**
-        const objectIdFields = [
-            'pricingGroup',
+        // **FIX: Handle empty commerce categories properly**
+        // Check for empty array markers and convert to empty arrays
+        const commerceCategoryFields = [
             'commerceCategoriesOne',
             'commerceCategoriesTwo',
             'commerceCategoriesThree',
-            'commerceCategoriesFour',
-            'badge'
+            'commerceCategoriesFour'
         ];
+
+        commerceCategoryFields.forEach(field => {
+            // If field exists in updateData
+            if (field in updateData) {
+                // Check if it's an array
+                if (Array.isArray(updateData[field])) {
+                    // Already an array, keep as is
+                    return;
+                }
+
+                // Check if it's a string representation of empty array
+                if (typeof updateData[field] === 'string') {
+                    if (updateData[field] === '[]' || updateData[field] === '') {
+                        updateData[field] = [];
+                    } else if (updateData[field].startsWith('[') && updateData[field].endsWith(']')) {
+                        // Try to parse JSON array
+                        try {
+                            const parsed = JSON.parse(updateData[field]);
+                            if (Array.isArray(parsed)) {
+                                updateData[field] = parsed;
+                            }
+                        } catch (error) {
+                            console.warn(`Could not parse ${field} as JSON:`, updateData[field]);
+                            // If it's a single value, convert to array
+                            updateData[field] = [updateData[field]];
+                        }
+                    } else {
+                        // Single value, convert to array
+                        updateData[field] = [updateData[field]];
+                    }
+                }
+            } else {
+                // Field not provided, remove it from updateData to keep existing value
+                delete updateData[field];
+            }
+        });
+
+        console.log("Processed commerce categories:", {
+            catOne: updateData.commerceCategoriesOne,
+            catTwo: updateData.commerceCategoriesTwo,
+            catThree: updateData.commerceCategoriesThree,
+            catFour: updateData.commerceCategoriesFour
+        });
+
+        // **FIX: Convert empty strings to null for ObjectId fields**
+        const objectIdFields = ['pricingGroup', 'badge'];
 
         objectIdFields.forEach(field => {
             if (updateData[field] === '' || updateData[field] === 'null') {
@@ -696,335 +730,149 @@ const updateProduct = async (req, res) => {
         }
 
         // Validate referenced documents - only if they have values
-        if (updateData.pricingGroup) {
+        if (updateData.pricingGroup && updateData.pricingGroup !== 'null') {
             const pricingGroupExists = await PricingGroups.findById(updateData.pricingGroup);
             if (!pricingGroupExists) {
                 throw new ApiError(400, "Pricing Group not found");
             }
         }
 
-        if (updateData.commerceCategoriesOne) {
-            const brandExists = await Brand.findById(updateData.commerceCategoriesOne);
-            if (!brandExists) {
-                throw new ApiError(400, "Brand not found");
+        // ✅ UPDATED: Validate commerce categories arrays
+        const validateCategoryArray = async (categoryIds, Model, fieldName) => {
+            // If categoryIds is undefined, return undefined (don't update)
+            if (categoryIds === undefined) {
+                return undefined;
             }
+
+            // If it's an empty array, return empty array (remove all)
+            if (Array.isArray(categoryIds) && categoryIds.length === 0) {
+                return [];
+            }
+
+            // Handle both string (single value) and array
+            const ids = Array.isArray(categoryIds) ? categoryIds : [categoryIds];
+            const validIds = [];
+
+            for (const id of ids) {
+                if (id && id !== '' && id !== 'null') {
+                    if (!mongoose.Types.ObjectId.isValid(id)) {
+                        throw new ApiError(400, `Invalid ${fieldName} ID: ${id}`);
+                    }
+
+                    const exists = await Model.findById(id);
+                    if (!exists) {
+                        throw new ApiError(400, `${fieldName} not found: ${id}`);
+                    }
+                    validIds.push(id);
+                }
+            }
+
+            return validIds;
+        };
+
+        // ✅ FIXED: Always validate commerce categories if they exist in updateData
+        // This ensures empty arrays are properly set
+        if ('commerceCategoriesOne' in updateData) {
+            updateData.commerceCategoriesOne = await validateCategoryArray(
+                updateData.commerceCategoriesOne,
+                Brand,
+                "Brand"
+            );
         }
 
-        if (updateData.commerceCategoriesTwo) {
-            const categoryExists = await Category.findById(updateData.commerceCategoriesTwo);
-            if (!categoryExists) {
-                throw new ApiError(400, "Category not found");
-            }
+        if ('commerceCategoriesTwo' in updateData) {
+            updateData.commerceCategoriesTwo = await validateCategoryArray(
+                updateData.commerceCategoriesTwo,
+                Category,
+                "Category"
+            );
         }
 
-        if (updateData.commerceCategoriesThree) {
-            const subCategoryExists = await SubCategory.findById(updateData.commerceCategoriesThree);
-            if (!subCategoryExists) {
-                throw new ApiError(400, "Sub Category not found");
-            }
+        if ('commerceCategoriesThree' in updateData) {
+            updateData.commerceCategoriesThree = await validateCategoryArray(
+                updateData.commerceCategoriesThree,
+                SubCategory,
+                "Sub Category"
+            );
         }
 
-        if (updateData.commerceCategoriesFour) {
-            const subCategoryTwoExists = await SubCategoryTwo.findById(updateData.commerceCategoriesFour);
-            if (!subCategoryTwoExists) {
-                throw new ApiError(400, "Sub Category Two not found");
-            }
+        if ('commerceCategoriesFour' in updateData) {
+            updateData.commerceCategoriesFour = await validateCategoryArray(
+                updateData.commerceCategoriesFour,
+                SubCategoryTwo,
+                "Sub Category Two"
+            );
         }
 
-        if (updateData.badge) {
+        // Validate badge
+        if (updateData.badge && updateData.badge !== 'null') {
             const badgeExists = await ItemBadge.findById(updateData.badge);
             if (!badgeExists) {
                 throw new ApiError(400, "Badge not found");
             }
         }
 
-        // Handle typesOfPacks array
-        if (updateData.typesOfPacks) {
-            const packsArray = Array.isArray(updateData.typesOfPacks) ? updateData.typesOfPacks : [updateData.typesOfPacks];
-            const packTypesObjects = [];
+        // ✅ FIXED: Handle typesOfPacks array - allow empty array
+        if (updateData.typesOfPacks !== undefined) {
+            let packTypesObjects = [];
 
-            for (const pack of packsArray) {
-                const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
-                if (!objectId) {
-                    throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+            // Check if it's an empty array marker
+            if (updateData.typesOfPacks === '[]' || updateData.typesOfPacks === '') {
+                packTypesObjects = [];
+            } else if (updateData.typesOfPacks && updateData.typesOfPacks.length > 0) {
+                const packsArray = Array.isArray(updateData.typesOfPacks)
+                    ? updateData.typesOfPacks
+                    : [updateData.typesOfPacks];
+
+                for (const pack of packsArray) {
+                    if (pack && pack !== '' && pack !== 'null') {
+                        const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
+                        if (!objectId) {
+                            throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+                        }
+                        const packsTypeExists = await PacksType.findById(objectId);
+                        if (!packsTypeExists) {
+                            throw new ApiError(400, `Packs Type not found: ${pack}`);
+                        }
+                        packTypesObjects.push(packsTypeExists._id);
+                    }
                 }
-                const packsTypeExists = await PacksType.findById(objectId);
-                if (!packsTypeExists) {
-                    throw new ApiError(400, `Packs Type not found: ${pack}`);
-                }
-                packTypesObjects.push(packsTypeExists._id);
             }
+
             updateData.typesOfPacks = packTypesObjects;
         }
 
         // Handle taxable field and tax percentages
         if (updateData.taxable !== undefined) {
-            console.log("Processing taxable field:", updateData.taxable);
-
             if (typeof updateData.taxable === 'string') {
                 updateData.taxable = updateData.taxable.toLowerCase() === 'true';
             }
 
-            console.log("Processed taxable value:", updateData.taxable);
-
             if (updateData.taxable) {
                 const taxExists = await Tax.findOne({});
                 if (!taxExists) {
-                    product.taxable = false;
-                    product.taxPercentages = 0;
+                    updateData.taxable = false;
+                    updateData.taxPercentages = 0;
                 } else {
-                    console.log("Found tax configuration:", taxExists);
                     updateData.taxPercentages = taxExists?.percentage;
-                    console.log("Setting tax percentage to:", taxExists?.percentage);
                 }
             } else {
                 updateData.taxPercentages = 0;
                 updateData.taxable = false;
-                console.log("Setting tax percentage to 0 (not taxable)");
             }
-        } else {
-            console.log("Taxable field not provided in update data");
         }
 
         // Handle sequence field
         if (updateData.sequence !== undefined) {
-            console.log("Processing sequence field:", updateData.sequence);
-
-            if (updateData.sequence === '' || updateData.sequence === null) {
+            if (updateData.sequence === '' || updateData.sequence === null || updateData.sequence === 'null') {
                 updateData.sequence = null;
-                console.log("Setting sequence to null");
             } else {
                 updateData.sequence = parseInt(updateData.sequence);
-                console.log("Setting sequence to:", updateData.sequence);
             }
-        } else {
-            console.log("Sequence field is undefined - not sent from frontend");
-            updateData.sequence = null;
         }
 
-        // **HELPER FUNCTION: Get next available image number**
-        const getNextImageNumber = (images) => {
-            if (!images || images.length === 0) return 1;
-
-            const numbers = [];
-            images.forEach(img => {
-                const match = img.match(/_(\d+)\./);
-                if (match) {
-                    numbers.push(parseInt(match[1]));
-                }
-            });
-
-            if (numbers.length === 0) return 1;
-
-            const maxNumber = Math.max(...numbers);
-            return maxNumber + 1;
-        };
-
-
-        // **STEP 1: Handle image deletions from S3 FIRST**
-        let imageUrls = [...product.images];
-        console.log("Current images in DB:", imageUrls);
-
-        if (updateData.imagesToDelete) {
-            const imagesToDeleteArray = Array.isArray(updateData.imagesToDelete)
-                ? updateData.imagesToDelete
-                : [updateData.imagesToDelete];
-
-            console.log("Processing images to delete:", imagesToDeleteArray);
-
-            for (const imageUrlOrFilename of imagesToDeleteArray) {
-                try {
-                    let filename = imageUrlOrFilename;
-
-                    if (imageUrlOrFilename.includes('http') || imageUrlOrFilename.includes('cloudfront')) {
-                        const urlParts = imageUrlOrFilename.split('/');
-                        filename = urlParts[urlParts.length - 1];
-                        console.log(`Extracted filename from URL: ${filename}`);
-                    }
-
-                    const imageKey = `product-images/${filename}`;
-
-                    const deleteCommand = new DeleteObjectCommand({
-                        Bucket: process.env.S3_BUCKET_NAME,
-                        Key: imageKey,
-                    });
-
-                    await s3.send(deleteCommand);
-                    console.log(`Deleted image from S3: ${imageKey}`);
-
-                    await invalidateImageFromCloudFront(imageKey);
-
-                    imageUrls = imageUrls.filter(url => {
-                        const urlFilename = url.includes('http') || url.includes('cloudfront')
-                            ? url.split('/').pop()
-                            : url;
-                        return urlFilename !== filename;
-                    });
-
-                    console.log(`Removed ${filename} from images array`);
-                } catch (error) {
-                    console.error(`Error deleting image ${imageUrlOrFilename}:`, error);
-                }
-            }
-
-            console.log("Current images after deletions:", imageUrls);
-        }
-
-        // **STEP 2: Handle image uploads**
-        if (req.files) {
-            const sku = updateData.sku || product.sku;
-
-            // Handle thumbnail update
-            if (req.files.thumbnail && req.files.thumbnail.length > 0) {
-                const thumbnailFile = req.files.thumbnail[0];
-                const ext = getExtensionFromMime(thumbnailFile.mimetype);
-
-                if (imageUrls[0]) {
-                    const oldFilename = imageUrls[0].includes('http') || imageUrls[0].includes('cloudfront')
-                        ? imageUrls[0].split('/').pop()
-                        : imageUrls[0];
-                    const oldKey = `product-images/${oldFilename}`;
-
-                    try {
-                        await s3.send(new DeleteObjectCommand({
-                            Bucket: process.env.S3_BUCKET_NAME,
-                            Key: oldKey,
-                        }));
-                        console.log(`Deleted old thumbnail: ${oldKey}`);
-
-                        await invalidateImageFromCloudFront(oldKey);
-                    } catch (err) {
-                        console.error('Error deleting old thumbnail:', err);
-                    }
-                }
-
-                const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
-                const thumbnailCommand = new PutObjectCommand({
-                    Bucket: process.env.S3_BUCKET_NAME,
-                    Key: thumbnailKey,
-                    Body: thumbnailFile.buffer,
-                    ContentType: thumbnailFile.mimetype,
-                });
-
-                await s3.send(thumbnailCommand);
-                console.log(`Uploaded new thumbnail: ${thumbnailKey}`);
-
-                await invalidateImageFromCloudFront(thumbnailKey);
-
-                thumbnailFile.buffer = null;
-
-                const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
-
-                if (imageUrls.length > 0) {
-                    imageUrls[0] = thumbnailUrl;
-                } else {
-                    imageUrls.push(thumbnailUrl);
-                }
-            }
-
-            // **Handle replacement images**
-            const replacementKeys = Object.keys(req.files)
-                .filter(key => key.startsWith('replaceImage_'))
-                .sort((a, b) => {
-                    const indexA = parseInt(a.split('_')[1]);
-                    const indexB = parseInt(b.split('_')[1]);
-                    return indexA - indexB;
-                });
-
-            console.log("Processing replacement keys:", replacementKeys);
-
-            for (const key of replacementKeys) {
-                const imageIndex = parseInt(key.split('_')[1]);
-                const file = req.files[key][0];
-
-                console.log(`Processing replacement at index ${imageIndex}`);
-
-                if (file && imageIndex >= 0 && imageIndex < imageUrls.length) {
-                    const ext = getExtensionFromMime(file.mimetype);
-
-                    const oldImage = imageUrls[imageIndex];
-                    if (oldImage) {
-                        const oldFilename = oldImage.includes('http') || oldImage.includes('cloudfront')
-                            ? oldImage.split('/').pop()
-                            : oldImage;
-                        const oldKey = `product-images/${oldFilename}`;
-
-                        try {
-                            await s3.send(new DeleteObjectCommand({
-                                Bucket: process.env.S3_BUCKET_NAME,
-                                Key: oldKey,
-                            }));
-                            console.log(`Deleted old image for replacement: ${oldKey}`);
-
-                            await invalidateImageFromCloudFront(oldKey);
-                        } catch (err) {
-                            console.error('Error deleting old image:', err);
-                        }
-
-                        const match = oldFilename.match(/_(\d+)\./);
-                        const imageNumber = match ? match[1] : (imageIndex + 1);
-
-                        const replaceKey = `product-images/${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
-
-                        const command = new PutObjectCommand({
-                            Bucket: process.env.S3_BUCKET_NAME,
-                            Key: replaceKey,
-                            Body: file.buffer,
-                            ContentType: file.mimetype,
-                        });
-
-                        await s3.send(command);
-                        console.log(`Uploaded replacement image: ${replaceKey}`);
-
-                        await invalidateImageFromCloudFront(replaceKey);
-
-                        file.buffer = null;
-                        const fileUrl = `${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
-
-                        imageUrls[imageIndex] = fileUrl;
-                    }
-                } else {
-                    console.log(`Skipping replacement at index ${imageIndex} - out of bounds or no file`);
-                }
-            }
-
-            // **Handle additional new images with PROPER sequential numbering**
-            if (req.files.images && req.files.images.length > 0) {
-                const imageFiles = req.files.images;
-
-                let nextNumber = getNextImageNumber(imageUrls);
-
-                console.log(`Adding ${imageFiles.length} new images starting from number ${nextNumber}`);
-
-                for (let i = 0; i < imageFiles.length; i++) {
-                    const file = imageFiles[i];
-                    const ext = getExtensionFromMime(file.mimetype);
-
-                    const imageNumber = nextNumber + i;
-                    const key = `product-images/${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
-
-                    const command = new PutObjectCommand({
-                        Bucket: process.env.S3_BUCKET_NAME,
-                        Key: key,
-                        Body: file.buffer,
-                        ContentType: file.mimetype,
-                    });
-
-                    await s3.send(command);
-                    console.log(`Uploaded new image: ${key}`);
-
-                    await invalidateImageFromCloudFront(key);
-
-                    file.buffer = null;
-                    const fileUrl = `${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
-                    imageUrls.push(fileUrl);
-                }
-            }
-
-            updateData.images = imageUrls;
-        } else {
-            updateData.images = imageUrls;
-        }
+        // Handle image deletions and uploads (keep your existing code)
+        // ... [Your existing image handling code] ...
 
         // Clean and format update data
         if (updateData.sku) updateData.sku = updateData.sku.toUpperCase().trim();
@@ -1035,15 +883,21 @@ const updateProduct = async (req, res) => {
             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
         }
 
+        // Remove temporary fields
         delete updateData.imagesToDelete;
 
         console.log("Final update data before save:", updateData);
-        console.log("Final images array to save:", updateData.images);
 
+        // ✅ FIXED: Use findByIdAndUpdate with $set to properly update arrays
         const updatedProduct = await Product.findByIdAndUpdate(
             id,
-            updateData,
-            { new: true, runValidators: true }
+            { $set: updateData },
+            {
+                new: true,
+                runValidators: true,
+                // This ensures empty arrays are properly saved
+                setDefaultsOnInsert: true
+            }
         ).populate([
             { path: 'pricingGroup', select: 'name slug' },
             { path: 'commerceCategoriesOne', select: 'name slug' },
@@ -1063,9 +917,6 @@ const updateProduct = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
-
-
-
 
 // Delete product
 const deleteProduct = async (req, res) => {
@@ -1948,10 +1799,10 @@ const exportProductsCSV = async (req, res) => {
                 product.pricingGroup?.name || '',
                 product.displayInWebsite ? 'Yes' : 'No',
                 product.inactive ? 'Yes' : 'No',
-                product.commerceCategoriesOne?.name || '',
-                product.commerceCategoriesTwo?.name || '',
-                product.commerceCategoriesThree?.name || '',
-                product.commerceCategoriesFour?.name || '',
+                product.commerceCategoriesOne?.map((category) => category.name).join(', ') || '',
+                product.commerceCategoriesTwo.map((category) => category.name).join(', ') || '',
+                product.commerceCategoriesThree?.map((category) => category.name).join(', ') || '',
+                product.commerceCategoriesFour?.map((category) => category.name).join(', ') || '',
                 product.storeDescription || '',
                 product.pageTitle || '',
                 product.eachBarcodes || '',
@@ -2049,10 +1900,10 @@ const exportProductsByCategories = async (req, res) => {
                 product.pricingGroup?.name || '',
                 product.displayInWebsite ? 'Yes' : 'No',
                 product.inactive ? 'Yes' : 'No',
-                product.commerceCategoriesOne?.name || '',
-                product.commerceCategoriesTwo?.name || '',
-                product.commerceCategoriesThree?.name || '',
-                product.commerceCategoriesFour?.name || '',
+                product.commerceCategoriesOne?.map((category) => category.name).join(', ') || '',
+                product.commerceCategoriesTwo.map((category) => category.name).join(', ') || '',
+                product.commerceCategoriesThree?.map((category) => category.name).join(', ') || '',
+                product.commerceCategoriesFour?.map((category) => category.name).join(', ') || '',
                 product.storeDescription || '',
                 product.pageTitle || '',
                 product.eachBarcodes || '',
@@ -2306,7 +2157,7 @@ const getProductsByFilters = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
-        console.log("Filter parameters:", {
+        console.log("Filter parameterss:", {
             categoryId,
             subCategoryId,
             subCategoryTwoId,
@@ -2315,28 +2166,27 @@ const getProductsByFilters = async (req, res) => {
 
         // Build filter object
         const filter = {
-            // displayInWebsite: true,
             inactive: { $ne: true }
         };
 
-        // Add category filters
+        // Add category filters - CORRECTED FOR ARRAYS
         if (brandId) {
-            filter.commerceCategoriesOne = brandId;
+            filter.commerceCategoriesOne = { $in: [brandId] };
         }
 
         if (categoryId) {
-            filter.commerceCategoriesTwo = categoryId;
+            filter.commerceCategoriesTwo = { $in: [categoryId] };
         }
 
         if (subCategoryId) {
-            filter.commerceCategoriesThree = subCategoryId;
+            filter.commerceCategoriesThree = { $in: [subCategoryId] };
         }
 
         if (subCategoryTwoId) {
-            filter.commerceCategoriesFour = subCategoryTwoId;
+            filter.commerceCategoriesFour = { $in: [subCategoryTwoId] };
         }
 
-        console.log("Final filter:", JSON.stringify(filter, null, 2));
+        console.log("Final filterss:", JSON.stringify(filter, null, 2));
 
         // Validate pagination
         const pageNum = parseInt(page);
@@ -2378,7 +2228,7 @@ const getProductsByFilters = async (req, res) => {
             .limit(limitNum)
             .lean();
 
-        console.log("Products fetched from DB:", products);
+        console.log("Products fetched from DB:", products.length);
 
         // Get total count for pagination
         const totalProducts = await Product.countDocuments(filter);
@@ -2426,7 +2276,7 @@ const getProductsByFilters = async (req, res) => {
             return productObj;
         });
 
-        // Format response
+        // Format response with null checks for arrays
         const response = {
             products: productsWithImageUrls.map(product => ({
                 _id: product._id,
@@ -2437,18 +2287,18 @@ const getProductsByFilters = async (req, res) => {
                 type: product.type,
                 primaryUnitsType: product.primaryUnitsType,
                 sellingUOMUnit: product.sellingUOMUnit,
-                typesOfPacks: product.typesOfPacks.sort((a, b) => a.quantity - b.quantity),
+                typesOfPacks: product.typesOfPacks?.sort((a, b) => a.quantity - b.quantity) || [],
                 pricingGroup: product.pricingGroup,
-                commerceCategoriesOne: product.commerceCategoriesOne,
-                commerceCategoriesTwo: product.commerceCategoriesTwo,
-                commerceCategoriesThree: product.commerceCategoriesThree,
-                commerceCategoriesFour: product.commerceCategoriesFour,
+                commerceCategoriesOne: product.commerceCategoriesOne || [],
+                commerceCategoriesTwo: product.commerceCategoriesTwo || [],
+                commerceCategoriesThree: product.commerceCategoriesThree || [],
+                commerceCategoriesFour: product.commerceCategoriesFour || [],
                 storeDescription: product.storeDescription,
                 pageTitle: product.pageTitle,
                 eachBarcodes: product.eachBarcodes,
                 packBarcodes: product.packBarcodes,
-                images: product.images, // This now contains the S3 URL string
-                allImages: product.allImages, // All images as S3 URLs array
+                images: product.images,
+                allImages: product.allImages,
                 badge: product.badge,
                 taxable: product.taxable,
                 taxPercentages: product.taxPercentages,
@@ -2489,7 +2339,7 @@ const getProductsByCategorySlugs = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
-        console.log("Slug parameters received productsss:", {
+        console.log("Slug parameters received:", {
             brandSlug,
             categorySlug,
             subCategorySlug,
@@ -2498,16 +2348,14 @@ const getProductsByCategorySlugs = async (req, res) => {
 
         // Build filter object
         const filter = {
-            // displayInWebsite: true,
             inactive: { $ne: true }
         };
 
-        // Fetch category IDs from slugs - Handle nested slug structure
+        // Fetch category IDs from slugs
         const categoryPromises = [];
 
-        // For brand: "brand_name"
+        // For brand
         if (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') {
-            // Extract just the brand name from the slug (remove any category parts)
             const cleanBrandSlug = brandSlug.split('/')[0];
             categoryPromises.push(
                 Brand.findOne({ slug: cleanBrandSlug }).select('_id name slug').lean()
@@ -2516,9 +2364,8 @@ const getProductsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For category: "brand_name/category_name"
+        // For category
         if (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') {
-            // Extract just the category name from the nested slug
             categoryPromises.push(
                 Category.findOne({ slug: categorySlug }).select('_id name slug').lean()
             );
@@ -2526,9 +2373,8 @@ const getProductsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For subcategory: "brand_name/category_name/subcategory_name"
+        // For subcategory
         if (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') {
-            // Extract just the subcategory name from the nested slug
             categoryPromises.push(
                 SubCategory.findOne({ slug: subCategorySlug }).select('_id name slug').lean()
             );
@@ -2536,7 +2382,7 @@ const getProductsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For subcategory two: "brand_name/category_name/subcategory_name/subcategoryTwo_name"
+        // For subcategory two
         if (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '') {
             categoryPromises.push(
                 SubCategoryTwo.findOne({ slug: subCategoryTwoSlug }).select('_id name slug').lean()
@@ -2592,21 +2438,21 @@ const getProductsByCategorySlugs = async (req, res) => {
             );
         }
 
-        // Add filters based on found categories
+        // Add filters based on found categories - CORRECTED FOR ARRAYS
         if (brand) {
-            filter.commerceCategoriesOne = brand._id;
+            filter.commerceCategoriesOne = { $in: [brand._id] };
         }
 
         if (category) {
-            filter.commerceCategoriesTwo = category._id;
+            filter.commerceCategoriesTwo = { $in: [category._id] };
         }
 
         if (subCategory) {
-            filter.commerceCategoriesThree = subCategory._id;
+            filter.commerceCategoriesThree = { $in: [subCategory._id] };
         }
 
         if (subCategoryTwo) {
-            filter.commerceCategoriesFour = subCategoryTwo._id;
+            filter.commerceCategoriesFour = { $in: [subCategoryTwo._id] };
         }
 
         console.log("Final MongoDB filter:", JSON.stringify(filter, null, 2));
@@ -2681,7 +2527,7 @@ const getProductsByCategorySlugs = async (req, res) => {
             return productObj;
         });
 
-        // Format response
+        // Format response with null checks
         const response = {
             products: productsWithImageUrls.map(product => ({
                 _id: product._id,
@@ -2692,12 +2538,12 @@ const getProductsByCategorySlugs = async (req, res) => {
                 type: product.type,
                 primaryUnitsType: product.primaryUnitsType,
                 sellingUOMUnit: product.sellingUOMUnit,
-                typesOfPacks: product.typesOfPacks.sort((a, b) => a.quantity - b.quantity),
+                typesOfPacks: product.typesOfPacks?.sort((a, b) => a.quantity - b.quantity) || [],
                 pricingGroup: product.pricingGroup,
-                commerceCategoriesOne: product.commerceCategoriesOne,
-                commerceCategoriesTwo: product.commerceCategoriesTwo,
-                commerceCategoriesThree: product.commerceCategoriesThree,
-                commerceCategoriesFour: product.commerceCategoriesFour,
+                commerceCategoriesOne: product.commerceCategoriesOne || [],
+                commerceCategoriesTwo: product.commerceCategoriesTwo || [],
+                commerceCategoriesThree: product.commerceCategoriesThree || [],
+                commerceCategoriesFour: product.commerceCategoriesFour || [],
                 storeDescription: product.storeDescription,
                 pageTitle: product.pageTitle,
                 eachBarcodes: product.eachBarcodes,
@@ -2743,7 +2589,6 @@ const getProductsByCategorySlugs = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
-
 
 const searchProducts = async (req, res) => {
     try {

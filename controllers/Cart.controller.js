@@ -996,8 +996,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                     });
                 }
 
-                if (item.product.commerceCategoriesOne && item.product.commerceCategoriesOne._id) {
-                    brand = item.product.commerceCategoriesOne;
+                if (item.product.commerceCategoriesOne[0] && item.product.commerceCategoriesOne[0]._id) {
+                    brand = item.product.commerceCategoriesOne[0];
                     brandId = brand._id.toString();
                     brandName = brand.name || "Unknown Brand";
                 }

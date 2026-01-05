@@ -70,22 +70,30 @@ const productGroupSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: "PricingGroups",
     },
-    commerceCategoriesOne: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Brand',
-    },
-    commerceCategoriesTwo: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Category',
-    },
-    commerceCategoriesThree: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'SubCategory',
-    },
-    commerceCategoriesFour: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'SubCategoryTwo',
-    },
+    commerceCategoriesOne: [
+        {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Brand',
+        }
+    ],
+    commerceCategoriesTwo: [
+        {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Category',
+        }
+    ],
+    commerceCategoriesThree: [
+        {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'SubCategory',
+        }
+    ],
+    commerceCategoriesFour: [
+        {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'SubCategoryTwo',
+        }
+    ],
     storeDescription: {
         type: String,
         trim: true,
