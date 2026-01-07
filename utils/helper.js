@@ -440,6 +440,47 @@ const buildRegistrationHtmlTemplate = (name, email, logo) => {
     `;
 }
 
+
+const buildHtmlTemplateForProductListing = (items) => {
+    const productRowsHtml = (items || []).map((item) => {
+        const quantity =
+            item.unitsQuantity ||
+            item.packQuantity ||
+            item.totalQuantity ||
+            0;
+
+        const productName =
+            item.productName ||
+            item.productGroupName ||
+            'N/A';
+
+        return `
+        <tr>
+            <td style="padding:10px; border-bottom:1px solid #e8e8e8; text-align:left; vertical-align:top;">
+                <strong>${productName}</strong><br>
+                <span style="color:#81878c; font-size:12px;">
+                    SKU: ${item.itemSku || 'N/A'}
+                </span>
+            </td>
+
+            <td style="padding:10px; text-align:center; border-bottom:1px solid #e8e8e8;">
+                ${item.packType || 'N/A'}
+            </td>
+
+            <td style="padding:10px; text-align:center; border-bottom:1px solid #e8e8e8;">
+                ${item.unitsQuantity || ''}
+            </td>
+
+            <td style="padding:10px; text-align:right; border-bottom:1px solid #e8e8e8;">
+                $${Number(item.amount * item.totalQuantity || 0).toFixed(2)}
+            </td>
+        </tr>
+    `;
+    }).join('');
+
+    return productRowsHtml;
+}
+
 const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     const {
         documentNumber,
@@ -453,6 +494,9 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
         comments,
         summary
     } = orderDetails;
+
+    console.log("orderDetails in email template items:", orderDetails.items);
+    const productRowsHtml = buildHtmlTemplateForProductListing(orderDetails.items);
 
     // Calculate totals from saved orders
     const orderSubtotal = savedOrders.length > 0 ? savedOrders[0].subTotal : 0;
@@ -583,6 +627,27 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
           </table>
         </td>
       </tr>
+      <tr>
+  <td style="padding:0 35px;">
+    <h2 style="text-align:center; font-size:18px; font-weight:600; color:#1e1e2d; margin-top:25px; font-family:'Rubik',sans-serif;">
+      Products
+    </h2>
+
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:15px; border-collapse:collapse;">
+      <thead>
+        <tr style="background:#f8f9fa;">
+          <th style="padding:10px; text-align:left; font-size:12px;">Product</th>
+          <th style="padding:10px; text-align:center; font-size:12px;">Pack Type</th>
+          <th style="padding:10px; text-align:center; font-size:12px;">Qty</th>
+          <th style="padding:10px; text-align:right; font-size:12px;">Price</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${productRowsHtml}
+      </tbody>
+    </table>
+  </td>
+</tr>
     </table>
   </td>
 </tr>
@@ -639,6 +704,9 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
 </html>
     `;
 };
+
+
+
 
 const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
 <!DOCTYPE html>

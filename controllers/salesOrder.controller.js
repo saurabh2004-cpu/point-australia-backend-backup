@@ -1088,7 +1088,7 @@ const createBulkSalesOrder = async (req, res) => {
 
         // Send email asynchronously
         sendMail(
-            ' Sales Orders Created',
+            'Sales Orders Created',
             customerDoc.customerEmail,
             buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
                 documentNumber, customerName, salesChannel, date,
@@ -1098,7 +1098,8 @@ const createBulkSalesOrder = async (req, res) => {
                     individualProducts: items.filter(i => !i.productGroup).length,
                     productGroups: items.filter(i => i.productGroup).length,
                     totalOrders: savedOrders.length
-                }
+                },
+                items: items,
             })
         ).catch(err => console.error('Email error:', err));
 
@@ -3238,25 +3239,90 @@ const getSalesOrderByDocumentNumber = async (req, res) => {
 
 const getSalesOrdersByDocumentNumber = async (req, res) => {
     try {
-        const salesOrder = await SalesOrder.find({ documentNumber: req.params.documentNumber }).lean();
+        const { documentNumber } = req.params;
 
-        if (!salesOrder) {
-            return res.json(new ApiResponse(404, null, "Sales order not found"));
+        const salesOrders = await SalesOrder.aggregate([
+            {
+                $match: {
+                    documentNumber: documentNumber
+                }
+            },
+
+            // Lookup Product
+            {
+                $lookup: {
+                    from: "products",
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "product"
+                }
+            },
+
+            // Lookup Product Group
+            {
+                $lookup: {
+                    from: "productgroups",
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "productGroup"
+                }
+            },
+
+            // Decide which name to use
+            {
+                $addFields: {
+                    productName: {
+                        $cond: {
+                            if: { $gt: [{ $size: "$product" }, 0] },
+                            then: { $arrayElemAt: ["$product.ProductName", 0] },
+                            else: {
+                                $cond: {
+                                    if: { $gt: [{ $size: "$productGroup" }, 0] },
+                                    then: { $arrayElemAt: ["$productGroup.name", 0] },
+                                    else: null
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+
+            // Format numbers safely
+            {
+                $addFields: {
+                    subTotal: { $round: ["$subTotal", 2] },
+                    taxAmount: { $round: ["$taxAmount", 2] },
+                    shippingRate: { $round: ["$shippingRate", 2] },
+                    totalAmount: { $round: ["$totalAmount", 2] },
+                    finalAmount: { $round: ["$finalAmount", 2] }
+                }
+            },
+
+            // Cleanup unwanted lookup arrays
+            {
+                $project: {
+                    product: 0,
+                    productGroup: 0
+                }
+            }
+        ]);
+
+        if (!salesOrders.length) {
+            return res.json(
+                new ApiResponse(404, null, "Sales order not found")
+            );
         }
 
-        const formattedOrders = salesOrder.map(order => ({
-            ...order,
-            subTotal: order.subTotal !== undefined ? Number(order.subTotal.toFixed(2)) : 0,
-            taxAmount: order.taxAmount !== undefined ? Number(order.taxAmount.toFixed(2)) : 0,
-            shippingRate: order.shippingRate !== undefined ? Number(order.shippingRate.toFixed(2)) : 0,
-            totalAmount: order.totalAmount !== undefined ? Number(order.totalAmount.toFixed(2)) : 0
-        }));
+        res.json(
+            new ApiResponse(200, salesOrders, "Sales order retrieved successfully")
+        );
 
-        res.json(new ApiResponse(200, formattedOrders, "Sales order retrieved successfully"));
     } catch (error) {
-        throw new ApiError(500, 'Failed to retrieve sales order by document number');
+        console.error(error);
+        throw new ApiError(500, "Failed to retrieve sales order by document number");
     }
 };
+
 
 const getSalesOrderByDateFrame = async (req, res) => {
     try {
