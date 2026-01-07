@@ -11,6 +11,7 @@ import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
 import SalesRep from "../models/salesRep.schema.js";
 import NetTermsList from "../models/netTermsList.schema.js";
+import XLSX from 'xlsx';
 
 
 const signup = async (req, res) => {
@@ -274,6 +275,12 @@ const getAllUsers = async (req, res) => {
     //         }
     //     ]
     // );
+
+    const excelFilePath = 'C:\\Users\\saura\\OneDrive\\Desktop\\Customer-Password-File.xlsx';
+
+    // Run the update function
+    // await updatePasswordsFromExcel(excelFilePath);
+    // return res.json(new ApiResponse(200, null, "Password update initiated"));
 
 
     try {
@@ -2861,6 +2868,147 @@ const sendResetEMailToAllCustomers = async (req, res) => {
 }
 
 
+// custom functions to get users created on 5 Jan 2026 and update their passwords
+const getUsersCreatedOn5Jan2026 = async () => {
+    const startDate = new Date("2026-01-05T00:00:00.000Z");
+    const endDate = new Date("2026-01-06T23:59:59.999Z");
+
+    const users = await User.find({
+        createdAt: {
+            $gte: startDate,
+            $lte: endDate
+        }
+    });
+
+    console.log("Users created on 5 Jan 2026:", users.length);
+    console.log("customer one customerId :", users.slice(0, 10));
+
+    res.json(new ApiResponse(200, users, "Users fetched successfully"));
+};
+
+async function updatePasswordsFromExcel(filePath) {
+    const notFoundUsers = [];
+    try {
+        console.log(`Reading Excel file from: ${filePath}`);
+
+        // Read the Excel file
+        const workbook = XLSX.readFile(filePath);
+
+        // Check available sheet names
+        console.log('Available sheets:', workbook.SheetNames);
+
+        // Based on your data, the sheet name is "Password Change 2"
+        const sheetName = workbook.SheetNames.find(name =>
+            name.toLowerCase().includes('password') ||
+            name.toLowerCase().includes('change')
+        ) || workbook.SheetNames[0];
+
+        console.log(`Processing sheet: ${sheetName}`);
+
+        const worksheet = workbook.Sheets[sheetName];
+
+        // Convert to JSON
+        const data = XLSX.utils.sheet_to_json(worksheet);
+
+        console.log(`Found ${data.length} rows in the Excel file`);
+
+        if (data.length === 0) {
+            console.log('No data found in the Excel file');
+            return;
+        }
+
+        // Show first few rows to verify structure
+        console.log('\nSample data (first 3 rows):');
+        console.log(data.slice(0, 3));
+
+        let updatedCount = 0;
+        let notFoundCount = 0;
+        let errorCount = 0;
+
+        // Process each row
+        for (let i = 0; i < data.length; i++) {
+            const row = data[i];
+
+            // Try different possible column names
+            const customerEmail = row['Customer Email']
+            const customerId = row['Password']
+
+            if (!customerEmail || !customerId) {
+                console.log(`Row ${i + 1} - Skipping: Missing email or ID`);
+                console.log('Row data:', row);
+                continue;
+            }
+
+            const cleanEmail = customerEmail.toString().trim().toLowerCase();
+            const cleanCustomerId = customerId.toString().trim();
+
+            console.log(`\nProcessing row ${i + 1}: ${cleanEmail} -> ${cleanCustomerId}`);
+
+            try {
+                // Find user by customerEmail
+                const user = await User.findOne({
+                    customerEmail: cleanEmail
+                });
+
+                if (!user) {
+                    console.log(`✗ User not found: ${cleanEmail}`);
+                    notFoundUsers.push(cleanEmail);
+                    notFoundCount++;
+
+                    // Try alternative search by contactEmail
+                    const altUser = await User.findOne({
+                        contactEmail: cleanEmail
+                    });
+
+                    if (altUser) {
+                        console.log(`✓ Found by contactEmail: ${cleanEmail}`);
+                        altUser.password = cleanCustomerId;
+                        await altUser.save();
+                        updatedCount++;
+                        console.log(`✓ Password updated via contactEmail`);
+                    }
+                    continue;
+                }
+
+                // Update password (will be hashed by pre-save hook)
+                user.password = cleanCustomerId;
+
+                // Save to database
+                await user.save();
+                updatedCount++;
+                console.log(`✓ Password updated successfully`);
+
+            } catch (error) {
+                errorCount++;
+                console.error(`Error updating ${cleanEmail}:`, error.message);
+
+                // Log specific error if it's a duplicate or validation error
+                if (error.code === 11000) {
+                    console.error('Duplicate key error');
+                }
+            }
+        }
+
+        console.log('\n' + '='.repeat(50));
+        console.log('UPDATE SUMMARY');
+        console.log('='.repeat(50));
+        console.log(`Total rows in Excel: ${data.length}`);
+        console.log(`Users updated: ${updatedCount}`);
+        console.log(`Users not found: ${notFoundCount}`);
+        if (notFoundUsers.length > 0) {
+            console.log('List of not found users:');
+            notFoundUsers.forEach(email => console.log(`- ${email}`));
+        }
+        console.log(`Errors: ${errorCount}`);
+        console.log('='.repeat(50));
+        console.log('Update complete!');
+
+    } catch (error) {
+        console.error('Error reading or processing Excel file:', error.message);
+        console.error('Stack trace:', error.stack);
+    }
+};
+
 export {
     signup,
     loginAdmin,
@@ -2900,6 +3048,7 @@ export {
     changeDefaultShippingAddress,
     changeDefaultBillingAddress,
     changeUserStatus,
-    sendResetEMailToAllCustomers
+    sendResetEMailToAllCustomers,
+    getUsersCreatedOn5Jan2026,
 
 }

@@ -37,7 +37,8 @@ import {
     changeDefaultShippingAddress,
     changeDefaultBillingAddress,
     changeUserStatus,
-    sendResetEMailToAllCustomers
+    sendResetEMailToAllCustomers,
+    getUsersCreatedOn5Jan2026,
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";

@@ -1088,7 +1088,7 @@ const createBulkSalesOrder = async (req, res) => {
 
         // Send email asynchronously
         sendMail(
-            'Bulk Sales Orders Created',
+            ' Sales Orders Created',
             customerDoc.customerEmail,
             buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
                 documentNumber, customerName, salesChannel, date,
