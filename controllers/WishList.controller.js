@@ -234,6 +234,9 @@ const removeAllFromWishlist = async (req, res) => {
 const getWishlistByCustomerId = async (req, res) => {
     const { id } = req.params;
 
+    // await Wishlist.deleteOne({ customer: id });
+    // return res.json(new ApiResponse(200, { wishlistItems: [] }, "Wishlist is empty"));
+
     try {
         const wishlist = await Wishlist.findOne({ customer: id })
             .populate([

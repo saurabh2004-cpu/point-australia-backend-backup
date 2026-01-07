@@ -18,6 +18,7 @@ import { fileURLToPath } from 'url';
 import os from 'os';
 import axios from 'axios';
 import Tax from '../models/tax.schema.js';
+import PDFDocument from "pdfkit";
 
 
 
@@ -3592,6 +3593,272 @@ const createPayment = async (req, res) => {
     }
 }
 
+const downloadSalesOrderPdf = async (req, res) => {
+    try {
+        const { documentNumber } = req.params;
+
+        const salesOrders = await SalesOrder.aggregate([
+            {
+                $match: { documentNumber }
+            },
+            {
+                $lookup: {
+                    from: "products",
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "product"
+                }
+            },
+            {
+                $lookup: {
+                    from: "productgroups",
+                    localField: "itemSku",
+                    foreignField: "sku",
+                    as: "productGroup"
+                }
+            },
+            {
+                $addFields: {
+                    productName: {
+                        $cond: {
+                            if: { $gt: [{ $size: "$product" }, 0] },
+                            then: { $arrayElemAt: ["$product.ProductName", 0] },
+                            else: {
+                                $cond: {
+                                    if: { $gt: [{ $size: "$productGroup" }, 0] },
+                                    then: { $arrayElemAt: ["$productGroup.name", 0] },
+                                    else: "N/A"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                $project: {
+                    product: 0,
+                    productGroup: 0
+                }
+            }
+        ]);
+
+        if (!salesOrders.length) {
+            return res.status(404).send("Sales order not found");
+        }
+
+        const order = salesOrders[0];
+
+        console.log("order to download subtotal", order);
+
+        // ---------------- PDF SETUP ----------------
+        const doc = new PDFDocument({
+            margin: 50,
+            size: "A4",
+            bufferPages: true
+        });
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="Sales-Order-${documentNumber}.pdf"`
+        );
+
+        doc.pipe(res);
+
+        // ---------------- COLORS & STYLES ----------------
+        const primaryColor = '#2C3E50';
+        const accentColor = '#3498DB';
+        const lightGray = '#ECF0F1';
+        const darkGray = '#7F8C8D';
+
+        // ---------------- HEADER SECTION ----------------
+        // Company Name/Logo Area
+        doc
+            .fontSize(24)
+            .fillColor(primaryColor)
+            .text("POINT AUSTRALIA", 50, 50, { align: "left" })
+            .fontSize(10)
+            .fillColor(darkGray)
+            .text("Your trusted partner in quality products", 50, 78);
+
+        // Sales Order Title
+        doc
+            .fontSize(28)
+            .fillColor(accentColor)
+            .text("SALES ORDER", 50, 120, { align: "right" });
+
+        // Horizontal line under header
+        doc
+            .strokeColor(accentColor)
+            .lineWidth(2)
+            .moveTo(50, 160)
+            .lineTo(545, 160)
+            .stroke();
+
+        // ---------------- ORDER INFORMATION BOX ----------------
+        const infoBoxY = 180;
+
+        // Info box background
+        doc
+            .rect(50, infoBoxY, 495, 120)
+            .fillAndStroke(lightGray, primaryColor);
+
+        // Left column
+        doc
+            .fillColor(primaryColor)
+            .fontSize(10)
+            .font('Helvetica-Bold')
+            .text("Order Number:", 65, infoBoxY + 20)
+            .text("Customer Name:", 65, infoBoxY + 45)
+            .text("Order Date:", 65, infoBoxY + 70);
+
+        doc
+            .font('Helvetica')
+            .fillColor('#000000')
+            .text(order.documentNumber, 165, infoBoxY + 20)
+            .text(order.customerName, 165, infoBoxY + 45)
+            .text(new Date(order.date).toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            }), 165, infoBoxY + 70);
+
+        // Right column - Additional info if available
+        if (order.customerEmail || order.shippingAddress) {
+            doc
+                .font('Helvetica-Bold')
+                .fillColor(primaryColor)
+                // .text("Email:", 330, infoBoxY + 20)
+                .text("Shipping Address:", 330, infoBoxY + 20);
+
+            doc
+                .font('Helvetica')
+                .fillColor('#000000')
+                // .text(order.customerEmail || "N/A", 420, infoBoxY + 20, { width: 115 })
+                .text(order.shippingAddress || "N/A", 420, infoBoxY + 20, { width: 115 });
+        }
+
+        // ---------------- PRODUCTS TABLE ----------------
+        const tableTop = 310;
+
+        doc
+            .fontSize(16)
+            .font('Helvetica-Bold')
+            .fillColor(primaryColor)
+            .text("Order Items", 50, tableTop - 5);
+
+        // Table header background
+        doc
+            .rect(50, tableTop + 15, 495, 30)
+            .fillAndStroke(primaryColor, primaryColor);
+
+        // Table headers
+        doc
+            .fontSize(10)
+            .fillColor('#FFFFFF')
+            .font('Helvetica-Bold')
+            .text("SKU", 60, tableTop + 25, { width: 80 })
+            .text("Product Name", 145, tableTop + 25, { width: 150 })
+            .text("Pack Type", 300, tableTop + 25, { width: 70 })
+            .text("Qty", 375, tableTop + 25, { width: 50, align: 'right' })
+            .text("Price", 440, tableTop + 25, { width: 90, align: 'right' });
+
+        // Table rows
+        let currentY = tableTop + 55;
+        doc.font('Helvetica').fontSize(9).fillColor('#000000');
+
+        salesOrders.forEach((item, index) => {
+
+            if (currentY > doc.page.height - 100) {
+                doc.addPage();
+                currentY = 50;
+            }
+            // Alternating row colors
+            if (index % 2 === 0) {
+                doc.rect(50, currentY - 8, 495, 25).fill('#F8F9FA');
+            }
+
+            doc
+                .fillColor('#000000')
+                .text(item.itemSku, 60, currentY, { width: 80, height: 25 })
+                .text(item.productName || 'N/A', 145, currentY, { width: 150, height: 25 })
+                .text(item.packType || "-", 300, currentY, { width: 70, height: 25 })
+                .text(String( item.unitsQuantity || 0), 375, currentY, { width: 50, align: 'right', height: 25 })
+                .text(`$${Number(item.amount*(item.unitsQuantity * item.packQuantity) || 0).toFixed(2)}`, 440, currentY, { width: 90, align: 'right', height: 25 });
+
+            currentY += 25;
+        });
+
+        // Bottom border of table
+        doc
+            .strokeColor(primaryColor)
+            .lineWidth(1)
+            .moveTo(50, currentY + 5)
+            .lineTo(545, currentY + 5)
+            .stroke();
+
+        // ---------------- TOTALS SECTION ----------------
+        const totalsY = currentY + 30;
+        const totalsX = 370;
+
+
+        doc
+            .fontSize(10)
+            .font('Helvetica')
+            .fillColor('#000000')
+            .text("Subtotal:", totalsX, totalsY, { width: 100 })
+            .text(`$${Number(order.subTotal || 0).toFixed(2)}`, totalsX + 100, totalsY, { width: 75, align: 'right' })
+
+            .text("Shipping:", totalsX, totalsY + 20, { width: 100 })
+            .text(`$${Number(order.shippingRate || 0).toFixed(2)}`, totalsX + 100, totalsY + 20, { width: 75, align: 'right' })
+
+            .text("Tax:", totalsX, totalsY + 40, { width: 100 })
+            .text(`$${Number(order.taxAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 40, { width: 75, align: 'right' })
+
+            
+
+        // Total line
+        doc
+            .strokeColor(primaryColor)
+            .lineWidth(1)
+            .moveTo(totalsX, totalsY + 60)
+            .lineTo(545, totalsY + 60)
+            .stroke();
+
+        // Grand total
+        doc
+            .fontSize(14)
+            .font('Helvetica-Bold')
+            .fillColor(primaryColor)
+            .text("TOTAL:", totalsX, totalsY + 70, { width: 100 })
+            .text(`$${Number(order.totalAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 70, { width: 75, align: 'right' });
+
+        // ---------------- FOOTER ----------------
+        const footerY = 750;
+
+        doc
+            .strokeColor(accentColor)
+            .lineWidth(1)
+            .moveTo(50, footerY)
+            .lineTo(545, footerY)
+            .stroke();
+
+        doc
+            .fontSize(9)
+            .font('Helvetica')
+            .fillColor(darkGray)
+            .text("Thank you for your business!", 50, footerY + 15, { align: "center" })
+            .fontSize(8)
+            .text("Point Australia | www.pointaustralia.com | contact@pointaustralia.com", 50, footerY + 30, { align: "center" });
+
+        doc.end();
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).send("Failed to generate sales order PDF");
+    }
+};
+
 
 export {
     createSalesOrder,
@@ -3618,5 +3885,6 @@ export {
     createPayment,
     importBulkSalesOrders,
     deleteSalesOrderById,
-    createBulkSalesOrderAdmin
+    createBulkSalesOrderAdmin,
+    downloadSalesOrderPdf
 };
