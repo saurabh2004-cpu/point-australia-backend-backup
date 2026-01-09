@@ -184,20 +184,6 @@ const login = async (req, res) => {
     }
 };
 
-// 3. current
-const getCurrentUser = async (req, res) => {
-    try {
-
-        if (!req?.user) {
-            return res.json(new ApiResponse(400, null, "User not found"))
-        }
-
-        return res.json(new ApiResponse(200, req.user, "User fetched successfully"));
-    } catch (err) {
-        throw new ApiError(500, err.message);
-    }
-};
-
 // 4. logout
 const logout = async (req, res) => {
     try {
@@ -216,7 +202,7 @@ const logout = async (req, res) => {
         //     sameSite: "none"
         // };
 
-        const cookieOptions = {
+        const options = {
             httpOnly: true,
             secure: true,
             sameSite: "none",
@@ -233,6 +219,22 @@ const logout = async (req, res) => {
         throw new ApiError(500, err.message);
     }
 };
+
+// 3. current
+const getCurrentUser = async (req, res) => {
+    try {
+
+        if (!req?.user) {
+            return res.json(new ApiResponse(400, null, "User not found"))
+        }
+
+        return res.json(new ApiResponse(200, req.user, "User fetched successfully"));
+    } catch (err) {
+        throw new ApiError(500, err.message);
+    }
+};
+
+
 
 // 5. refresh access token
 const refreshAccessToken = async (req, res) => {
