@@ -167,11 +167,11 @@ const login = async (req, res) => {
 
         const cookieOptions = {
             httpOnly: true,
-            secure: true,                
-            sameSite: "none",            
+            secure: true,
+            sameSite: "none",
             path: "/",
-            domain: ".pointaustralia.com.au", 
-            maxAge: 7 * 24 * 60 * 60 * 1000,   
+            domain: ".pointaustralia.com.au",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
         };
 
         return res
@@ -210,10 +210,19 @@ const logout = async (req, res) => {
         user.refreshToken = null;
         await user.save({ validateBeforeSave: false });
 
-        const options = {
+        // const options = {
+        //     httpOnly: true,
+        //     secure: true,
+        //     sameSite: "none"
+        // };
+
+        const cookieOptions = {
             httpOnly: true,
             secure: true,
-            sameSite: "none"
+            sameSite: "none",
+            path: "/",
+            domain: ".pointaustralia.com.au",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
         };
         return res
             .status(200)
