@@ -3647,6 +3647,13 @@ const downloadSalesOrderPdf = async (req, res) => {
         }
 
         const order = salesOrders[0];
+        const orderSubtotal = order.subTotal || 0;
+        const shippingRate = order.shippingRate || 0;
+        const taxAmount = order.taxAmount || 0;
+        const totalAmount = order.totalAmount || 0;
+
+        const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
+        const discountAmount = calculatedTotal - totalAmount;
 
         console.log("order to download subtotal", order);
 
@@ -3783,8 +3790,8 @@ const downloadSalesOrderPdf = async (req, res) => {
                 .text(item.itemSku, 60, currentY, { width: 80, height: 25 })
                 .text(item.productName || 'N/A', 145, currentY, { width: 150, height: 25 })
                 .text(item.packType || "-", 300, currentY, { width: 70, height: 25 })
-                .text(String( item.unitsQuantity || 0), 375, currentY, { width: 50, align: 'right', height: 25 })
-                .text(`$${Number(item.amount*(item.unitsQuantity * item.packQuantity) || 0).toFixed(2)}`, 440, currentY, { width: 90, align: 'right', height: 25 });
+                .text(String(item.unitsQuantity || 0), 375, currentY, { width: 50, align: 'right', height: 25 })
+                .text(`$${Number(item.amount * (item.unitsQuantity * item.packQuantity) || 0).toFixed(2)}`, 440, currentY, { width: 90, align: 'right', height: 25 });
 
             currentY += 25;
         });
@@ -3815,14 +3822,17 @@ const downloadSalesOrderPdf = async (req, res) => {
             .text("Tax:", totalsX, totalsY + 40, { width: 100 })
             .text(`$${Number(order.taxAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 40, { width: 75, align: 'right' })
 
-            
+            .text("Discount Amount:", totalsX, totalsY + 60, { width: 100 })
+            .text(`$${Number(discountAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 60, { width: 75, align: 'right' })
+
+
 
         // Total line
         doc
             .strokeColor(primaryColor)
             .lineWidth(1)
-            .moveTo(totalsX, totalsY + 60)
-            .lineTo(545, totalsY + 60)
+            .moveTo(totalsX, totalsY + 70)
+            .lineTo(545, totalsY + 70)
             .stroke();
 
         // Grand total
@@ -3830,8 +3840,8 @@ const downloadSalesOrderPdf = async (req, res) => {
             .fontSize(14)
             .font('Helvetica-Bold')
             .fillColor(primaryColor)
-            .text("TOTAL:", totalsX, totalsY + 70, { width: 100 })
-            .text(`$${Number(order.totalAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 70, { width: 75, align: 'right' });
+            .text("TOTAL:", totalsX, totalsY + 80, { width: 100 })
+            .text(`$${Number(order.totalAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 80, { width: 75, align: 'right' });
 
         // ---------------- FOOTER ----------------
         const footerY = 750;
@@ -3849,7 +3859,7 @@ const downloadSalesOrderPdf = async (req, res) => {
             .fillColor(darkGray)
             .text("Thank you for your business!", 50, footerY + 15, { align: "center" })
             .fontSize(8)
-            .text("Point Australia | www.pointaustralia.com | contact@pointaustralia.com", 50, footerY + 30, { align: "center" });
+            .text("Point Australia | www.pointaustralia.com ", 50, footerY + 30, { align: "center" });
 
         doc.end();
 

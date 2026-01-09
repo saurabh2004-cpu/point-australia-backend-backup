@@ -294,7 +294,7 @@ const getWishlistByCustomerId = async (req, res) => {
 
                     // Process product group thumbnail
                     if (productGroup.thumbnail) {
-                        obj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroup.thumbnail}`;
+                        obj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${productGroup.thumbnail}`;
                     } else {
                         obj.productGroup.thumbnail = null;
                     }
@@ -302,7 +302,7 @@ const getWishlistByCustomerId = async (req, res) => {
                     // Process product group images array
                     if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
                         obj.productGroup.images = productGroup.images.map(img =>
-                            `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+                            `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
                         );
                     } else {
                         obj.productGroup.images = [];

@@ -509,7 +509,7 @@ const getCartByCustomerId = async (req, res) => {
 
                     // Process product group thumbnail
                     if (productGroup.thumbnail) {
-                        itemObj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroup.thumbnail}`;
+                        itemObj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${productGroup.thumbnail}`;
                     } else {
                         itemObj.productGroup.thumbnail = null;
                     }
@@ -517,7 +517,7 @@ const getCartByCustomerId = async (req, res) => {
                     // Process product group images array
                     if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
                         itemObj.productGroup.images = productGroup.images.map(img =>
-                            `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+                            `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
                         );
                     } else {
                         itemObj.productGroup.images = [];
@@ -1170,11 +1170,11 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 if (item.productGroup && item.productGroup._id) {
                     const productGroup = item.productGroup;
                     if (productGroup.thumbnail) {
-                        itemObj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${productGroup.thumbnail}`;
+                        itemObj.productGroup.thumbnail = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${productGroup.thumbnail}`;
                     }
                     if (productGroup.images && Array.isArray(productGroup.images) && productGroup.images.length > 0) {
                         itemObj.productGroup.images = productGroup.images.map(img =>
-                            `https://${process.env.CLAUDE_FRONT_URL}/product-group-images/${img}`
+                            `https://${process.env.CLAUDE_FRONT_URL}/product-images/${img}`
                         );
                     }
                 }
