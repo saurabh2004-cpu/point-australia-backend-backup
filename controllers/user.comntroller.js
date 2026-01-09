@@ -167,11 +167,13 @@ const login = async (req, res) => {
 
         const cookieOptions = {
             httpOnly: true,
-            secure: true,               // REQUIRED on VPS
-            sameSite: "none",           // REQUIRED for cross-site
+            secure: true,                
+            sameSite: "none",            
             path: "/",
-            maxAge: 7 * 24 * 60 * 60 * 1000,
+            domain: ".pointaustralia.com.au", 
+            maxAge: 7 * 24 * 60 * 60 * 1000,   
         };
+
         return res
             .cookie("accessToken", accessToken, cookieOptions)
             .cookie("refreshToken", refreshToken, cookieOptions)
