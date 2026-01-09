@@ -170,7 +170,6 @@ const login = async (req, res) => {
             secure: true,               // REQUIRED on VPS
             sameSite: "none",           // REQUIRED for cross-site
             path: "/",
-            domain: "https://www.pointaustralia.com.au",     // 🔴 MUST be parent domain
             maxAge: 7 * 24 * 60 * 60 * 1000,
         };
         return res
