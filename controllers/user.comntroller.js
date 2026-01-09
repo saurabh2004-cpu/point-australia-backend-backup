@@ -170,7 +170,7 @@ const login = async (req, res) => {
             secure: true,                
             sameSite: "none",            
             path: "/",
-            domain: "www.pointaustralia.com.au", 
+            domain: ".pointaustralia.com.au", 
             maxAge: 7 * 24 * 60 * 60 * 1000,   
         };
 
