@@ -598,6 +598,8 @@ const createBulkSalesOrder = async (req, res) => {
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
 
+    let taxPercentage = 0;
+
     const items = cartItems.map(cartItem => {
         const product = cartItem.product;
         const productGroup = cartItem.productGroup;
@@ -607,7 +609,7 @@ const createBulkSalesOrder = async (req, res) => {
         const lineItemTotal = cartItem.amount * cartItem.totalQuantity;
 
         // Calculate tax on the line item total
-        const taxPercentage = cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0;
+        taxPercentage = cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0;
         const taxAmount = (lineItemTotal * taxPercentage) / 100;
 
         return {
@@ -633,8 +635,16 @@ const createBulkSalesOrder = async (req, res) => {
 
     const subTotal = parseFloat(items.reduce((total, item) => total + item.amount * item.totalQuantity, 0) * 100) / 100;
     const taxAmount = parseFloat(items.reduce((total, item) => total + item.taxAmount, 0) * 100) / 100;
+    const shippingTaxAmount = parseFloat(((customer?.defaultShippingRate || 0) * taxPercentage) / 100 * 100) / 100;
     const shippingRate = parseFloat((customer?.defaultShippingRate || 0) * 100) / 100;
-    const totalAmount = parseFloat((subTotal + taxAmount + shippingRate) * 100) / 100;
+    const totalAmount = parseFloat((subTotal + taxAmount + shippingRate + shippingTaxAmount) * 100) / 100;
+
+    // console.log("tax percentages", taxPercentage)
+    // console.log("tax amount ", taxAmount);
+    // console.log("shiiping tax amount ", customer?.defaultShippingRate || 0)
+    // console.log("shiiping tax amount ", shippingTaxAmount)
+    // console.log("total tax amiunt ", taxAmount + shippingTaxAmount)
+    // console.log("grand total amount ", totalAmount + shippingTaxAmount)
 
 
     const session = await mongoose.startSession();
@@ -3535,7 +3545,7 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
 const createPayment = async (req, res) => {
     const { cardNumber, cvn, expiryMonth, expiryYear, firstName, fullName, lastName, totalAmount, invoiceReference } = req.body
 
-    console.log("req.body sale order card data", req.body.totalAmount);
+    console.log("req.body sale order ", req.body);
     const apiKey = process.env.EWAY_API_KEY;
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
@@ -3822,8 +3832,8 @@ const downloadSalesOrderPdf = async (req, res) => {
             .text("Tax:", totalsX, totalsY + 40, { width: 100 })
             .text(`$${Number(order.taxAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 40, { width: 75, align: 'right' })
 
-            .text("Discount Amount:", totalsX, totalsY + 60, { width: 100 })
-            .text(`$${Number(discountAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 60, { width: 75, align: 'right' })
+            // .text("Discount Amount:", totalsX, totalsY + 60, { width: 100 })
+            // .text(`$${Number(discountAmount || 0).toFixed(2)}`, totalsX + 100, totalsY + 60, { width: 75, align: 'right' })
 
 
 

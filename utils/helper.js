@@ -528,7 +528,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     <tr>
       <td style="text-align:center">
         <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
-          <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" width="150" height="100" alt="logo">
+          <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75" width="150" height="100" alt="logo">
         </a>
       </td>
     </tr>
@@ -585,14 +585,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
               </td>
             </tr>
 
-            <tr>
-              <td style="padding:5px 20px 5px 0; text-align:right;">
-                <span style="color:#81878c; font-size:12px;">Discount:</span>
-              </td>
-              <td>
-                <span style="color:#4d5256; font-size:14px;">$${discountAmount.toFixed(2)}</span>
-              </td>
-            </tr>
+           
 
             <tr>
               <td style="padding:5px 20px 5px 0; text-align:right;">
