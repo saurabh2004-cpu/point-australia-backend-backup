@@ -158,13 +158,21 @@ const login = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Error generating tokens"));
         }
 
+        // const cookieOptions = {
+        //     httpOnly: true,
+        //     sameSite: "lax", // works on HTTP
+        //     path: "/",
+        //     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+        // };
+
         const cookieOptions = {
             httpOnly: true,
-            sameSite: "lax", // works on HTTP
+            secure: true,               // REQUIRED on VPS
+            sameSite: "none",           // REQUIRED for cross-site
             path: "/",
-            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+            domain: "https://www.pointaustralia.com.au",     // 🔴 MUST be parent domain
+            maxAge: 7 * 24 * 60 * 60 * 1000,
         };
-
         return res
             .cookie("accessToken", accessToken, cookieOptions)
             .cookie("refreshToken", refreshToken, cookieOptions)
