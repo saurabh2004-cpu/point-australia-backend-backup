@@ -158,12 +158,12 @@ const login = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Error generating tokens"));
         }
 
-        const cookieOptions = {
-            httpOnly: true,
-            sameSite: "lax", // works on HTTP
-            path: "/",
-            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-        };
+        // const cookieOptions = {
+        //     httpOnly: true,
+        //     sameSite: "lax", // works on HTTP
+        //     path: "/",
+        //     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+        // };
 
         const cookieOptions = {
             httpOnly: true,
