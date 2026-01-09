@@ -165,14 +165,14 @@ const login = async (req, res) => {
             maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
         };
 
-        // const cookieOptions = {
-        //     httpOnly: true,
-        //     secure: true,
-        //     sameSite: "none",
-        //     path: "/",
-        //     domain: ".pointaustralia.com.au",
-        //     maxAge: 7 * 24 * 60 * 60 * 1000,
-        // };
+        const cookieOptions = {
+            httpOnly: true,
+            secure: true,
+            sameSite: "none",
+            path: "/",
+            domain: ".pointaustralia.com.au",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+        };
 
         return res
             .cookie("accessToken", accessToken, cookieOptions)
@@ -202,14 +202,14 @@ const logout = async (req, res) => {
         //     sameSite: "none"
         // };
 
-        // const options = {
-        //     httpOnly: true,
-        //     secure: true,
-        //     sameSite: "none",
-        //     path: "/",
-        //     domain: ".pointaustralia.com.au",
-        //     maxAge: 7 * 24 * 60 * 60 * 1000,
-        // };
+        const options = {
+            httpOnly: true,
+            secure: true,
+            sameSite: "none",
+            path: "/",
+            domain: ".pointaustralia.com.au",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+        };
         return res
             .status(200)
             .clearCookie("accessToken", options)
