@@ -905,7 +905,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                 }
             ]);
 
-        console.log("car in paginated.cartItems", cart.cartItems)
+        // console.log("car in paginated.cartItemss", cart)
 
         if (!cart) {
             return res.json(new ApiResponse(200, {
@@ -947,6 +947,9 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         const stockExceededItems = [];
 
         cartItems.forEach(item => {
+
+            // console.log("cart item amount =", item.amount);
+
             const itemQuantity = item.packQuentity * item.unitsQuantity;
             const itemSubtotal = itemQuantity * item.amount;
 
@@ -996,11 +999,15 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                     });
                 }
 
+
+
                 if (item.product.commerceCategoriesOne[0] && item.product.commerceCategoriesOne[0]._id) {
                     brand = item.product.commerceCategoriesOne[0];
                     brandId = brand._id.toString();
                     brandName = brand.name || "Unknown Brand";
                 }
+
+
 
                 // Calculate tax for products
                 if (item.product.taxable && item.product.taxPercentages > 0) {
@@ -1016,6 +1023,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }
             // For product groups
             else if (item.productGroup && item.productGroup._id) {
+
+                console.log("ittemm group", item)
                 // For product groups, we need to check each product in the group
                 let groupOutOfStock = false;
                 let groupStockExceeded = false;
@@ -1064,8 +1073,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
                     });
                 }
 
-                if (item.productGroup.commerceCategoriesOne && item.productGroup.commerceCategoriesOne._id) {
-                    brand = item.productGroup.commerceCategoriesOne;
+                if (item.productGroup.commerceCategoriesOne && item.productGroup.commerceCategoriesOne[0]._id) {
+                    brand = item.productGroup.commerceCategoriesOne[0];
                     brandId = brand._id.toString();
                     brandName = brand.name || "Unknown Brand";
                 }
@@ -1098,6 +1107,9 @@ const getPaginatedCartByCustomerId = async (req, res) => {
 
                 // Update brand-wise totals only if brandId exists
                 if (brandId && brandWiseTotals[brandId]) {
+
+
+
                     brandWiseTotals[brandId].totalAmount += itemSubtotal;
                     brandWiseTotals[brandId].totalQuantity += itemQuantity;
                     brandWiseTotals[brandId].totalItems += 1;
@@ -1111,6 +1123,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         }
 
         const grandTotal = totalAmount + totalTax;
+
 
         // Convert brandWiseTotals object to array
         const brandWiseTotalsArray = Object.values(brandWiseTotals).map(brand => ({
