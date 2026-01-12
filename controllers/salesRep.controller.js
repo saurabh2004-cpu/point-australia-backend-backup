@@ -424,10 +424,19 @@ export const getCurrentUser = async (req, res) => {
         user.refreshToken = refreshToken;
         await user.save({ validateBeforeSave: false });
 
+        // const cookieOptions = {
+        //     httpOnly: true,
+        //     sameSite: "lax", // works on HTTP
+        //     path: "/",
+        // };
+
         const cookieOptions = {
             httpOnly: true,
-            sameSite: "lax", // works on HTTP
+            secure: true,
+            sameSite: "none",
             path: "/",
+            domain: ".pointaustralia.com.au",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
         };
 
         res
