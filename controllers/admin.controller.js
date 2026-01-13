@@ -57,7 +57,7 @@ const signup = async (req, res) => {
         throw new ApiError(500, err.message)
     }
 };
-
+// new changes
 //2. login
 const loginAdmin = async (req, res) => {
     const { email, password } = req.body
