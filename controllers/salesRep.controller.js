@@ -435,7 +435,7 @@ export const getCurrentUser = async (req, res) => {
             secure: true,
             sameSite: "none",
             path: "/",
-            domain: ".pointaustralia.com.au",
+            domain: ".ppiaustralia.com.au",
             maxAge: 7 * 24 * 60 * 60 * 1000,
         };
 
