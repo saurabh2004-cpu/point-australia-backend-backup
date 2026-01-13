@@ -96,7 +96,7 @@ const loginAdmin = async (req, res) => {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production', // true in production, false in development
         sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-        domain: process.env.NODE_ENV === 'production' ? '.thesocio.in' : undefined,
+        domain: process.env.NODE_ENV === 'production' ? '.pointaustralia.com.au' : undefined,
         maxAge: 6 * 60 * 60 * 1000 // 6 hours
     }
 
@@ -129,9 +129,17 @@ const logout = async (req, res) => {
                 new: true
             }
         )
+        // const options = {
+        //     httpOnly: true,
+        //     secure: true,
+        // }
+
         const options = {
             httpOnly: true,
-            secure: true,
+            secure: process.env.NODE_ENV === 'production', // true in production, false in development
+            sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+            domain: process.env.NODE_ENV === 'production' ? '.pointaustralia.com.au' : undefined,
+            maxAge: 6 * 60 * 60 * 1000 // 6 hours
         }
 
         return res
