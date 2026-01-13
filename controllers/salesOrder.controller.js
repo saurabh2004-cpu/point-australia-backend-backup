@@ -3607,29 +3607,31 @@ const PAGE_WIDTH = 620;
 const PAGE_HEIGHT = 842;
 const MARGIN = 30;
 
-function renderHeader(doc, order) {
+function renderHeader(doc, order, logoBuffer) {
     const startY = MARGIN;
 
     // Left Column - Logo and Company Info
     const leftColX = MARGIN;
 
     // Logo section (POINT australia + badges)
-    doc.fontSize(28).font("Helvetica-Bold").fillColor("#4B5FA8").text("POINT", leftColX, startY);
-    doc.fontSize(16).fillColor("#000000").text("australia", leftColX + 70, startY + 10);
+    // doc.fontSize(28).font("Helvetica-Bold").fillColor("#4B5FA8").text("POINT", leftColX, startY);
+    // doc.fontSize(16).fillColor("#000000").text("australia", leftColX + 70, startY + 10);
+
+    doc.image(logoBuffer, leftColX, startY, { width: 110, height: 45 });
 
     // Brand badges
-    const badgeY = startY + 45;
-    const badges = [
-        { text: "MATADOR", bg: "#1E4D7B", color: "#FFFFFF", x: leftColX },
-        { text: "AVEDA", bg: "#7FC8E8", color: "#000000", x: leftColX + 55 },
-        { text: "Balmain", bg: "#E91E8C", color: "#FFFFFF", x: leftColX + 110 },
-    ];
+    // const badgeY = startY + 45;
+    // const badges = [
+    //     { text: "MATADOR", bg: "#1E4D7B", color: "#FFFFFF", x: leftColX },
+    //     { text: "AVEDA", bg: "#7FC8E8", color: "#000000", x: leftColX + 55 },
+    //     { text: "Balmain", bg: "#E91E8C", color: "#FFFFFF", x: leftColX + 110 },
+    // ];
 
-    badges.forEach((b) => {
-        doc.rect(b.x, badgeY, 50, 16).fill(b.bg);
-        doc.font("Helvetica-Bold").fontSize(7).fillColor(b.color);
-        doc.text(b.text, b.x + 3, badgeY + 5, { width: 44, align: "center" });
-    });
+    // badges.forEach((b) => {
+    //     doc.rect(b.x, badgeY, 50, 16).fill(b.bg);
+    //     doc.font("Helvetica-Bold").fontSize(7).fillColor(b.color);
+    //     doc.text(b.text, b.x + 3, badgeY + 5, { width: 44, align: "center" });
+    // });
 
     // Middle Column - Company Details
     const midColX = leftColX + 180;
@@ -3654,7 +3656,7 @@ function renderHeader(doc, order) {
     });
 
     // Right Column - Sales Order Info
-    const rightColX = PAGE_WIDTH - MARGIN - 130;
+    const rightColX = PAGE_WIDTH - MARGIN - 160;
     doc.font("Helvetica-Bold").fontSize(16).fillColor("#000000");
     doc.text("SALES ORDER", rightColX, startY);
 
@@ -3774,7 +3776,7 @@ function renderTableRows(doc, items, startY) {
     return y;
 }
 
-function renderTotalsAndPayment(doc, order, y) {
+function renderTotalsAndPayment(doc, order, totalDiscountAmount, y) {
     const startY = y + 20;
 
     // Payment info section
@@ -3825,17 +3827,17 @@ function renderTotalsAndPayment(doc, order, y) {
 
     // Discount Total
     doc.text("Discount Total", totalsX - 80, totalsY);
-    doc.text(`$${Number(order.discountAmount || 0).toFixed(2)}`, totalsX + 20, totalsY, { width: 80, align: "right" });
+    doc.text(`$${totalDiscountAmount || 0} `, totalsX + 20, totalsY, { width: 80, align: "right" });
     totalsY += 12;
 
     // GST
     doc.text("GST", totalsX - 80, totalsY);
-    doc.text(`$${Number(order.taxAmount || 0).toFixed(2)}`, totalsX + 20, totalsY, { width: 80, align: "right" });
+    doc.text(`$${Number(order.taxAmount || 0).toFixed(2)} `, totalsX + 20, totalsY, { width: 80, align: "right" });
     totalsY += 12;
 
     // Freight
     doc.text("Freight", totalsX - 80, totalsY);
-    doc.text(`$${Number(order.shippingRate || 0).toFixed(2)}`, totalsX + 20, totalsY, { width: 80, align: "right" });
+    doc.text(`$${Number(order.shippingRate || 0).toFixed(2)} `, totalsX + 20, totalsY, { width: 80, align: "right" });
     totalsY += 12;
 
     // Line
@@ -3845,7 +3847,7 @@ function renderTotalsAndPayment(doc, order, y) {
     // Total
     doc.font("Helvetica-Bold").fontSize(10);
     doc.text("Total", totalsX - 80, totalsY);
-    doc.text(`$${Number(order.totalAmount || 0).toFixed(2)}`, totalsX + 20, totalsY, { width: 80, align: "right" });
+    doc.text(`$${Number(order.totalAmount || 0).toFixed(2)} `, totalsX + 20, totalsY, { width: 80, align: "right" });
 }
 
 const downloadSalesOrderPdf = async (req, res) => {
@@ -3895,12 +3897,47 @@ const downloadSalesOrderPdf = async (req, res) => {
         }
 
         const firstOrder = salesOrders[0];
-        const totalOriginalPrice = salesOrders.reduce((total, item) => Number((item.amount - (item.amount * item.discountPercentages / 100)) * item.packQuantity * item.unitsQuantity || 0));
-        const priceAfterDiscount = salesOrders.reduce((total, item) => item.amount * item.packQuantity * item.unitsQuantity || 0);
-        const totalDicountedPrice = totalOriginalPrice - priceAfterDiscount;
 
-        // console.log("")
+        let totalOriginalPrice = 0;
+        let totalAfterDiscount = 0;
 
+        salesOrders.forEach(item => {
+            const qty = Number(item.unitsQuantity || 0);
+            const packQty = Number(item.packQuantity || 12);
+            const amount = Number(item.amount || 0);
+            const discountPerc = Number(item.discountPercentages || 0);
+            const discountType = item.discountType;
+
+            if (discountType !== 'Compare Price') {
+                // Regular discount: amount is the price, apply discount percentage
+                const discountedItemTotal = amount * packQty * qty;
+                const originalItemTotal = (amount - (amount * discountPerc / 100)) * packQty * qty;
+
+                totalOriginalPrice += originalItemTotal;
+                totalAfterDiscount += discountedItemTotal;
+            } else {
+                // Compare Price: amount is discounted price, discountPercentages is original price
+                if (discountPerc <= 0) {
+                    const itemTotal = amount * packQty * qty;
+                    totalOriginalPrice += itemTotal;
+                    totalAfterDiscount += itemTotal;
+                } else {
+                    const discountedTotal = amount * packQty * qty;
+                    const originalTotal = discountPerc * packQty * qty;
+
+                    totalOriginalPrice += originalTotal;
+                    totalAfterDiscount += discountedTotal;
+                }
+            }
+        });
+
+        const totalDiscountAmount = totalOriginalPrice - totalAfterDiscount;
+
+        console.log("totalOriginalPrice", totalOriginalPrice);
+        console.log("totalAfterDiscount", totalAfterDiscount);
+        console.log("totalDiscountAmount", totalDiscountAmount);
+
+        console.log("first order", firstOrder)
 
         const order = {
             documentNumber: firstOrder.documentNumber,
@@ -3923,8 +3960,8 @@ const downloadSalesOrderPdf = async (req, res) => {
                 amount: Number(item.amount || 0),
                 discount: Number(item.discountPercentages || 0),
                 discountType: item.discountType || "N/A",
-
-            }))
+            })),
+            shippingRate: Number(firstOrder.shippingRate || 0),
         };
 
         const doc = new PDFDocument({ size: "A4", margin: MARGIN });
@@ -3934,14 +3971,27 @@ const downloadSalesOrderPdf = async (req, res) => {
 
         doc.pipe(res);
 
-        renderHeader(doc, order);
+        let logoBuffer = null;
+        try {
+            const logoPath = path.join(__dirname, '../public/point-austrelia-logo.png');
+            // Check if file exists
+            if (fs.existsSync(logoPath)) {
+                logoBuffer = fs.readFileSync(logoPath);
+            } else {
+                console.warn('Logo file not found:', logoPath);
+            }
+        } catch (error) {
+            console.error('Error reading logo file:', error);
+        }
+
+        renderHeader(doc, order, logoBuffer);
         renderShipTo(doc, order);
 
         const tableTop = MARGIN + 160;
         renderTableHeader(doc, tableTop);
 
         const endY = renderTableRows(doc, order.items, tableTop + 22);
-        renderTotalsAndPayment(doc, order, endY);
+        renderTotalsAndPayment(doc, order, totalDiscountAmount.toFixed(2), endY);
 
         doc.end();
     } catch (err) {
