@@ -1124,7 +1124,7 @@ const createBulkSalesOrder = async (req, res) => {
                     productGroups: items.filter(i => i.productGroup).length,
                     totalOrders: savedOrders.length
                 },
-                items: items,
+                items: salesOrders,
             })
         ).catch(err => console.error('Email error:', err));
 

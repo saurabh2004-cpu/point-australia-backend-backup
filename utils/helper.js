@@ -507,7 +507,8 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
 
     // Calculate discount (if totalAmount doesn't match subTotal + shipping + tax, there's a discount)
     const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
-    const discountAmount = calculatedTotal - totalAmount;
+    const discountAmount = orderDetails.items.reduce((total, item) => total + item.totalDiscount, 0);
+    console.log("discount amount ",discountAmount)
 
     return `
 <!DOCTYPE html>
@@ -582,6 +583,15 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
               </td>
               <td style="min-width:80px;">
                 <span style="color:#4d5256; font-size:14px;">$${orderSubtotal.toFixed(2)}</span>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:5px 20px 5px 0; text-align:right;">
+                <span style="color:#81878c; font-size:12px;">Total Discount:</span>
+              </td>
+              <td style="min-width:80px;">
+                <span style="color:#4d5256; font-size:14px;">$${Number(discountAmount).toFixed(2)}</span>
               </td>
             </tr>
 
@@ -787,7 +797,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
 //       <tr>
 //         <td align="center">
 //           <table border="0" cellpadding="0" cellspacing="0" style="font-family:'Open Sans',sans-serif; line-height:16px; margin:7px 0;">
-            
+
 //             <tr>
 //               <td style="padding:5px 20px 5px 0; text-align:right;">
 //                 <span style="color:#81878c; font-size:12px;">Subtotal:</span>
@@ -797,7 +807,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
 //               </td>
 //             </tr>
 
-           
+
 
 //             <tr>
 //               <td style="padding:5px 20px 5px 0; text-align:right;">
@@ -829,7 +839,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
 //           </table>
 //         </td>
 //       </tr>
-      
+
 //     </table>
 //   </td>
 // </tr>
