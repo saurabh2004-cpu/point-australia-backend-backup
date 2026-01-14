@@ -7,12 +7,31 @@ import { buildHtmlTemplateContactUs, sendMail } from '../utils/helper.js';
 // Create new contact us entry
 const createContactUs = async (req, res) => {
 
-    const isHuman = await verifyCaptcha(req.body.captchaToken)
+    const { captchaToken } = req.body
 
-    if (!isHuman) {
-        return res.status(400).json({
-            statusCode: 400,
-            message: "reCAPTCHA verification failed",
+    if (!captchaToken) {
+        return res.status(400).json({ message: "Captcha token missing" })
+    }
+
+    // Verify captcha
+    const googleResponse = await axios.post(
+        "https://www.google.com/recaptcha/api/siteverify",
+        null,
+        {
+            params: {
+                secret: process.env.RECAPTCHA_SECRET_KEY,
+                response: captchaToken,
+            },
+        }
+    )
+
+    const { success, score } = googleResponse.data
+
+    //  IMPORTANT: score check
+    if (!success || score < 0.5) {
+        return res.status(403).json({
+            message: "Failed captcha verification",
+            score,
         })
     }
 
