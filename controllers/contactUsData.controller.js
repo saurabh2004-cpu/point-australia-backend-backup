@@ -6,6 +6,16 @@ import { buildHtmlTemplateContactUs, sendMail } from '../utils/helper.js';
 
 // Create new contact us entry
 const createContactUs = async (req, res) => {
+
+    const isHuman = await verifyCaptcha(req.body.captchaToken)
+
+    if (!isHuman) {
+        return res.status(400).json({
+            statusCode: 400,
+            message: "reCAPTCHA verification failed",
+        })
+    }
+
     try {
         const { FullName, Company, Email, PhoneNumber, Address, Message } = req.body;
 

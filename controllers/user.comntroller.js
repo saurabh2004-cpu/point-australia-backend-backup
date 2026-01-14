@@ -211,13 +211,13 @@ const logout = async (req, res) => {
         //     sameSite: "none"
         // };
 
-         const options = {
+        const options = {
             httpOnly: true,
             secure: true,
             sameSite: "none",
             path: "/",
             domain: ".pointaustralia.com.au",
-           maxAge: 7 * 24 * 60 * 60 * 1000,
+            maxAge: 7 * 24 * 60 * 60 * 1000,
         };
 
 

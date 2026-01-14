@@ -1116,7 +1116,7 @@ const createBulkSalesOrder = async (req, res) => {
             'Sales Order Created',
             customerDoc.customerEmail,
             buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
-                documentNumber, customerName, salesChannel, date,
+                documentNumber, customerName: customerDoc.customerName, salesChannel, date,
                 trackingNumber, customerPO, shippingAddress,
                 billingAddress, comments,
                 summary: {
@@ -3415,14 +3415,27 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
 
+        console.log("Start date:", startDate, "End date:", endDate);
+
         let query = {};
         if (startDate || endDate) {
+            // Since date is stored as String in your schema, we need to query differently
             query.date = {};
-            if (startDate) query.date.$gte = new Date(startDate);
-            if (endDate) query.date.$lte = new Date(endDate);
+            if (startDate) {
+                // Convert startDate to string format that matches your date field
+                const startDateStr = new Date(startDate).toISOString().split('T')[0];
+                query.date.$gte = startDateStr;
+            }
+            if (endDate) {
+                // Convert endDate to string format that matches your date field
+                const endDateStr = new Date(endDate).toISOString().split('T')[0];
+                query.date.$lte = endDateStr;
+            }
         }
 
         const salesOrders = await SalesOrder.find(query).sort({ date: -1 });
+
+        console.log(`Found ${salesOrders.length} sales orders`);
 
         if (salesOrders.length === 0) {
             return res.json(new ApiResponse(404, null, "No sales orders found"));
@@ -3436,11 +3449,11 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
         // Prepare CSV content with the exact same structure
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
 
-
         // Add data rows
         for (const order of salesOrders) {
+            // Create row with correct column mapping
             const row = [
-                order.date,
+                order.date || '',
                 order.documentNumber || '',
                 order.customerNumber || '',
                 order.customerName || '',
@@ -3449,13 +3462,22 @@ const exportSalesOrdersByDateFrame = async (req, res) => {
                 formatAddress(order.shippingAddress),
                 formatAddress(order.billingAddress, 'billing'),
                 order.customerPO || '',
-                order.customerPO || '',
                 order.itemSku || '',
                 // Convert pack quantity back to descriptive format
-                order.packQuantity === 1 ? 'Each' : `Pack of ${order.packQuantity}`,
+                // Since packQuantity is stored as String, convert to number first
+                order.packQuantity === '1' ? 'Each' : `Pack of ${order.packQuantity}`,
                 order.unitsQuantity || '',
                 order.totalAmount ? `${order.totalAmount.toFixed(2)} ` : '0.00 ' // Add space after amount like in CSV
             ];
+
+            // Log the first order for debugging
+            if (salesOrders.indexOf(order) === 0) {
+                console.log("First order data:");
+                console.log("Date:", order.date);
+                console.log("Document Number:", order.documentNumber);
+                console.log("Row length:", row.length);
+                console.log("Row:", row);
+            }
 
             // Escape fields that contain commas by wrapping in quotes
             const escapedRow = row.map(field => {

@@ -508,7 +508,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     // Calculate discount (if totalAmount doesn't match subTotal + shipping + tax, there's a discount)
     const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
     const discountAmount = orderDetails.items.reduce((total, item) => total + item.totalDiscount, 0);
-    console.log("discount amount ",discountAmount)
+    console.log("discount amount ", discountAmount)
 
     return `
 <!DOCTYPE html>
@@ -1798,6 +1798,23 @@ const sendRsetPasswordEMailToAllCustomers = async (email, subject, htmlTemplate)
     }
 }
 
+const verifyCaptcha = async (token) => {
+    const secret = process.env.RECAPTCHA_SECRET_KEY
+
+    const response = await axios.post(
+        "https://www.google.com/recaptcha/api/siteverify",
+        null,
+        {
+            params: {
+                secret,
+                response: token,
+            },
+        }
+    )
+
+    return response.data.success
+}
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -1816,5 +1833,6 @@ export {
     buildHtmlTemplateContactUs,
     formatAddress,
     buildHtmlTemplateForResendEmailToAll,
-    sendRsetPasswordEMailToAllCustomers
+    sendRsetPasswordEMailToAllCustomers,
+    verifyCaptcha
 }
