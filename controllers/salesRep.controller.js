@@ -440,8 +440,8 @@ export const getCurrentUser = async (req, res) => {
         };
 
         res
-            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
-            // .cookie("refreshToken", refreshToken, cookieOptions)
+            // .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User fetched successfully"));
     } catch (err) {
         throw new ApiError(500, err.message);
