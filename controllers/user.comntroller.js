@@ -171,19 +171,21 @@ const login = async (req, res) => {
         //     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
         // };
 
-        // const cookieOptions = {
-        //     httpOnly: true,
-        //     secure: true,
-        //     sameSite: "none",
-        //     path: "/",
-        //     domain: ".ppiaustralia.com.au",
-        //     maxAge: 7 * 24 * 60 * 60 * 1000,
-        // };
+        const cookieOptions = {
+            httpOnly: true,
+            secure: true,
+            sameSite: "none",
+            path: "/",
+            domain: ".pointaustralia.com.au",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+        };
 
 
         return res
-            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
-            .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
+            // .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            // .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
+            .cookie("accessToken", accessToken, cookieOptions)
+            .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User logged in successfully"));
 
     } catch (err) {
@@ -209,19 +211,20 @@ const logout = async (req, res) => {
         //     sameSite: "none"
         // };
 
-        // const options = {
-        //     httpOnly: true,
-        //     secure: true,
-        //     sameSite: "none",
-        //     path: "/",
-        //     domain: ".ppiaustralia.com.au",
-        //     maxAge: 7 * 24 * 60 * 60 * 1000,
-        // };
+         const options = {
+            httpOnly: true,
+            secure: true,
+            sameSite: "none",
+            path: "/",
+            domain: ".pointaustralia.com.au",
+           maxAge: 7 * 24 * 60 * 60 * 1000,
+        };
 
 
         return res
             .status(200)
-            .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
+            // .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
+            .clearCookie("accessToken", options)
             .json(new ApiResponse(200, null, "User logged out successfully"));
 
     } catch (err) {
