@@ -2,6 +2,7 @@ import ContactUsData from '../models/contactUsData.schema.js';
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import { buildHtmlTemplateContactUs, sendMail } from '../utils/helper.js';
+import axios from 'axios';
 
 
 // Create new contact us entry
