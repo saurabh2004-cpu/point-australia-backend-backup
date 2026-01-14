@@ -78,7 +78,8 @@ const addToCart = async (req, res) => {
         packType,
         amount,
         discountType,
-        discountPercentages
+        discountPercentages,
+        originalAmount
     } = req.body;
 
 
@@ -118,7 +119,8 @@ const addToCart = async (req, res) => {
                         packType,
                         amount,
                         discountType: discountType || "",
-                        discountPercentages: discountPercentages || 0
+                        discountPercentages: discountPercentages || 0,
+                        originalAmount: originalAmount || 0
                     }
                 ]
             });

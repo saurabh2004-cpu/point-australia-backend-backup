@@ -2830,12 +2830,41 @@ const getLatestCustomerId = async (req, res) => {
             .select('customerId createdAt')
             .lean();
 
+        let customerId = 'CUS50000';
+
+        // Get the highest customerId, not latest created
+        const latestUser = await User.findOne({
+            customerId: { $regex: /^CUS\d+$/ }
+        })
+            .sort({ customerId: -1 })
+            .select('customerId')
+            .lean();
+
+        if (latestUser?.customerId) {
+            customerId = latestUser.customerId;
+        }
+
+        const prefixMatch = customerId.match(/[A-Za-z]+/);
+        const numberMatch = customerId.match(/\d+/);
+
+        const prefix = prefixMatch ? prefixMatch[0] : 'CUS';
+        let numberPart = numberMatch ? parseInt(numberMatch[0], 10) : 50000;
+
+        // Force minimum
+        if (numberPart < 50000) {
+            numberPart = 50000;
+        }
+
+        const newCustomerId =
+            prefix + String(numberPart ).padStart(numberMatch?.[0].length || 5, '0');
+
+
         if (!customer) {
             return res.json(new ApiResponse(200, null, "No sales orders found"));
         }
 
         res.json(new ApiResponse(200, {
-            customerId: customer.customerId,
+            customerId: newCustomerId,
             createdAt: customer.createdAt
         }, "Latest customer id retrieved successfully"));
 

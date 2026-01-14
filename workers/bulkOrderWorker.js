@@ -387,6 +387,12 @@ const buildOrders = () => {
 
     // Build order objects for each item
     const orders = items.map((item, index) => {
+
+        // console.log("item in worker")
+        // console.log("item,discount", item.totalDiscount)
+
+        // return
+
         try {
             // Base order structure common to all orders
             const baseOrder = {
@@ -414,7 +420,8 @@ const buildOrders = () => {
                 discountPercentages: item.discountPercentages || 0,
                 taxable: item.taxable || false,
                 taxPercentages: item.taxPercentage || 0,
-                creditCard: baseData.creditCard || {} // ADD CARD DATA HERE
+                creditCard: baseData.creditCard || {}, // ADD CARD DATA HERE
+                totalDiscount: item.eachPrice - item.amount
             };
 
             // Check if this is a product group order

@@ -2603,77 +2603,246 @@ const searchProducts = async (req, res) => {
             limit = 10
         } = req.query;
 
-        const searchTerm = searchQuery?.trim();
+        let searchTerm = searchQuery?.toString().trim() || '';
+        console.log("search quer:", searchQuery)
         const pageNumber = parseInt(page);
         const limitNumber = parseInt(limit);
-        const skip = (pageNumber - 1) * limitNumber;
 
-        // Build match conditions
-        const matchConditions = [
-            { inactive: { $ne: true } },
-            // { displayInWebsite: { $ne: false } }
-        ];
+        // Start building the query object
+        const query = {
+            inactive: { $ne: true }
+        };
 
         // Add search condition if search query exists
         if (searchTerm) {
-            matchConditions.push({
-                $or: [
-                    {
-                        ProductName: {
-                            $regex: searchTerm,
-                            $options: 'i'
-                        }
-                    },
-                    {
-                        sku: {
-                            $regex: searchTerm,
-                            $options: 'i'
-                        }
-                    },
+            console.log("Searching for:", searchTerm);
 
-                ]
-            });
+            // Clean and prepare the search term
+            const cleanedSearchTerm = searchTerm
+                .toLowerCase()
+                .replace(/\s+/g, ' ') // Normalize multiple spaces
+                .trim();
+
+            // Generate search variations based on the search term
+            const generateSearchVariations = (term) => {
+                const variations = new Set();
+
+                // 1. Exact match (case-insensitive)
+                variations.add(term);
+
+                // 2. If term contains hyphen, add variations
+                if (term.includes('-')) {
+                    // Replace hyphen with space
+                    variations.add(term.replace(/-/g, ' '));
+                    // Remove hyphen completely
+                    variations.add(term.replace(/-/g, ''));
+                }
+
+                // 3. If term contains space, add hyphen variation
+                if (term.includes(' ')) {
+                    variations.add(term.replace(/\s+/g, '-'));
+                }
+
+                return Array.from(variations).filter(v => v.length >= 2);
+            };
+
+            const variations = generateSearchVariations(cleanedSearchTerm);
+            console.log("Search variations:", variations);
+
+            if (variations.length > 0) {
+                // Build more precise regex patterns
+                const regexPatterns = variations.map(term => {
+                    // Escape regex special characters
+                    const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    // Use word boundaries for more precise matching
+                    // This ensures "wd" doesn't match "wood" or "sword"
+                    return `\\b${escapedTerm}\\b`;
+                });
+
+                // Combine patterns with OR
+                const combinedPattern = regexPatterns.join('|');
+
+                console.log("Regex pattern:", combinedPattern);
+
+                // Use $and with $or for more precise searching
+                query.$and = [
+                    {
+                        $or: [
+                            {
+                                ProductName: {
+                                    $regex: combinedPattern,
+                                    $options: 'i'
+                                }
+                            },
+                            {
+                                sku: {
+                                    $regex: combinedPattern,
+                                    $options: 'i'
+                                }
+                            }
+                        ]
+                    }
+                ];
+
+                // Also try without word boundaries for shorter terms
+                if (cleanedSearchTerm.length <= 3) {
+                    const simplePatterns = variations.map(term =>
+                        term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                    );
+                    const simpleCombinedPattern = simplePatterns.join('|');
+
+                    // Add this as an alternative condition
+                    query.$and[0].$or.push(
+                        {
+                            ProductName: {
+                                $regex: `^${simpleCombinedPattern}`,
+                                $options: 'i'
+                            }
+                        },
+                        {
+                            sku: {
+                                $regex: `^${simpleCombinedPattern}`,
+                                $options: 'i'
+                            }
+                        }
+                    );
+                }
+            }
         }
 
         // Add brand filter
         if (brand && mongoose.Types.ObjectId.isValid(brand)) {
-            matchConditions.push({
+            if (!query.$and) query.$and = [];
+            query.$and.push({
                 commerceCategoriesOne: new mongoose.Types.ObjectId(brand)
             });
         }
 
         // Add category filter
         if (category && mongoose.Types.ObjectId.isValid(category)) {
-            matchConditions.push({
+            if (!query.$and) query.$and = [];
+            query.$and.push({
                 commerceCategoriesTwo: new mongoose.Types.ObjectId(category)
             });
         }
 
         // Add price range filter
-        const priceConditions = [];
-        if (minPrice) {
-            priceConditions.push({ eachPrice: { $gte: parseFloat(minPrice) } });
-        }
-        if (maxPrice) {
-            priceConditions.push({ eachPrice: { $lte: parseFloat(maxPrice) } });
-        }
-        if (priceConditions.length > 0) {
-            matchConditions.push({
-                $and: priceConditions
-            });
+        if (minPrice || maxPrice) {
+            if (!query.$and) query.$and = [];
+            const priceCondition = {};
+            if (minPrice) priceCondition.$gte = parseFloat(minPrice);
+            if (maxPrice) priceCondition.$lte = parseFloat(maxPrice);
+            query.$and.push({ eachPrice: priceCondition });
         }
 
         // Add stock filter
         if (inStock === 'true') {
-            matchConditions.push({ stockLevel: { $gt: 0 } });
+            if (!query.$and) query.$and = [];
+            query.$and.push({ stockLevel: { $gt: 0 } });
         }
 
-        const aggregationPipeline = [
-            {
-                $match: {
-                    $and: matchConditions
+        // If no search term but we have filters, adjust query structure
+        if (!searchTerm && query.$and) {
+            // Remove the unnecessary $and wrapper
+            const baseQuery = { inactive: { $ne: true } };
+            query.$and.forEach(condition => {
+                Object.assign(baseQuery, condition);
+            });
+            // Replace query with simplified version
+            Object.keys(query).forEach(key => delete query[key]);
+            Object.assign(query, baseQuery);
+        }
+
+        console.log("Final Query:", JSON.stringify(query, null, 2));
+
+        // Test with a simpler approach first for debugging
+        let result;
+        if (searchTerm) {
+            // Try exact match first
+            const exactMatchQuery = {
+                inactive: { $ne: true },
+                $or: [
+                    { ProductName: new RegExp(`^${searchTerm}$`, 'i') },
+                    { sku: new RegExp(`^${searchTerm}$`, 'i') }
+                ]
+            };
+
+            const exactResults = await Product.countDocuments(exactMatchQuery);
+            console.log("Exact match count:", exactResults);
+
+            // If no exact matches, use the main query
+            if (exactResults === 0) {
+                result = await Product.aggregatePaginate(
+                    Product.aggregate([{ $match: query }]),
+                    { page: pageNumber, limit: limitNumber }
+                );
+            } else {
+                // Use exact match for better precision
+                result = await Product.aggregatePaginate(
+                    Product.aggregate([{ $match: exactMatchQuery }]),
+                    { page: pageNumber, limit: limitNumber }
+                );
+            }
+        } else {
+            // No search term, just filters
+            result = await Product.aggregatePaginate(
+                Product.aggregate([{ $match: query }]),
+                { page: pageNumber, limit: limitNumber }
+            );
+        }
+
+        // If still no results with the main query, try a more specific approach
+        if (result.totalDocs === 0 && searchTerm) {
+            console.log("Trying phrase-based search...");
+
+            // Split into words and search for the phrase
+            const words = searchTerm.split(/[-\s]+/).filter(w => w.length > 1);
+
+            if (words.length > 1) {
+                // Search for the exact phrase (with variations)
+                const phraseVariations = [
+                    words.join('-'),
+                    words.join(' '),
+                    words.join('')
+                ];
+
+                const phrasePatterns = phraseVariations.map(phrase => {
+                    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    return `\\b${escaped}\\b`;
+                });
+
+                const phraseQuery = {
+                    inactive: { $ne: true },
+                    $or: [
+                        {
+                            ProductName: {
+                                $regex: phrasePatterns.join('|'),
+                                $options: 'i'
+                            }
+                        },
+                        {
+                            sku: {
+                                $regex: phrasePatterns.join('|'),
+                                $options: 'i'
+                            }
+                        }
+                    ]
+                };
+
+                const phraseResult = await Product.aggregatePaginate(
+                    Product.aggregate([{ $match: phraseQuery }]),
+                    { page: pageNumber, limit: limitNumber }
+                );
+
+                if (phraseResult.totalDocs > 0) {
+                    result = phraseResult;
                 }
-            },
+            }
+        }
+
+        // Build aggregation pipeline for results
+        const aggregationPipeline = [
+            { $match: query },
             {
                 $lookup: {
                     from: 'brands',
@@ -2716,10 +2885,10 @@ const searchProducts = async (req, res) => {
             },
             {
                 $lookup: {
-                    from: 'itembadges', // Collection name is usually lowercase and pluralized
+                    from: 'itembadges',
                     localField: 'badge',
                     foreignField: '_id',
-                    as: 'badgeInfo' // Use a different name to avoid conflict
+                    as: 'badgeInfo'
                 }
             },
             {
@@ -2728,7 +2897,7 @@ const searchProducts = async (req, res) => {
                     category: { $arrayElemAt: ['$category', 0] },
                     subcategory: { $arrayElemAt: ['$subcategory', 0] },
                     subcategoryTwo: { $arrayElemAt: ['$subcategoryTwo', 0] },
-                    badge: { $arrayElemAt: ['$badgeInfo', 0] } // Map badgeInfo to badge
+                    badge: { $arrayElemAt: ['$badgeInfo', 0] }
                 }
             },
             {
@@ -2752,7 +2921,7 @@ const searchProducts = async (req, res) => {
                     taxPercentages: 1,
                     comparePrice: 1,
                     pricingGroup: 1,
-                    badge: { // Include all badge fields
+                    badge: {
                         _id: '$badge._id',
                         name: '$badge.name',
                         backgroundColor: '$badge.backgroundColor',
@@ -2787,22 +2956,29 @@ const searchProducts = async (req, res) => {
             },
             {
                 $sort: {
-                    ProductName: 1
+                    // Sort by relevance: exact matches first, then partial matches
+                    [searchTerm ? {
+                        $cond: {
+                            if: { $regexMatch: { input: "$ProductName", regex: new RegExp(`^${searchTerm}$`, 'i') } },
+                            then: 0,
+                            else: 1
+                        }
+                    } : 'ProductName']: 1
                 }
             }
         ];
 
-        const options = {
-            page: pageNumber,
-            limit: limitNumber
-        };
+        // Use aggregation pipeline if we have results
+        if (result.totalDocs > 0) {
+            const pipelineResult = await Product.aggregate(aggregationPipeline)
+                // .skip(skip)
+                .limit(limitNumber)
+                .exec();
 
-        const result = await Product.aggregatePaginate(
-            Product.aggregate(aggregationPipeline),
-            options
-        );
+            result.docs = pipelineResult;
+        }
 
-        // Attach S3 URLs to search results
+        // Process results (your existing image URL processing code)
         const productsWithImageUrls = await Promise.all(
             result.docs.map(async (product) => {
                 const obj = { ...product };
@@ -2825,38 +3001,33 @@ const searchProducts = async (req, res) => {
                     obj.allImages = [];
                 }
 
-
-
                 return obj;
             })
         );
 
         const productWithSortedPacks = productsWithImageUrls.map(product => {
-
-
             if (product.packTypes && product.packTypes.length > 0) {
                 product.packTypes.sort((a, b) => {
                     const quantityA = parseInt(a.quantity) || 0;
                     const quantityB = parseInt(b.quantity) || 0;
                     return quantityA - quantityB;
-                })
+                });
             }
             return product;
-        })
-
+        });
 
         const response = {
             statusCode: 200,
-            message: "Products retrieved successfully",
+            message: result.totalDocs > 0 ? "Products retrieved successfully" : "No products found",
             data: productWithSortedPacks,
             pagination: {
-                currentPage: result.page,
-                totalPages: result.totalPages,
+                currentPage: pageNumber,
+                totalPages: Math.ceil(result.totalDocs / limitNumber),
                 totalProducts: result.totalDocs,
-                hasNextPage: result.hasNextPage,
-                hasPrevPage: result.hasPrevPage,
-                nextPage: result.nextPage,
-                prevPage: result.prevPage
+                hasNextPage: pageNumber < Math.ceil(result.totalDocs / limitNumber),
+                hasPrevPage: pageNumber > 1,
+                nextPage: pageNumber < Math.ceil(result.totalDocs / limitNumber) ? pageNumber + 1 : null,
+                prevPage: pageNumber > 1 ? pageNumber - 1 : null
             },
             searchInfo: {
                 searchQuery: searchTerm || '',

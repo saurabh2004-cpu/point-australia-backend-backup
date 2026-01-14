@@ -99,6 +99,10 @@ const SalesOrderSchema = new mongoose.Schema({
         type: Number,
         default: 0
     },
+    totalDiscount: {
+        type: Number,
+        default: 0
+    },
     subTotal: {
         type: Number,
         default: 0

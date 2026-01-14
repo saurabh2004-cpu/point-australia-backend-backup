@@ -430,18 +430,18 @@ export const getCurrentUser = async (req, res) => {
         //     path: "/",
         // };
 
-        const cookieOptions = {
-            httpOnly: true,
-            secure: true,
-            sameSite: "none",
-            path: "/",
-            domain: ".pointaustralia.com.au",
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-        };
+        // const cookieOptions = {
+        //     httpOnly: true,
+        //     secure: true,
+        //     sameSite: "none",
+        //     path: "/",
+        //     domain: ".ppiaustralia.com.au",
+        //     maxAge: 7 * 24 * 60 * 60 * 1000,
+        // };
 
         res
-            .cookie("accessToken", accessToken, cookieOptions)
-            .cookie("refreshToken", refreshToken, cookieOptions)
+            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
             .json(new ApiResponse(200, user, "User fetched successfully"));
     } catch (err) {
         throw new ApiError(500, err.message);

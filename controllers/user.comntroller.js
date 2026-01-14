@@ -51,29 +51,35 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User already exists with the same email"));
         }
 
-        let customerId = ''
-        const latestUser = await User.findOne()
-            .sort({ createdAt: -1 })
-            .select('customerId createdAt')
+        let customerId = 'CUS50000';
+
+        // Get the highest customerId, not latest created
+        const latestUser = await User.findOne({
+            customerId: { $regex: /^CUS\d+$/ }
+        })
+            .sort({ customerId: -1 })
+            .select('customerId')
             .lean();
 
-        console.log("customers latest", latestUser)
-
-        if (latestUser) {
+        if (latestUser?.customerId) {
             customerId = latestUser.customerId;
-            console.log("customerId", customerId);
-        } else {
-            console.log("Latest User:", latestUser);
-            customerId = 'CUS00000';
         }
 
+        const prefixMatch = customerId.match(/[A-Za-z]+/);
+        const numberMatch = customerId.match(/\d+/);
 
+        const prefix = prefixMatch ? prefixMatch[0] : 'CUS';
+        let numberPart = numberMatch ? parseInt(numberMatch[0], 10) : 50000;
 
-        const prefix = customerId.match(/[A-Za-z]+/)[0];
-        const numberPart = customerId.match(/\d+/)[0];
-        const newNumber = (parseInt(numberPart, 10) + 1).toString().padStart(numberPart.length, '0');
-        const newCustomerId = prefix + newNumber;
+        // Force minimum
+        if (numberPart < 50000) {
+            numberPart = 50000;
+        }
 
+        const newCustomerId =
+            prefix + String(numberPart + 1).padStart(numberMatch?.[0].length || 5, '0');
+
+        console.log(newCustomerId);
 
         const user = await User.create({
             customerName: storeName,
@@ -158,25 +164,26 @@ const login = async (req, res) => {
             return res.json(new ApiResponse(400, null, "Error generating tokens"));
         }
 
-        const cookieOptions = {
-            httpOnly: true,
-            sameSite: "lax", // works on HTTP
-            path: "/",
-            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-        };
+        // const cookieOptions = {
+        //     httpOnly: true,
+        //     sameSite: "lax", // works on HTTP
+        //     path: "/",
+        //     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+        // };
 
         // const cookieOptions = {
         //     httpOnly: true,
         //     secure: true,
         //     sameSite: "none",
         //     path: "/",
-        //     domain: ".pointaustralia.com.au",
+        //     domain: ".ppiaustralia.com.au",
         //     maxAge: 7 * 24 * 60 * 60 * 1000,
         // };
 
+
         return res
-            .cookie("accessToken", accessToken, cookieOptions)
-            .cookie("refreshToken", refreshToken, cookieOptions)
+            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
             .json(new ApiResponse(200, user, "User logged in successfully"));
 
     } catch (err) {
@@ -196,25 +203,25 @@ const logout = async (req, res) => {
         user.refreshToken = null;
         await user.save({ validateBeforeSave: false });
 
-        const options = {
-            httpOnly: true,
-            secure: true,
-            sameSite: "none"
-        };
+        // const options = {
+        //     httpOnly: true,
+        //     secure: true,
+        //     sameSite: "none"
+        // };
 
         // const options = {
         //     httpOnly: true,
         //     secure: true,
         //     sameSite: "none",
         //     path: "/",
-        //     domain: ".pointaustralia.com.au",
+        //     domain: ".ppiaustralia.com.au",
         //     maxAge: 7 * 24 * 60 * 60 * 1000,
         // };
 
 
         return res
             .status(200)
-            .clearCookie("accessToken", options)
+            .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
             .json(new ApiResponse(200, null, "User logged out successfully"));
 
     } catch (err) {
@@ -235,8 +242,6 @@ const getCurrentUser = async (req, res) => {
         throw new ApiError(500, err.message);
     }
 };
-
-
 
 // 5. refresh access token
 const refreshAccessToken = async (req, res) => {

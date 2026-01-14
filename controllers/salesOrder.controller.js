@@ -598,6 +598,7 @@ const createBulkSalesOrder = async (req, res) => {
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
 
+
     let taxPercentage = 0;
 
     const items = cartItems.map(cartItem => {
@@ -629,8 +630,11 @@ const createBulkSalesOrder = async (req, res) => {
             type: isProductGroup ? 'group' : 'individual',
             product: isProductGroup ? '' : (product?._id?.toString() || ''),
             productGroup: isProductGroup ? productGroup._id.toString() : '',
+            eachPrice: cartItem.product.eachPrice
         };
     });
+
+
 
 
     const subTotal = parseFloat(items.reduce((total, item) => total + item.amount * item.totalQuantity, 0) * 100) / 100;
@@ -639,12 +643,17 @@ const createBulkSalesOrder = async (req, res) => {
     const shippingRate = parseFloat((customer?.defaultShippingRate || 0) * 100) / 100;
     const totalAmount = parseFloat((subTotal + taxAmount + shippingRate + shippingTaxAmount) * 100) / 100;
 
+    // const originalSubTotal = parseFloat(items.reduce((total, item) => total + item.eachPrice * item.totalQuantity, 0) * 100) / 100;
+    // const totalDiscount = originalSubTotal - subTotal
+
     // console.log("tax percentages", taxPercentage)
     // console.log("tax amount ", taxAmount);
     // console.log("shiiping tax amount ", customer?.defaultShippingRate || 0)
     // console.log("shiiping tax amount ", shippingTaxAmount)
     // console.log("total tax amiunt ", taxAmount + shippingTaxAmount)
     // console.log("grand total amount ", totalAmount + shippingTaxAmount)
+    // console.log("total discount", totalDiscount)
+
 
 
     const session = await mongoose.startSession();
@@ -879,7 +888,8 @@ const createBulkSalesOrder = async (req, res) => {
                         billingAddress,
                         customerPO: customerPO || '',
                         comments: comments || '',
-                        creditCard: card // ADD CARD DATA HERE
+                        creditCard: card, // ADD CARD DATA HERE,
+
                     },
                     products: products.map(p => ({
                         _id: p._id.toString(),
@@ -912,7 +922,8 @@ const createBulkSalesOrder = async (req, res) => {
 
         // If workers failed or we're not using them, use main thread
         if (!USE_WORKERS || !useWorkerSuccess) {
-            console.log('Building orders in main thread...');
+            console.log('Building orders in main thread...',);
+
             const productMap = new Map();
             products.forEach(p => {
                 productMap.set(p.sku, p);
@@ -945,7 +956,8 @@ const createBulkSalesOrder = async (req, res) => {
                     discountPercentages: item.discountPercentages,
                     taxable: item.taxable || false,
                     taxPercentages: item.taxPercentage || 0,
-                    creditCard: card // ADD CARD DATA HERE
+                    creditCard: card,// ADD CARD DATA HERE
+                    totalDiscount: item.eachPrice - item.amount || 0
                 };
 
                 if (item.productGroup) {
@@ -981,6 +993,8 @@ const createBulkSalesOrder = async (req, res) => {
         // Insert orders
         const insertStart = Date.now();
         const savedOrders = await SalesOrder.insertMany(salesOrders, { session });
+
+
         console.log(`Created ${savedOrders.length} sales orders in ${Date.now() - insertStart}ms`);
 
         // Create net terms
@@ -3305,7 +3319,8 @@ const getSalesOrdersByDocumentNumber = async (req, res) => {
                     taxAmount: { $round: ["$taxAmount", 2] },
                     shippingRate: { $round: ["$shippingRate", 2] },
                     totalAmount: { $round: ["$totalAmount", 2] },
-                    finalAmount: { $round: ["$finalAmount", 2] }
+                    finalAmount: { $round: ["$finalAmount", 2] },
+                    totalDiscount: { $round: ["$totalDiscount", 2] }
                 }
             },
 
@@ -3727,9 +3742,9 @@ function renderTableRows(doc, items, startY) {
 
     doc.font("Helvetica").fontSize(7).fillColor("#000000");
 
-    console.log("items", items[0])
-
     items.forEach((item, index) => {
+
+        console.log("items", item)
 
         if (y > pageLimit) {
             doc.addPage();
@@ -3742,11 +3757,21 @@ function renderTableRows(doc, items, startY) {
         const qty = Number(item.unitsQuantity || 0);
         const packQty = Number(item.packQuantity || 12);
 
-        if (item.discountType !== 'Compare Price') {
-            price = Number((item.amount - (item.amount * item.discount / 100)) * packQty * qty || 0);
+        if (item.discountType !== 'Compare Price' && item.discountType === "Pricing Discount") {
+            // price = Number((item.amount - (item.amount * item.discount / 100)) * packQty * qty || 0);
+            price = Number(item.amount) + Number(item.totalDiscount);
             total = item.amount * packQty * qty || 0;
             disc = Number(item.discount || 0);
-        } else {
+        } else if (item.discountType === 'Item Discount') {
+            console.log("item discount itemn", item)
+            // price = Number((item.amount + (item.amount * item.discount / 100)) * packQty * qty || 0);
+            price = Number(item.amount) + Number(item.totalDiscount);
+            total = item.amount * packQty * qty || 0;
+            disc = Number(item.discount || 0);
+        }
+        else if (item.discountType === 'Compare Price') {
+            console.log("compare price", item)
+
             if (item.discount <= 0) return 0
             total = item.amount * packQty * qty || 0
             const totalOriginalPrice = item.discount * packQty * qty || 0
@@ -3764,7 +3789,6 @@ function renderTableRows(doc, items, startY) {
         doc.text(item.productName || "", MARGIN + 105, y, { width: 180 });
         doc.text(String(qty), MARGIN + 290, y, { width: 20, align: "center" });
         doc.text(item.packType || "", MARGIN + 315, y);
-        // doc.text(String(packQty), MARGIN + 370, y);
         doc.text(`$${price.toFixed(2)}`, MARGIN + 370, y);
         doc.text(`${disc.toFixed(0)}%`, MARGIN + 420, y);
         doc.text(`$${item.amount.toFixed(2)}`, MARGIN + 455, y);
@@ -3776,7 +3800,7 @@ function renderTableRows(doc, items, startY) {
     return y;
 }
 
-function renderTotalsAndPayment(doc, order, totalDiscountAmount, y) {
+function renderTotalsAndPayment(doc, order, totalDiscount, y) {
     const startY = y + 20;
 
     // Payment info section
@@ -3827,7 +3851,7 @@ function renderTotalsAndPayment(doc, order, totalDiscountAmount, y) {
 
     // Discount Total
     doc.text("Discount Total", totalsX - 80, totalsY);
-    doc.text(`$${totalDiscountAmount || 0} `, totalsX + 20, totalsY, { width: 80, align: "right" });
+    doc.text(`$${Math.abs(totalDiscount).toFixed(2) || 0} `, totalsX + 20, totalsY, { width: 80, align: "right" });
     totalsY += 12;
 
     // GST
@@ -3898,46 +3922,46 @@ const downloadSalesOrderPdf = async (req, res) => {
 
         const firstOrder = salesOrders[0];
 
-        let totalOriginalPrice = 0;
-        let totalAfterDiscount = 0;
+        // let totalOriginalPrice = 0;
+        // let totalAfterDiscount = 0;
 
-        salesOrders.forEach(item => {
-            const qty = Number(item.unitsQuantity || 0);
-            const packQty = Number(item.packQuantity || 12);
-            const amount = Number(item.amount || 0);
-            const discountPerc = Number(item.discountPercentages || 0);
-            const discountType = item.discountType;
+        // salesOrders.forEach(item => {
+        //     const qty = Number(item.unitsQuantity || 0);
+        //     const packQty = Number(item.packQuantity || 12);
+        //     const amount = Number(item.amount || 0);
+        //     const discountPerc = Number(item.discountPercentages || 0);
+        //     const discountType = item.discountType;
 
-            if (discountType !== 'Compare Price') {
-                // Regular discount: amount is the price, apply discount percentage
-                const discountedItemTotal = amount * packQty * qty;
-                const originalItemTotal = (amount - (amount * discountPerc / 100)) * packQty * qty;
+        //     if (discountType !== 'Compare Price') {
+        //         // Regular discount: amount is the price, apply discount percentage
+        //         const discountedItemTotal = amount * packQty * qty;
+        //         const originalItemTotal = (amount - (amount * discountPerc / 100)) * packQty * qty;
 
-                totalOriginalPrice += originalItemTotal;
-                totalAfterDiscount += discountedItemTotal;
-            } else {
-                // Compare Price: amount is discounted price, discountPercentages is original price
-                if (discountPerc <= 0) {
-                    const itemTotal = amount * packQty * qty;
-                    totalOriginalPrice += itemTotal;
-                    totalAfterDiscount += itemTotal;
-                } else {
-                    const discountedTotal = amount * packQty * qty;
-                    const originalTotal = discountPerc * packQty * qty;
+        //         totalOriginalPrice += originalItemTotal;
+        //         totalAfterDiscount += discountedItemTotal;
+        //     } else {
+        //         // Compare Price: amount is discounted price, discountPercentages is original price
+        //         if (discountPerc <= 0) {
+        //             const itemTotal = amount * packQty * qty;
+        //             totalOriginalPrice += itemTotal;
+        //             totalAfterDiscount += itemTotal;
+        //         } else {
+        //             const discountedTotal = amount * packQty * qty;
+        //             const originalTotal = discountPerc * packQty * qty;
 
-                    totalOriginalPrice += originalTotal;
-                    totalAfterDiscount += discountedTotal;
-                }
-            }
-        });
+        //             totalOriginalPrice += originalTotal;
+        //             totalAfterDiscount += discountedTotal;
+        //         }
+        //     }
+        // });
 
-        const totalDiscountAmount = totalOriginalPrice - totalAfterDiscount;
+        // const totalDiscountAmount = totalOriginalPrice - totalAfterDiscount;
 
-        console.log("totalOriginalPrice", totalOriginalPrice);
-        console.log("totalAfterDiscount", totalAfterDiscount);
-        console.log("totalDiscountAmount", totalDiscountAmount);
+        // console.log("totalOriginalPrice", totalOriginalPrice);
+        // console.log("totalAfterDiscount", totalAfterDiscount);
+        // console.log("totalDiscountAmount", totalDiscountAmount);
 
-        console.log("first order", firstOrder)
+        // console.log("first order", firstOrder)
 
         const order = {
             documentNumber: firstOrder.documentNumber,
@@ -3949,7 +3973,7 @@ const downloadSalesOrderPdf = async (req, res) => {
             shippingRate: Number(firstOrder.shippingRate || 0),
             taxAmount: Number(firstOrder.taxAmount || 0),
             totalAmount: Number(firstOrder.totalAmount || 0),
-            discountAmount: 0,
+            discountAmount: Number(firstOrder.totalDiscount || 0),
             items: salesOrders.map((item, index) => ({
                 itemNo: index + 1,
                 itemSku: item.itemSku || "",
@@ -3960,6 +3984,7 @@ const downloadSalesOrderPdf = async (req, res) => {
                 amount: Number(item.amount || 0),
                 discount: Number(item.discountPercentages || 0),
                 discountType: item.discountType || "N/A",
+                totalDiscount: Number(item.totalDiscount || 0),
             })),
             shippingRate: Number(firstOrder.shippingRate || 0),
         };
@@ -3991,7 +4016,8 @@ const downloadSalesOrderPdf = async (req, res) => {
         renderTableHeader(doc, tableTop);
 
         const endY = renderTableRows(doc, order.items, tableTop + 22);
-        renderTotalsAndPayment(doc, order, totalDiscountAmount.toFixed(2), endY);
+        const totalDiscount = order.items.reduce((total, item) => total + item.totalDiscount, 0);
+        renderTotalsAndPayment(doc, order, totalDiscount, endY);
 
         doc.end();
     } catch (err) {

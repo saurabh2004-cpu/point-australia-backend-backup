@@ -112,7 +112,7 @@ const resetPasswordEmailHtml = (resetLink) => {
             <tr>
              <td style="text-align:center">
                 <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
-                <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" alt="logo" width="150" height="100">
+                <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75" alt="logo"  height="100">
                 </a>
             </td>
             </tr>
@@ -368,7 +368,7 @@ const buildRegistrationHtmlTemplate = (name, email, logo) => {
             <tr>
             <td style="text-align:center">
                 <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
-                <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" alt="logo" width="150" height="100">
+                <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75" alt="logo"  height="100">
                 </a>
             </td>
             </tr>
@@ -528,7 +528,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     <tr>
       <td style="text-align:center">
         <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
-          <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75" width="150" height="100" alt="logo">
+          <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75"  height="100" alt="logo">
         </a>
       </td>
     </tr>
@@ -1541,7 +1541,7 @@ const buildHtmlTemplateForResendEmailToAll = (resetLink, customerEmail, Password
                     <tr>
                         <td style="text-align:center">
                             <a href="https://www.pointaustralia.com.au" target="_blank">
-                                <img src="https://6926846.app.netsuite.com/core/media/media.nl?id=95179&c=6926846&h=lTBHwoT5J9tJsZoIiHKXO1rsedFuwbogt6PPglWYPFeJQN_g&fcts=20210628180007&whence=" width="150" height="100" />
+                                <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75"  height="100" />
                             </a>
                         </td>
                     </tr>
