@@ -19,6 +19,7 @@ import os from 'os';
 import axios from 'axios';
 import Tax from '../models/tax.schema.js';
 import PDFDocument from "pdfkit";
+import MinimumOrderValue from '../models/minimumOrderValue.schema.js';
 
 
 
@@ -634,25 +635,26 @@ const createBulkSalesOrder = async (req, res) => {
         };
     });
 
-
-
+    const data = await MinimumOrderValue.findOne();
+    const freeShippingAmount = data.freeShippingAmount || 0;
 
     const subTotal = parseFloat(items.reduce((total, item) => total + item.amount * item.totalQuantity, 0) * 100) / 100;
     const taxAmount = parseFloat(items.reduce((total, item) => total + item.taxAmount, 0) * 100) / 100;
-    const shippingTaxAmount = parseFloat(((customer?.defaultShippingRate || 0) * taxPercentage) / 100 * 100) / 100;
-    const shippingRate = parseFloat((customer?.defaultShippingRate || 0) * 100) / 100;
+    const shippingTaxAmount = parseFloat(((subTotal >= freeShippingAmount ? 0 : customer?.defaultShippingRate || 0) * taxPercentage) / 100 * 100) / 100;
+    const shippingRate = parseFloat((subTotal >= freeShippingAmount ? 0 : customer?.defaultShippingRate || 0) * 100) / 100;
+
     const totalAmount = parseFloat((subTotal + taxAmount + shippingRate + shippingTaxAmount) * 100) / 100;
+
 
     // const originalSubTotal = parseFloat(items.reduce((total, item) => total + item.eachPrice * item.totalQuantity, 0) * 100) / 100;
     // const totalDiscount = originalSubTotal - subTotal
 
     // console.log("tax percentages", taxPercentage)
     // console.log("tax amount ", taxAmount);
-    // console.log("shiiping tax amount ", customer?.defaultShippingRate || 0)
+    // console.log("default shiiping  amount ", customer?.defaultShippingRate || 0)
     // console.log("shiiping tax amount ", shippingTaxAmount)
     // console.log("total tax amiunt ", taxAmount + shippingTaxAmount)
-    // console.log("grand total amount ", totalAmount + shippingTaxAmount)
-    // console.log("total discount", totalDiscount)
+    // console.log("grand total amount ", totalAmount)
 
 
 
@@ -764,7 +766,7 @@ const createBulkSalesOrder = async (req, res) => {
         console.log("products groups ", productGroups)
 
         const tax = await Tax.find({})
-        const shippingTaxableAmount = (parseFloat(customerDoc.defaultShippingRate) * tax[0].percentage) / 100
+        const shippingTaxableAmount = (parseFloat(subTotal >= freeShippingAmount ? 0 : customerDoc.defaultShippingRate) * tax[0].percentage) / 100
 
 
         console.log(`Database fetch completed in ${Date.now() - fetchStart}ms`);
@@ -3582,7 +3584,12 @@ const exportSalesOrdersByDocumentNumber = async (req, res) => {
 const createPayment = async (req, res) => {
     const { cardNumber, cvn, expiryMonth, expiryYear, firstName, fullName, lastName, totalAmount, invoiceReference } = req.body
 
-    console.log("req.body sale order ", req.body);
+    console.log("original totalamount", totalAmount)
+    const amt = Math.round(parseFloat(totalAmount) * 100);
+    console.log("Amount in cents:", amt)
+    console.log("create payment totalss type ", typeof amt);
+
+
     const apiKey = process.env.EWAY_API_KEY;
     const apiPassword = process.env.EWAY_API_PASSWORD;
     const credentials = Buffer.from(`${apiKey}:${apiPassword}`).toString('base64');
@@ -3611,7 +3618,7 @@ const createPayment = async (req, res) => {
                     }
                 },
                 "Payment": {
-                    "TotalAmount": totalAmount,
+                    "TotalAmount": amt,
                     "InvoiceReference": invoiceReference,
                     "CurrencyCode": "AUD"
                 },
@@ -3626,7 +3633,7 @@ const createPayment = async (req, res) => {
             }
         );
 
-        console.log("response of eway in sales order", ewayResponse.data);
+        console.log("response of eway in sales order payment", ewayResponse.data.Payment);
         const ewayData = ewayResponse.data;
 
         if (ewayData.ResponseMessage !== "A2000" && ewayData.ResponseCode !== "00" && ewayData.TransactionStatus !== true) {

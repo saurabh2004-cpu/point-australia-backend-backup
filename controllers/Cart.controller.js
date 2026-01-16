@@ -3,6 +3,7 @@ import ApiError from "../utils/apiError.js";
 import ApiResponse from "../utils/apiResponse.js";
 import Product from "../models/products.schema.js";
 import mongoose from "mongoose";
+import MinimumOrderValue from "../models/minimumOrderValue.schema.js";
 
 async function addAllInStockProductsToCart(customerId = 'CUS000016') {
     // 1️⃣ Find all products that are in stock
@@ -942,6 +943,8 @@ const getPaginatedCartByCustomerId = async (req, res) => {
         let shippingTaxPercent = 0;
         const shippingRate = Number(req.user.defaultShippingRate || 0);
         const brandWiseTotals = {};
+        const data = await MinimumOrderValue.findOne();
+        const freeShippingAmount = data.freeShippingAmount || 0;
 
 
         // NEW: Identify out of stock items AND stock exceeded items
@@ -1119,7 +1122,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }
         });
 
-        if (shippingTaxApplied && shippingRate > 0) {
+        if (shippingTaxApplied && shippingRate > 0 &&  !(totalAmount >= freeShippingAmount)) {
             shippingTax = (shippingRate * shippingTaxPercent) / 100;
             totalTax += shippingTax;
         }

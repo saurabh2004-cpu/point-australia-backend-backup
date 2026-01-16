@@ -12,7 +12,7 @@ const app = express()
 //middlewares
 app.use(cors({
     origin: 'http://localhost:5173',
-    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3003', 'http://app.thesocio.in', 'https://thesocio.in','https://pointaustralia.com.au','https://www.pointaustralia.com.au'],
+    origin: ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3003', 'http://app.thesocio.in', 'https://thesocio.in', 'https://pointaustralia.com.au', 'https://www.pointaustralia.com.au'],
     credentials: true,
     exposedHeaders: ['Set-Cookie']
 }))
@@ -52,6 +52,9 @@ import contactUsDataRoutes from './routes/contactUsData.routes.js'
 import adminEmailRoutes from './routes/adminEmails.routes.js'
 import homeCarouselRoutes from './routes/homeCarousel.routes.js'
 import netTermsListRoutes from './routes/netTermsList.routes.js'
+import minimumOrderValueRoutes from './routes/minimumnOrderValue.routes.js'
+
+
 import { S3Client } from '@aws-sdk/client-s3'
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 
@@ -124,6 +127,7 @@ app.use('/api/v1/home-carousel', homeCarouselRoutes)
 
 app.use('/api/v1/net-terms-list', netTermsListRoutes)
 
+app.use('/api/v1/minimum-order-value', minimumOrderValueRoutes)
 
 
 export { app }

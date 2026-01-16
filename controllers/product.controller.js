@@ -643,12 +643,289 @@ const getProductBySku = async (req, res) => {
     }
 };
 
+// const updateProduct = async (req, res) => {
+//     try {
+//         const { id } = req.params;
+//         const updateData = req.body;
+
+//         console.log("Update data received:", updateData);
+
+//         // Find product
+//         const product = await Product.findById(id);
+//         if (!product) {
+//             throw new ApiError(404, "Product not found");
+//         }
+
+//         // **FIX: Handle empty commerce categories properly**
+//         // Check for empty array markers and convert to empty arrays
+//         const commerceCategoryFields = [
+//             'commerceCategoriesOne',
+//             'commerceCategoriesTwo',
+//             'commerceCategoriesThree',
+//             'commerceCategoriesFour'
+//         ];
+
+//         commerceCategoryFields.forEach(field => {
+//             // If field exists in updateData
+//             if (field in updateData) {
+//                 // Check if it's an array
+//                 if (Array.isArray(updateData[field])) {
+//                     // Already an array, keep as is
+//                     return;
+//                 }
+
+//                 // Check if it's a string representation of empty array
+//                 if (typeof updateData[field] === 'string') {
+//                     if (updateData[field] === '[]' || updateData[field] === '') {
+//                         updateData[field] = [];
+//                     } else if (updateData[field].startsWith('[') && updateData[field].endsWith(']')) {
+//                         // Try to parse JSON array
+//                         try {
+//                             const parsed = JSON.parse(updateData[field]);
+//                             if (Array.isArray(parsed)) {
+//                                 updateData[field] = parsed;
+//                             }
+//                         } catch (error) {
+//                             console.warn(`Could not parse ${field} as JSON:`, updateData[field]);
+//                             // If it's a single value, convert to array
+//                             updateData[field] = [updateData[field]];
+//                         }
+//                     } else {
+//                         // Single value, convert to array
+//                         updateData[field] = [updateData[field]];
+//                     }
+//                 }
+//             } else {
+//                 // Field not provided, remove it from updateData to keep existing value
+//                 delete updateData[field];
+//             }
+//         });
+
+//         console.log("Processed commerce categories:", {
+//             catOne: updateData.commerceCategoriesOne,
+//             catTwo: updateData.commerceCategoriesTwo,
+//             catThree: updateData.commerceCategoriesThree,
+//             catFour: updateData.commerceCategoriesFour
+//         });
+
+//         // **FIX: Convert empty strings to null for ObjectId fields**
+//         const objectIdFields = ['pricingGroup', 'badge'];
+
+//         objectIdFields.forEach(field => {
+//             if (updateData[field] === '' || updateData[field] === 'null') {
+//                 updateData[field] = null;
+//             }
+//         });
+
+//         // Check for duplicate SKU if SKU is being updated
+//         if (updateData.sku && updateData.sku !== product.sku) {
+//             const existingProduct = await Product.findOne({
+//                 sku: updateData.sku.toUpperCase().trim(),
+//                 _id: { $ne: id }
+//             });
+
+//             if (existingProduct) {
+//                 throw new ApiError(400, "Product with this SKU already exists");
+//             }
+//         }
+
+//         // Validate referenced documents - only if they have values
+//         if (updateData.pricingGroup && updateData.pricingGroup !== 'null') {
+//             const pricingGroupExists = await PricingGroups.findById(updateData.pricingGroup);
+//             if (!pricingGroupExists) {
+//                 throw new ApiError(400, "Pricing Group not found");
+//             }
+//         }
+
+//         // ✅ UPDATED: Validate commerce categories arrays
+//         const validateCategoryArray = async (categoryIds, Model, fieldName) => {
+//             // If categoryIds is undefined, return undefined (don't update)
+//             if (categoryIds === undefined) {
+//                 return undefined;
+//             }
+
+//             // If it's an empty array, return empty array (remove all)
+//             if (Array.isArray(categoryIds) && categoryIds.length === 0) {
+//                 return [];
+//             }
+
+//             // Handle both string (single value) and array
+//             const ids = Array.isArray(categoryIds) ? categoryIds : [categoryIds];
+//             const validIds = [];
+
+//             for (const id of ids) {
+//                 if (id && id !== '' && id !== 'null') {
+//                     if (!mongoose.Types.ObjectId.isValid(id)) {
+//                         throw new ApiError(400, `Invalid ${fieldName} ID: ${id}`);
+//                     }
+
+//                     const exists = await Model.findById(id);
+//                     if (!exists) {
+//                         throw new ApiError(400, `${fieldName} not found: ${id}`);
+//                     }
+//                     validIds.push(id);
+//                 }
+//             }
+
+//             return validIds;
+//         };
+
+//         // ✅ FIXED: Always validate commerce categories if they exist in updateData
+//         // This ensures empty arrays are properly set
+//         if ('commerceCategoriesOne' in updateData) {
+//             updateData.commerceCategoriesOne = await validateCategoryArray(
+//                 updateData.commerceCategoriesOne,
+//                 Brand,
+//                 "Brand"
+//             );
+//         }
+
+//         if ('commerceCategoriesTwo' in updateData) {
+//             updateData.commerceCategoriesTwo = await validateCategoryArray(
+//                 updateData.commerceCategoriesTwo,
+//                 Category,
+//                 "Category"
+//             );
+//         }
+
+//         if ('commerceCategoriesThree' in updateData) {
+//             updateData.commerceCategoriesThree = await validateCategoryArray(
+//                 updateData.commerceCategoriesThree,
+//                 SubCategory,
+//                 "Sub Category"
+//             );
+//         }
+
+//         if ('commerceCategoriesFour' in updateData) {
+//             updateData.commerceCategoriesFour = await validateCategoryArray(
+//                 updateData.commerceCategoriesFour,
+//                 SubCategoryTwo,
+//                 "Sub Category Two"
+//             );
+//         }
+
+//         // Validate badge
+//         if (updateData.badge && updateData.badge !== 'null') {
+//             const badgeExists = await ItemBadge.findById(updateData.badge);
+//             if (!badgeExists) {
+//                 throw new ApiError(400, "Badge not found");
+//             }
+//         }
+
+//         // ✅ FIXED: Handle typesOfPacks array - allow empty array
+//         if (updateData.typesOfPacks !== undefined) {
+//             let packTypesObjects = [];
+
+//             // Check if it's an empty array marker
+//             if (updateData.typesOfPacks === '[]' || updateData.typesOfPacks === '') {
+//                 packTypesObjects = [];
+//             } else if (updateData.typesOfPacks && updateData.typesOfPacks.length > 0) {
+//                 const packsArray = Array.isArray(updateData.typesOfPacks)
+//                     ? updateData.typesOfPacks
+//                     : [updateData.typesOfPacks];
+
+//                 for (const pack of packsArray) {
+//                     if (pack && pack !== '' && pack !== 'null') {
+//                         const objectId = mongoose.Types.ObjectId.isValid(pack) ? pack : null;
+//                         if (!objectId) {
+//                             throw new ApiError(400, `Invalid pack type ID: ${pack}`);
+//                         }
+//                         const packsTypeExists = await PacksType.findById(objectId);
+//                         if (!packsTypeExists) {
+//                             throw new ApiError(400, `Packs Type not found: ${pack}`);
+//                         }
+//                         packTypesObjects.push(packsTypeExists._id);
+//                     }
+//                 }
+//             }
+
+//             updateData.typesOfPacks = packTypesObjects;
+//         }
+
+//         // Handle taxable field and tax percentages
+//         if (updateData.taxable !== undefined) {
+//             if (typeof updateData.taxable === 'string') {
+//                 updateData.taxable = updateData.taxable.toLowerCase() === 'true';
+//             }
+
+//             if (updateData.taxable) {
+//                 const taxExists = await Tax.findOne({});
+//                 if (!taxExists) {
+//                     updateData.taxable = false;
+//                     updateData.taxPercentages = 0;
+//                 } else {
+//                     updateData.taxPercentages = taxExists?.percentage;
+//                 }
+//             } else {
+//                 updateData.taxPercentages = 0;
+//                 updateData.taxable = false;
+//             }
+//         }
+
+//         // Handle sequence field
+//         if (updateData.sequence !== undefined) {
+//             if (updateData.sequence === '' || updateData.sequence === null || updateData.sequence === 'null') {
+//                 updateData.sequence = null;
+//             } else {
+//                 updateData.sequence = parseInt(updateData.sequence);
+//             }
+//         }
+
+//         // Handle image deletions and uploads (keep your existing code)
+//         // ... [Your existing image handling code] ...
+
+//         // Clean and format update data
+//         if (updateData.sku) updateData.sku = updateData.sku.toUpperCase().trim();
+//         if (updateData.ProductName) updateData.ProductName = updateData.ProductName.trim();
+//         if (updateData.eachPrice) updateData.eachPrice = parseFloat(updateData.eachPrice);
+//         if (updateData.stockLevel) updateData.stockLevel = parseInt(updateData.stockLevel);
+//         if (updateData.comparePrice !== undefined) {
+//             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
+//         }
+
+//         // Remove temporary fields
+//         delete updateData.imagesToDelete;
+
+//         console.log("Final update data before save:", updateData);
+
+//         // ✅ FIXED: Use findByIdAndUpdate with $set to properly update arrays
+//         const updatedProduct = await Product.findByIdAndUpdate(
+//             id,
+//             { $set: updateData },
+//             {
+//                 new: true,
+//                 runValidators: true,
+//                 // This ensures empty arrays are properly saved
+//                 setDefaultsOnInsert: true
+//             }
+//         ).populate([
+//             { path: 'pricingGroup', select: 'name slug' },
+//             { path: 'commerceCategoriesOne', select: 'name slug' },
+//             { path: 'commerceCategoriesTwo', select: 'name slug' },
+//             { path: 'commerceCategoriesThree', select: 'name slug' },
+//             { path: 'commerceCategoriesFour', select: 'name slug' },
+//             { path: 'typesOfPacks', select: 'name' },
+//             { path: 'badge', select: 'name text' }
+//         ]);
+
+//         res.status(200).json(
+//             new ApiResponse(200, updatedProduct, "Product updated successfully")
+//         );
+
+//     } catch (error) {
+//         console.error("Error updating product:", error);
+//         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+//     }
+// };
+
+
 const updateProduct = async (req, res) => {
     try {
         const { id } = req.params;
         const updateData = req.body;
 
         console.log("Update data received:", updateData);
+        console.log("Files received:", req.files);
 
         // Find product
         const product = await Product.findById(id);
@@ -657,7 +934,6 @@ const updateProduct = async (req, res) => {
         }
 
         // **FIX: Handle empty commerce categories properly**
-        // Check for empty array markers and convert to empty arrays
         const commerceCategoryFields = [
             'commerceCategoriesOne',
             'commerceCategoriesTwo',
@@ -666,20 +942,15 @@ const updateProduct = async (req, res) => {
         ];
 
         commerceCategoryFields.forEach(field => {
-            // If field exists in updateData
             if (field in updateData) {
-                // Check if it's an array
                 if (Array.isArray(updateData[field])) {
-                    // Already an array, keep as is
                     return;
                 }
 
-                // Check if it's a string representation of empty array
                 if (typeof updateData[field] === 'string') {
                     if (updateData[field] === '[]' || updateData[field] === '') {
                         updateData[field] = [];
                     } else if (updateData[field].startsWith('[') && updateData[field].endsWith(']')) {
-                        // Try to parse JSON array
                         try {
                             const parsed = JSON.parse(updateData[field]);
                             if (Array.isArray(parsed)) {
@@ -687,17 +958,12 @@ const updateProduct = async (req, res) => {
                             }
                         } catch (error) {
                             console.warn(`Could not parse ${field} as JSON:`, updateData[field]);
-                            // If it's a single value, convert to array
                             updateData[field] = [updateData[field]];
                         }
                     } else {
-                        // Single value, convert to array
                         updateData[field] = [updateData[field]];
                     }
                 }
-            } else {
-                // Field not provided, remove it from updateData to keep existing value
-                delete updateData[field];
             }
         });
 
@@ -708,7 +974,6 @@ const updateProduct = async (req, res) => {
             catFour: updateData.commerceCategoriesFour
         });
 
-        // **FIX: Convert empty strings to null for ObjectId fields**
         const objectIdFields = ['pricingGroup', 'badge'];
 
         objectIdFields.forEach(field => {
@@ -717,7 +982,7 @@ const updateProduct = async (req, res) => {
             }
         });
 
-        // Check for duplicate SKU if SKU is being updated
+        // Check for duplicate SKU
         if (updateData.sku && updateData.sku !== product.sku) {
             const existingProduct = await Product.findOne({
                 sku: updateData.sku.toUpperCase().trim(),
@@ -729,7 +994,7 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        // Validate referenced documents - only if they have values
+        // Validate pricing group
         if (updateData.pricingGroup && updateData.pricingGroup !== 'null') {
             const pricingGroupExists = await PricingGroups.findById(updateData.pricingGroup);
             if (!pricingGroupExists) {
@@ -737,19 +1002,16 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        // ✅ UPDATED: Validate commerce categories arrays
+        // Validate commerce categories arrays
         const validateCategoryArray = async (categoryIds, Model, fieldName) => {
-            // If categoryIds is undefined, return undefined (don't update)
             if (categoryIds === undefined) {
                 return undefined;
             }
 
-            // If it's an empty array, return empty array (remove all)
             if (Array.isArray(categoryIds) && categoryIds.length === 0) {
                 return [];
             }
 
-            // Handle both string (single value) and array
             const ids = Array.isArray(categoryIds) ? categoryIds : [categoryIds];
             const validIds = [];
 
@@ -770,8 +1032,6 @@ const updateProduct = async (req, res) => {
             return validIds;
         };
 
-        // ✅ FIXED: Always validate commerce categories if they exist in updateData
-        // This ensures empty arrays are properly set
         if ('commerceCategoriesOne' in updateData) {
             updateData.commerceCategoriesOne = await validateCategoryArray(
                 updateData.commerceCategoriesOne,
@@ -812,11 +1072,10 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        // ✅ FIXED: Handle typesOfPacks array - allow empty array
+        // Handle typesOfPacks array
         if (updateData.typesOfPacks !== undefined) {
             let packTypesObjects = [];
 
-            // Check if it's an empty array marker
             if (updateData.typesOfPacks === '[]' || updateData.typesOfPacks === '') {
                 packTypesObjects = [];
             } else if (updateData.typesOfPacks && updateData.typesOfPacks.length > 0) {
@@ -842,7 +1101,7 @@ const updateProduct = async (req, res) => {
             updateData.typesOfPacks = packTypesObjects;
         }
 
-        // Handle taxable field and tax percentages
+        // Handle taxable field
         if (updateData.taxable !== undefined) {
             if (typeof updateData.taxable === 'string') {
                 updateData.taxable = updateData.taxable.toLowerCase() === 'true';
@@ -871,8 +1130,216 @@ const updateProduct = async (req, res) => {
             }
         }
 
-        // Handle image deletions and uploads (keep your existing code)
-        // ... [Your existing image handling code] ...
+        // Helper function to get next image number
+        const getNextImageNumber = (images) => {
+            if (!images || images.length === 0) return 1;
+
+            const numbers = [];
+            images.forEach(img => {
+                const match = img.match(/_(\d+)\./);
+                if (match) {
+                    numbers.push(parseInt(match[1]));
+                }
+            });
+
+            if (numbers.length === 0) return 1;
+            return Math.max(...numbers) + 1;
+        };
+
+        // STEP 1: Handle image deletions
+        let imageUrls = [...product.images];
+        console.log("Current images in DB:", imageUrls);
+
+        if (updateData.imagesToDelete) {
+            const imagesToDeleteArray = Array.isArray(updateData.imagesToDelete)
+                ? updateData.imagesToDelete
+                : [updateData.imagesToDelete];
+
+            console.log("Processing images to delete:", imagesToDeleteArray);
+
+            for (const imageUrlOrFilename of imagesToDeleteArray) {
+                try {
+                    let filename = imageUrlOrFilename;
+
+                    if (imageUrlOrFilename.includes('http') || imageUrlOrFilename.includes('cloudfront')) {
+                        const urlParts = imageUrlOrFilename.split('/');
+                        filename = urlParts[urlParts.length - 1];
+                    }
+
+                    const imageKey = `product-images/${filename}`;
+
+                    const deleteCommand = new DeleteObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: imageKey,
+                    });
+
+                    await s3.send(deleteCommand);
+                    console.log(`Deleted image from S3: ${imageKey}`);
+
+                    await invalidateImageFromCloudFront(imageKey);
+
+                    imageUrls = imageUrls.filter(url => {
+                        const urlFilename = url.includes('http') || url.includes('cloudfront')
+                            ? url.split('/').pop()
+                            : url;
+                        return urlFilename !== filename;
+                    });
+
+                    console.log(`Removed ${filename} from images array`);
+                } catch (error) {
+                    console.error(`Error deleting image ${imageUrlOrFilename}:`, error);
+                }
+            }
+
+            console.log("Current images after deletions:", imageUrls);
+        }
+
+        // STEP 2: Handle image uploads
+        if (req.files) {
+            const sku = updateData.sku || product.sku;
+
+            // ✅ CRITICAL FIX: Handle thumbnail update properly
+            if (req.files.thumbnail && req.files.thumbnail.length > 0) {
+                const thumbnailFile = req.files.thumbnail[0];
+                const ext = getExtensionFromMime(thumbnailFile.mimetype);
+
+                // Delete old thumbnail if it exists
+                if (imageUrls.length > 0 && imageUrls[0]) {
+                    const oldFilename = imageUrls[0].includes('http') || imageUrls[0].includes('cloudfront')
+                        ? imageUrls[0].split('/').pop()
+                        : imageUrls[0];
+                    const oldKey = `product-images/${oldFilename}`;
+
+                    try {
+                        await s3.send(new DeleteObjectCommand({
+                            Bucket: process.env.S3_BUCKET_NAME,
+                            Key: oldKey,
+                        }));
+                        console.log(`Deleted old thumbnail: ${oldKey}`);
+                        await invalidateImageFromCloudFront(oldKey);
+                    } catch (err) {
+                        console.error('Error deleting old thumbnail:', err);
+                    }
+                }
+
+                // Upload new thumbnail with _1 naming
+                const thumbnailKey = `product-images/${sku.toUpperCase().trim()}_1.${ext}`;
+                const thumbnailCommand = new PutObjectCommand({
+                    Bucket: process.env.S3_BUCKET_NAME,
+                    Key: thumbnailKey,
+                    Body: thumbnailFile.buffer,
+                    ContentType: thumbnailFile.mimetype,
+                });
+
+                await s3.send(thumbnailCommand);
+                console.log(`Uploaded new thumbnail: ${thumbnailKey}`);
+                await invalidateImageFromCloudFront(thumbnailKey);
+
+                // Clear buffer
+                thumbnailFile.buffer = null;
+
+                // ✅ FIX: Create the filename (not full URL)
+                const thumbnailUrl = `${sku.toUpperCase().trim()}_1.${ext}`;
+
+                // ✅ FIX: Always set the first element to the new thumbnail
+                if (imageUrls.length === 0) {
+                    imageUrls.push(thumbnailUrl);
+                } else {
+                    imageUrls[0] = thumbnailUrl;
+                }
+
+                console.log(`Updated thumbnail in array: ${thumbnailUrl}`);
+            }
+
+            // Handle replacement images
+            const replacementKeys = Object.keys(req.files)
+                .filter(key => key.startsWith('replaceImage_'))
+                .sort((a, b) => parseInt(a.split('_')[1]) - parseInt(b.split('_')[1]));
+
+            console.log("Processing replacement keys:", replacementKeys);
+
+            for (const key of replacementKeys) {
+                const imageIndex = parseInt(key.split('_')[1]);
+                const file = req.files[key][0];
+
+                console.log(`Processing replacement at index ${imageIndex}`);
+
+                if (file && imageIndex >= 0 && imageIndex < imageUrls.length) {
+                    const ext = getExtensionFromMime(file.mimetype);
+                    const oldImage = imageUrls[imageIndex];
+
+                    if (oldImage) {
+                        const oldFilename = oldImage.includes('http') || oldImage.includes('cloudfront')
+                            ? oldImage.split('/').pop()
+                            : oldImage;
+                        const oldKey = `product-images/${oldFilename}`;
+
+                        try {
+                            await s3.send(new DeleteObjectCommand({
+                                Bucket: process.env.S3_BUCKET_NAME,
+                                Key: oldKey,
+                            }));
+                            console.log(`Deleted old image for replacement: ${oldKey}`);
+                            await invalidateImageFromCloudFront(oldKey);
+                        } catch (err) {
+                            console.error('Error deleting old image:', err);
+                        }
+
+                        const match = oldFilename.match(/_(\d+)\./);
+                        const imageNumber = match ? match[1] : (imageIndex + 1);
+                        const replaceKey = `product-images/${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
+
+                        const command = new PutObjectCommand({
+                            Bucket: process.env.S3_BUCKET_NAME,
+                            Key: replaceKey,
+                            Body: file.buffer,
+                            ContentType: file.mimetype,
+                        });
+
+                        await s3.send(command);
+                        console.log(`Uploaded replacement image: ${replaceKey}`);
+                        await invalidateImageFromCloudFront(replaceKey);
+
+                        file.buffer = null;
+                        imageUrls[imageIndex] = `${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
+                    }
+                }
+            }
+
+            // Handle additional new images
+            if (req.files.images && req.files.images.length > 0) {
+                const imageFiles = req.files.images;
+                let nextNumber = getNextImageNumber(imageUrls);
+
+                console.log(`Adding ${imageFiles.length} new images starting from number ${nextNumber}`);
+
+                for (let i = 0; i < imageFiles.length; i++) {
+                    const file = imageFiles[i];
+                    const ext = getExtensionFromMime(file.mimetype);
+                    const imageNumber = nextNumber + i;
+                    const key = `product-images/${sku.toUpperCase().trim()}_${imageNumber}.${ext}`;
+
+                    const command = new PutObjectCommand({
+                        Bucket: process.env.S3_BUCKET_NAME,
+                        Key: key,
+                        Body: file.buffer,
+                        ContentType: file.mimetype,
+                    });
+
+                    await s3.send(command);
+                    console.log(`Uploaded new image: ${key}`);
+                    await invalidateImageFromCloudFront(key);
+
+                    file.buffer = null;
+                    imageUrls.push(`${sku.toUpperCase().trim()}_${imageNumber}.${ext}`);
+                }
+            }
+
+            updateData.images = imageUrls;
+        } else if (updateData.imagesToDelete) {
+            // If only deletions, update images array
+            updateData.images = imageUrls;
+        }
 
         // Clean and format update data
         if (updateData.sku) updateData.sku = updateData.sku.toUpperCase().trim();
@@ -883,19 +1350,18 @@ const updateProduct = async (req, res) => {
             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
         }
 
-        // Remove temporary fields
         delete updateData.imagesToDelete;
 
         console.log("Final update data before save:", updateData);
+        console.log("Final images array:", updateData.images);
 
-        // ✅ FIXED: Use findByIdAndUpdate with $set to properly update arrays
+        // Use $set to properly update arrays
         const updatedProduct = await Product.findByIdAndUpdate(
             id,
             { $set: updateData },
             {
                 new: true,
                 runValidators: true,
-                // This ensures empty arrays are properly saved
                 setDefaultsOnInsert: true
             }
         ).populate([
