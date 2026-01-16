@@ -959,7 +959,7 @@ const createBulkSalesOrder = async (req, res) => {
                     taxable: item.taxable || false,
                     taxPercentages: item.taxPercentage || 0,
                     creditCard: card,// ADD CARD DATA HERE
-                    totalDiscount: item.eachPrice - item.amount || 0
+                    totalDiscount: (item.eachPrice - item.amount) * item.totalQuantity || 0
                 };
 
                 if (item.productGroup) {
@@ -3780,21 +3780,21 @@ function renderTableRows(doc, items, startY) {
             y = MARGIN;
         }
 
-        let total = 0;
         let disc = 0;
-        let price = 0;
+        let price = item.amount;
         const qty = Number(item.unitsQuantity || 0);
         const packQty = Number(item.packQuantity || 12);
+        let total = item.amount * (packQty * qty) || 0;
 
         if (item.discountType !== 'Compare Price' && item.discountType === "Pricing Discount") {
             // price = Number((item.amount - (item.amount * item.discount / 100)) * packQty * qty || 0);
-            price = Number(item.amount) + Number(item.totalDiscount);
+            price = Number(item.amount) + (Number(item.totalDiscount) / qty);
             total = item.amount * packQty * qty || 0;
             disc = Number(item.discount || 0);
         } else if (item.discountType === 'Item Discount') {
             console.log("item discount itemn", item)
             // price = Number((item.amount + (item.amount * item.discount / 100)) * packQty * qty || 0);
-            price = Number(item.amount) + Number(item.totalDiscount);
+            price = Number(item.amount) + (Number(item.totalDiscount) / qty);
             total = item.amount * packQty * qty || 0;
             disc = Number(item.discount || 0);
         }

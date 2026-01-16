@@ -421,7 +421,7 @@ const buildOrders = () => {
                 taxable: item.taxable || false,
                 taxPercentages: item.taxPercentage || 0,
                 creditCard: baseData.creditCard || {}, // ADD CARD DATA HERE
-                totalDiscount: item.eachPrice - item.amount
+                totalDiscount: (item.eachPrice - item.amount) * item.totalQuantity
             };
 
             // Check if this is a product group order
