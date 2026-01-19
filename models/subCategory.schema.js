@@ -29,6 +29,10 @@ const SubCategorySchema = new mongoose.Schema(
       required: true,
       trim: true,
       unique: true,
+    },
+    sequence: {
+      type: Number,
+      default: 0
     }
   },
   { timestamps: true }

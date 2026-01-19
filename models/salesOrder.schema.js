@@ -134,6 +134,10 @@ const SalesOrderSchema = new mongoose.Schema({
         type: String,
         default: '0'
     },
+    salesRep:{
+        type:mongoose.Schema.Types.ObjectId,
+        ref:'SalesRep'
+    }
 }, { timestamps: true });
 
 

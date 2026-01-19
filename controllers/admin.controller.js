@@ -5,14 +5,12 @@ import ApiError from "../utils/apiError.js";
 import User from "../models/user.schema.js";
 import fs from "fs";
 import csv from "csv-parser";
-import { buildCustomerAccountApprovedHtmlTemplate, buildHtmlTemplateForOtp, buildHtmlTemplateForResendEmailToAll, generateAccessAndRefreshTokens, sendEMail, sendMail, sendMailOtp, sendRsetPasswordEMailToAllCustomers } from "../utils/helper.js";
-import { Resend } from "resend";
+import { buildHtmlTemplateForOtp, buildHtmlTemplateForResendEmailToAll, generateAccessAndRefreshTokens, sendEMail, sendMail, sendMailOtp, sendRsetPasswordEMailToAllCustomers } from "../utils/helper.js";
 import PricingGroupsDiscount from "../models/pricingGroupsDiscounts.schema.js";
 import PricingGroups from "../models/pricingGroups.schema.js";
 import SalesRep from "../models/salesRep.schema.js";
 import NetTermsList from "../models/netTermsList.schema.js";
 import XLSX from 'xlsx';
-
 
 const signup = async (req, res) => {
     try {
@@ -329,6 +327,7 @@ const createSingleUser = async (req, res) => {
             password,
             inactive,
             markupDiscount,
+            abn,
             isBillingSameAsShipping
         } = req.body;
 
@@ -402,6 +401,7 @@ const createSingleUser = async (req, res) => {
             country: "Australia",
             state: billingAddresses[0].billingState || "N/A",
             postcode: billingAddresses[0].billingZip || "NA",
+            abn,
         });
 
         if (!user) {
@@ -2324,6 +2324,13 @@ const changeUsersPassword = async (req, res) => {
 
         user.password = newPassword
         await user.save()
+
+        sendMail(
+            "Password Reset",
+            user.customerEmail,
+            buildHtmlTemplateForResendEmailToAll(user.customerId, newPassword, user.customerEmail)
+        )
+
         res.json(new ApiResponse(200, user, "Password changed successfully"))
 
     } catch (error) {
@@ -2856,7 +2863,7 @@ const getLatestCustomerId = async (req, res) => {
         }
 
         const newCustomerId =
-            prefix + String(numberPart ).padStart(numberMatch?.[0].length || 5, '0');
+            prefix + String(numberPart).padStart(numberMatch?.[0].length || 5, '0');
 
 
         if (!customer) {
@@ -2923,6 +2930,7 @@ const getUsersCreatedOn5Jan2026 = async () => {
     res.json(new ApiResponse(200, users, "Users fetched successfully"));
 };
 
+// update password from excel sheet
 async function updatePasswordsFromExcel(filePath) {
     const notFoundUsers = [];
     try {

@@ -348,8 +348,7 @@ const htmlTemplate = `
 </html>
   `;
 
-
-const buildRegistrationHtmlTemplate = (name, email, logo) => {
+const buildRegistrationHtmlTemplate = () => {
     return `
             <!DOCTYPE html>
         <html lang="en">
@@ -392,6 +391,7 @@ const buildRegistrationHtmlTemplate = (name, email, logo) => {
                         We have received your registration form and are reviewing your information.<br>
                         We will get back to you shortly with your login credentials.
                     </p>
+
 
                     <a href="https://www.pointaustralia.com.au/contact-us" target="_blank" rel="noreferrer"
                         style="background:#74adff; color:#fff; text-transform:uppercase; font-size:14px;
@@ -441,6 +441,195 @@ const buildRegistrationHtmlTemplate = (name, email, logo) => {
     `;
 }
 
+const buildRegistrationHtmlTemplateForAdmin = (userDetails) => {
+    return `
+            <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="UTF-8">
+        <title>Wholesale Access Request Received</title>
+        </head>
+        <body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
+
+        <table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8" style="font-family:'Open Sans',sans-serif;">
+        <tr>
+        <td>
+        <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width:670px; background-color:#f2f3f8;">
+            <tr><td style="height:80px"></td></tr>
+
+            <tr>
+            <td style="text-align:center">
+                <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
+                <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75" alt="logo"  height="100">
+                </a>
+            </td>
+            </tr>
+
+            <tr><td style="height:20px"></td></tr>
+
+            <tr>
+            <td>
+                <table align="center" width="95%" border="0" cellpadding="0" cellspacing="0"
+                style="max-width:670px; background:#ffffff; border-radius:3px; text-align:center;">
+                <tr><td style="height:40px"></td></tr>
+
+                <tr>
+                    <td style="padding:0 35px">
+                    <h1 style="font-size:32px; font-weight:500; margin:0; color:#1e1e2d; font-family:'Rubik',sans-serif;">
+                        Wholesale Access Request Received
+                    </h1>
+
+                    <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
+                        <strong>Thank you for registering your interest!</strong><br>
+                        We have received your registration form and are reviewing your information.<br>
+                        We will get back to you shortly with your login credentials.
+                    </p>
+
+                    <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top:25px; border:1px solid #e0e0e0; border-radius:5px;">
+                        <tr>
+                            <td colspan="2" style="background-color:#74adff; color:#ffffff; padding:12px; font-weight:600; font-size:16px; border-radius:5px 5px 0 0;">
+                                Registration Details
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d; width:40%;">
+                                Customer ID:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.customerId || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Customer Name:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.customerName || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Email:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.customerEmail || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Phone:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.CustomerPhoneNo || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                ABN:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.abn || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Suburb:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.suburb || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                State:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.state || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Postcode:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.postcode || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Store Name:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.storeName || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; background-color:#f9f9f9; font-weight:600; color:#1e1e2d;">
+                                Category:
+                            </td>
+                            <td style="padding:12px; text-align:left; border-bottom:1px solid #e0e0e0; color:#455056;">
+                                ${userDetails.category || 'N/A'}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px; text-align:left; background-color:#f9f9f9; font-weight:600; color:#1e1e2d; border-radius:0 0 0 5px;">
+                                Account Status:
+                            </td>
+                            <td style="padding:12px; text-align:left; color:#455056; border-radius:0 0 5px 0;">
+                                <span style="display:inline-block; padding:4px 12px; border-radius:12px; font-size:13px; font-weight:600; ${userDetails.inactive ? 'background-color:#fff3cd; color:#856404;' : 'background-color:#d4edda; color:#155724;'}">
+                                    ${userDetails.inactive ? 'Pending Approval' : 'Active'}
+                                </span>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <a href="https://www.pointaustralia.com.au/contact-us" target="_blank" rel="noreferrer"
+                        style="background:#74adff; color:#fff; text-transform:uppercase; font-size:14px;
+                        padding:10px 24px; margin-top:35px; display:inline-block; border-radius:50px;
+                        font-weight:500; text-decoration:none;">
+                        Contact Us
+                    </a>
+
+                    <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
+                        If you have questions or need additional information, please contact us using the link above.
+                    </p>
+                    </td>
+                </tr>
+
+                <tr><td style="height:40px"></td></tr>
+                </table>
+            </td>
+            </tr>
+
+            <tr><td style="height:20px"></td></tr>
+
+            <tr>
+            <td style="text-align:center">
+                <p style="font-size:14px; color:rgba(69,80,86,0.74); margin:0;">
+                © <strong>Point Australia</strong>
+                </p>
+            </td>
+            </tr>
+
+            <tr>
+            <td style="height:80px; text-align:center; color:rgba(69,80,86,0.74); font-size:14px; line-height:20px;">
+                This email was sent because you filled in a form requesting access to become a new customer with
+                <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer" style="color:#455056">
+                Point Australia.
+                </a>
+            </td>
+            </tr>
+
+        </table>
+        </td>
+        </tr>
+        </table>
+
+        </body>
+        </html>
+
+    `;
+}
 
 const buildHtmlTemplateForProductListing = (items) => {
     const productRowsHtml = (items || []).map((item) => {
@@ -1530,7 +1719,7 @@ const buildHtmlTemplateContactUs = (contactUsData) => {
     `;
 };
 
-const buildHtmlTemplateForResendEmailToAll = (resetLink, customerEmail, Password) => {
+const buildHtmlTemplateForResendEmailToAll = (customerId, Password, customerEmail) => {
     return `
     <!DOCTYPE html>
     <html lang="en">
@@ -1577,6 +1766,11 @@ const buildHtmlTemplateForResendEmailToAll = (resetLink, customerEmail, Password
                                         </p>
 
                                         <!-- Customer Email + Password -->
+
+                                         <p style="color:#000; font-size:16px; margin:10px 0;">
+                                            <strong>Customer ID:</strong> ${customerId}
+                                        </p>
+
                                         <p style="color:#000; font-size:16px; margin:10px 0;">
                                             <strong>Email:</strong> ${customerEmail}
                                         </p>
@@ -1594,12 +1788,7 @@ const buildHtmlTemplateForResendEmailToAll = (resetLink, customerEmail, Password
                                         </p>
 
                                         <!-- Reset Button -->
-                                        <a 
-                                            href="${resetLink}"
-                                            style="background:#74adff; color:#fff; text-transform:uppercase; font-size:14px; padding:10px 24px; display:inline-block; border-radius:50px; font-weight:500; text-decoration:none; margin-top:35px;">
-                                            Reset Password
-                                        </a>
-
+                                       
                                     </td>
                                 </tr>
 
@@ -1633,7 +1822,7 @@ const buildHtmlTemplateForResendEmailToAll = (resetLink, customerEmail, Password
 };
 
 // Fixed sendMail function in helper.js
-const sendMail = async (subject, email, htmlTemplate) => {
+const sendMail = async (subject, email, htmlTemplate, AdminHtmlTemplate) => {
 
     try {
         const adminEmails = await AdminEmails.find({
@@ -1657,11 +1846,18 @@ const sendMail = async (subject, email, htmlTemplate) => {
             html: htmlTemplate,
         });
 
+        // for admins
+        await resend.emails.send({
+            from: 'Point Australia <noreply@pointaustralia.com.au>',
+            to: adminEmailAddresses,
+            subject: "New Customer Registration Successful",
+            html: AdminHtmlTemplate,
+        });
+
         console.log("email sent successfully ", result);
         console.log("email sent successfully to", email);
         console.log("emails also sent to ", adminEmailAddresses);
 
-        return { success: true, result };
         return { success: true, result };
 
     } catch (err) {
@@ -1800,6 +1996,7 @@ const sendRsetPasswordEMailToAllCustomers = async (email, subject, htmlTemplate)
 
 
 
+
 export {
     generateAccessAndRefreshTokens,
     extractQuantityFromPackType,
@@ -1819,4 +2016,5 @@ export {
     formatAddress,
     buildHtmlTemplateForResendEmailToAll,
     sendRsetPasswordEMailToAllCustomers,
+    buildRegistrationHtmlTemplateForAdmin
 }

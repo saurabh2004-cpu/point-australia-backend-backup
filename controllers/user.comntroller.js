@@ -1,7 +1,7 @@
 import bcrypt from "bcrypt";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
-import { buildRegistrationHtmlTemplate, generateAccessAndRefreshTokens, sendEMail, sendMail } from "../utils/helper.js";
+import { buildRegistrationHtmlTemplate, buildRegistrationHtmlTemplateForAdmin, generateAccessAndRefreshTokens, sendEMail, sendMail } from "../utils/helper.js";
 import User from "../models/user.schema.js";
 
 
@@ -110,12 +110,15 @@ const userSignup = async (req, res) => {
             return res.json(new ApiResponse(400, null, "User creation failed"));
         }
 
-        const logo = 'https://d2x8w9o0be0lcl.cloudfront.net/logo/logo.png'
-        const htmlTemplate = buildRegistrationHtmlTemplate(user.customerName, user.customerEmail, logo);
+        // const logo = 'https://d2x8w9o0be0lcl.cloudfront.net/logo/logo.png'
+        
+        const htmlTemplate = buildRegistrationHtmlTemplate();
+        const adminEmailTemplate = buildRegistrationHtmlTemplateForAdmin(user);
         sendMail(
             'Registration Successful',
             user.customerEmail,
-            htmlTemplate
+            htmlTemplate,
+            adminEmailTemplate
         ).catch(err => console.error('Email error:', err));
 
 
@@ -182,10 +185,10 @@ const login = async (req, res) => {
 
 
         return res
-            // .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
-            // .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
-            .cookie("accessToken", accessToken, cookieOptions)
-            .cookie("refreshToken", refreshToken, cookieOptions)
+            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
+            // .cookie("accessToken", accessToken, cookieOptions)
+            // .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User logged in successfully"));
 
     } catch (err) {
@@ -223,8 +226,8 @@ const logout = async (req, res) => {
 
         return res
             .status(200)
-            // .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
-            .clearCookie("accessToken", options)
+            .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
+            // .clearCookie("accessToken", options)
             .json(new ApiResponse(200, null, "User logged out successfully"));
 
     } catch (err) {

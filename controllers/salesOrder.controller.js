@@ -20,6 +20,7 @@ import axios from 'axios';
 import Tax from '../models/tax.schema.js';
 import PDFDocument from "pdfkit";
 import MinimumOrderValue from '../models/minimumOrderValue.schema.js';
+import { lookup } from 'dns';
 
 
 
@@ -591,7 +592,8 @@ const createBulkSalesOrder = async (req, res) => {
         customerPO,
         comments,
         customer,
-        card // Add card to destructuring
+        salesRep,
+        card
     } = req.body;
 
     // console.log("create bulk sales order", customer);
@@ -891,6 +893,7 @@ const createBulkSalesOrder = async (req, res) => {
                         customerPO: customerPO || '',
                         comments: comments || '',
                         creditCard: card, // ADD CARD DATA HERE,
+                        salesRep
 
                     },
                     products: products.map(p => ({
@@ -959,7 +962,8 @@ const createBulkSalesOrder = async (req, res) => {
                     taxable: item.taxable || false,
                     taxPercentages: item.taxPercentage || 0,
                     creditCard: card,// ADD CARD DATA HERE
-                    totalDiscount: (item.eachPrice - item.amount) * item.totalQuantity || 0
+                    totalDiscount: (item.eachPrice - item.amount) * item.totalQuantity || 0,
+                    salesRep
                 };
 
                 if (item.productGroup) {
@@ -1633,6 +1637,50 @@ const getSalesOrders = async (req, res) => {
             // { $skip: (page - 1) * limit },
             // // Limit results
             // { $limit: parseInt(limit) }
+
+            {
+                $lookup: {
+                    from: 'salesreps',
+                    localField: 'salesRep',
+                    foreignField: '_id',
+                    as: 'salesRepDetails',
+                    pipeline: [
+                        {
+                            $project: {
+                                name: 1,
+                                email: 1,
+                                role: 1
+                            }
+                        }
+                    ]
+                }
+            },
+
+            // Unwind to convert array to object (or null if no match)
+            {
+                $unwind: {
+                    path: '$salesRepDetails',
+                    preserveNullAndEmptyArrays: true
+                }
+            },
+
+            {
+                $addFields: {
+                    salesRep: {
+                        $cond: {
+                            if: { $ifNull: ['$salesRepDetails', false] },
+                            then: '$salesRepDetails',
+                            else: null
+                        }
+                    }
+                }
+            },
+
+            {
+                $project: {
+                    salesRepDetails: 0
+                }
+            },
         ]);
 
         // Get total count of unique documents
@@ -1641,6 +1689,7 @@ const getSalesOrders = async (req, res) => {
             { $group: { _id: "$documentNumber" } },
             { $count: "total" }
         ];
+
         const totalResult = await SalesOrder.aggregate(totalPipeline);
         const total = totalResult.length > 0 ? totalResult[0].total : 0;
 
@@ -1929,6 +1978,44 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
             },
 
             {
+                $lookup: {
+                    from: "salesreps",
+                    localField: "salesRep",
+                    foreignField: "_id",
+                    as: "salesRep",
+                    pipeline: [
+                        {
+                            $project: {
+                                _id: 1,
+                                name: 1,
+                                email: 1,
+                                role: 1
+                            }
+                        }
+                    ]
+                },
+            },
+
+            {
+                $unwind: {
+                    path: '$salesRep',
+                    preserveNullAndEmptyArrays: true
+                }
+            },
+
+            {
+                $addFields: {
+                    salesRep: {
+                        $cond: {
+                            if: { $ifNull: ['$salesRep', false] },
+                            then: '$salesRep',
+                            else: null
+                        }
+                    }
+                }
+            },
+
+            {
                 $addFields: {
                     // Determine if it's a product or product group
                     isProductGroup: { $gt: [{ $size: "$productGroup" }, 0] },
@@ -2022,7 +2109,8 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                     subTotal: { $round: ["$subTotal", 2] },
                     taxAmount: { $round: ["$taxAmount", 2] },
                     shippingRate: { $round: ["$shippingRate", 2] },
-                    totalAmount: { $round: ["$totalAmount", 2] }
+                    totalAmount: { $round: ["$totalAmount", 2] },
+
                 }
             },
             {
@@ -2057,7 +2145,8 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                     taxAmount: 1,
                     shippingRate: 1,
                     totalAmount: 1,
-                    customerNumber: 1
+                    customerNumber: 1,
+                    salesRep: 1
                 },
             },
         ]);
