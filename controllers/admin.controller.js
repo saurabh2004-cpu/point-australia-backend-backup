@@ -2813,7 +2813,7 @@ const verifyOtp = async (req, res) => {
         //     maxAge: 6 * 60 * 60 * 1000
         // }
 
-        const adminCookieOptions = {
+        const options = {
             httpOnly: true,
             secure: true,              // production only
             sameSite: 'lax',
