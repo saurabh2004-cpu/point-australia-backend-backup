@@ -633,7 +633,7 @@ const createBulkSalesOrder = async (req, res) => {
             discountPercentages: cartItem.discountPercentages,
             itemSku: isProductGroup ? '' : (product?.sku || ''),
             productName: product?.ProductName || '',
-            eachPrice: cartItem?.product?.eachPrice || cartItem?.productGroup?.price || 0,
+            eachPrice: cartItem.product ? cartItem?.product?.eachPrice : cartItem?.productGroup?.price || 0,
             taxable: cartItem?.product?.taxable || cartItem.productGroup?.taxable || false,
             taxPercentage: cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || null,
             taxAmount: taxAmount,
