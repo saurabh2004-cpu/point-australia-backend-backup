@@ -2805,27 +2805,20 @@ const verifyOtp = async (req, res) => {
         await admin.save();
 
 
-        // const options = {
-        //     httpOnly: true,
-        //     secure: process.env.NODE_ENV === 'production',
-        //     sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-        //     domain: 'admin.pointaustralia.com.au',
-        //     maxAge: 6 * 60 * 60 * 1000
-        // }
-
         const options = {
             httpOnly: true,
-            secure: true,              // production only
-            sameSite: 'lax',
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
             domain: 'admin.pointaustralia.com.au',
-            path: '/',
             maxAge: 6 * 60 * 60 * 1000
-        };
+        }
+
+        
 
         return res
             .status(200)
-            .cookie("accessToken", accessToken, options)
-            .cookie("refreshToken", refreshToken, options)
+            .cookie("adminAccessToken", accessToken, options)
+            .cookie("adminRefreshToken", refreshToken, options)
             .json(
                 new ApiResponse(
                     200, {
