@@ -1,0 +1,1 @@
+import BestSeller from "../models/bestSellingProducts.model.js";

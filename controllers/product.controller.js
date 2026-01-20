@@ -2805,6 +2805,9 @@ const getProductsByCategorySlugs = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
+        // console.log("Query parameters received sort by :", req.query.sortBy);
+        // console.log("Query parameters received sort order :", req.query.sortOrder);
+
         console.log("Slug parameters received:", {
             brandSlug,
             categorySlug,
@@ -2935,6 +2938,9 @@ const getProductsByCategorySlugs = async (req, res) => {
         // Build sort object
         const sortOptions = {};
         switch (sortBy) {
+            case "sku":
+                sortOptions.sku = sortOrder === "asc" ? 1 : -1;
+                break;
             case "eachPrice":
                 sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
                 break;
@@ -2946,6 +2952,7 @@ const getProductsByCategorySlugs = async (req, res) => {
                 sortOptions.createdAt = -1;
                 break;
         }
+        
 
         // Execute query with population
         const products = await Product.find(filter)

@@ -21,6 +21,7 @@ import Tax from '../models/tax.schema.js';
 import PDFDocument from "pdfkit";
 import MinimumOrderValue from '../models/minimumOrderValue.schema.js';
 import { lookup } from 'dns';
+import BestSeller from '../models/bestSellingProducts.schema.js';
 
 
 
@@ -596,13 +597,18 @@ const createBulkSalesOrder = async (req, res) => {
         card
     } = req.body;
 
-    // console.log("create bulk sales order", customer);
+    console.log("create bulk sales order", customer);
+
+    // const bestsellers = await BestSeller.find({});
+    // console.log("best sellers", bestsellers.length);
+    // return res.json(new ApiResponse(400, null, "Error creating sales order"));
 
     const cart = await Cart.findOne({ customer: customer._id }).populate('cartItems.product cartItems.productGroup').exec();
     const cartItems = cart.cartItems || [];
 
-
     let taxPercentage = 0;
+    let bestSellers = [];
+    let existingBestSellers = [];
 
     const items = cartItems.map(cartItem => {
         const product = cartItem.product;
@@ -615,6 +621,7 @@ const createBulkSalesOrder = async (req, res) => {
         // Calculate tax on the line item total
         taxPercentage = cartItem?.product?.taxPercentages || cartItem?.productGroup?.taxPercentages || 0;
         const taxAmount = (lineItemTotal * taxPercentage) / 100;
+
 
         return {
             unitsQuantity: cartItem.unitsQuantity,
@@ -636,6 +643,59 @@ const createBulkSalesOrder = async (req, res) => {
             eachPrice: cartItem.product.eachPrice
         };
     });
+
+    //create best seller data
+    cartItems.map(async cartItem => {
+        // /create best seller data
+        const productId = cartItem.product;
+        const productGroupId = cartItem.productGroup;
+
+        const orConditions = [];
+
+        if (mongoose.Types.ObjectId.isValid(productId)) {
+            orConditions.push({ product: productId });
+        }
+
+        if (mongoose.Types.ObjectId.isValid(productGroupId)) {
+            orConditions.push({ productGroup: productGroupId });
+        }
+
+        const existingItems = await BestSeller.find({});
+
+        const existingItem = existingItems.find(item => orConditions.every(condition => item[Object.keys(condition)[0]] === Object.values(condition)[0]));
+
+        if (orConditions.length > 0 && existingItem) {
+
+            if (existingItem) {
+                existingBestSellers.push({
+                    updateOne: {
+                        filter: { _id: existingItem._id },
+                        update: { $inc: { sellingQuantity: item.totalQuantity } }
+                    }
+                });
+            }
+        } else if (!existingItem) {
+
+            const bestSellerData = {
+                sellingQuantity: cartItem.totalQuantity,
+                commerceCategoriesOne: cartItem.product ? cartItem.product.commerceCategoriesOne : cartItem.productGroup.commerceCategoriesOne || null,
+                commerceCategoriesTwo: cartItem.product ? cartItem.product.commerceCategoriesTwo : cartItem.productGroup.commerceCategoriesTwo || null,
+                commerceCategoriesThree: cartItem.product ? cartItem.product.commerceCategoriesThree : cartItem.productGroup.commerceCategoriesThree || null,
+                commerceCategoriesFour: cartItem.product ? cartItem.product.commerceCategoriesFour : cartItem.productGroup.commerceCategoriesFour || null,
+            };
+
+            if (mongoose.Types.ObjectId.isValid(productId)) {
+                bestSellerData.product = productId;
+            }
+
+            if (mongoose.Types.ObjectId.isValid(productGroupId)) {
+                bestSellerData.productGroup = productGroupId;
+            }
+
+            bestSellers.push(bestSellerData);
+        }
+
+    })
 
     const data = await MinimumOrderValue.findOne();
     const freeShippingAmount = data.freeShippingAmount || 0;
@@ -893,7 +953,7 @@ const createBulkSalesOrder = async (req, res) => {
                         customerPO: customerPO || '',
                         comments: comments || '',
                         creditCard: card, // ADD CARD DATA HERE,
-                        salesRep
+                        salesRep: salesRep || null,
 
                     },
                     products: products.map(p => ({
@@ -963,7 +1023,7 @@ const createBulkSalesOrder = async (req, res) => {
                     taxPercentages: item.taxPercentage || 0,
                     creditCard: card,// ADD CARD DATA HERE
                     totalDiscount: (item.eachPrice - item.amount) * item.totalQuantity || 0,
-                    salesRep
+                    salesRep: salesRep || null
                 };
 
                 if (item.productGroup) {
@@ -999,9 +1059,13 @@ const createBulkSalesOrder = async (req, res) => {
         // Insert orders
         const insertStart = Date.now();
         const savedOrders = await SalesOrder.insertMany(salesOrders, { session });
+        const savedBestSellers = await BestSeller.insertMany(bestSellers, { session });
+        await BestSeller.bulkWrite(existingBestSellers, { session });
 
 
         console.log(`Created ${savedOrders.length} sales orders in ${Date.now() - insertStart}ms`);
+        console.log(`Createddd ${savedBestSellers.length} bestSellers in ${Date.now() - insertStart}ms`, savedBestSellers);
+
 
         // Create net terms
         const netTermsData = savedOrders.map(order => ({
@@ -1439,8 +1503,11 @@ const createBulkSalesOrderAdmin = async (req, res) => {
 
         try {
             const savedOrders = await SalesOrder.insertMany(salesOrders, { session });
+
+
             console.log(`Created ${savedOrders.length} sales orders in ${Date.now() - insertStart}ms`);
             console.log("DEBUG: Successfully inserted orders. First order ID:", savedOrders[0]?._id);
+            // console.log("DEBUG: Successfully inserted best sellers.. First order ID:", savedBestSellers);
 
             // Calculate net terms
             const netTermDate = date;
