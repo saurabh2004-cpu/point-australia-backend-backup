@@ -100,8 +100,8 @@ const loginAdmin = async (req, res) => {
 
     return res
         .status(200)
-        .cookie("accessToken", accessToken, options)
-        .cookie("refreshToken", refreshToken, options)
+        .cookie("adminAccessToken", accessToken, options)
+        .cookie("adminRefreshToken", refreshToken, options)
         .json(
             new ApiResponse(
                 200, {
