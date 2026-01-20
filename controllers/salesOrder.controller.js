@@ -640,7 +640,7 @@ const createBulkSalesOrder = async (req, res) => {
             type: isProductGroup ? 'group' : 'individual',
             product: isProductGroup ? '' : (product?._id?.toString() || ''),
             productGroup: isProductGroup ? productGroup._id.toString() : '',
-            eachPrice: cartItem.product.eachPrice
+            eachPrice: cartItem.product ? cartItem?.product?.eachPrice : cartItem?.productGroup?.price || 0,
         };
     });
 
