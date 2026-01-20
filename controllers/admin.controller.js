@@ -2809,7 +2809,7 @@ const verifyOtp = async (req, res) => {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
             sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-            domain: 'ppiaustralia.com.au',
+            domain: 'admin.ppiaustralia.com.au',
             maxAge: 6 * 60 * 60 * 1000
         }
 
