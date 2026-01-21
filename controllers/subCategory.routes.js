@@ -7,7 +7,7 @@ import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 
 const createSubCategory = async (req, res) => {
     try {
-        const { name, category, slug, description, descriptionColour } = req.body;
+        const { name, category, slug, description, descriptionColour, sequence } = req.body;
 
         if ([name, category, slug].some((field) => field?.trim() === "")) {
             return res.json(new ApiResponse(400, null, "All fields are required"));
@@ -23,7 +23,8 @@ const createSubCategory = async (req, res) => {
             category,
             slug,
             description,
-            descriptionColour
+            descriptionColour,
+            sequence
         });
 
         if (!subCategory) {
@@ -115,12 +116,12 @@ const getSubCategoriesByCategoryId = async (req, res) => {
 
 const updateSubCategory = async (req, res) => {
     try {
-        const { name, category, slug, description, descriptionColour } = req.body;
+        const { name, category, slug, description, descriptionColour, sequence } = req.body;
 
         console.log("req.body", req.body);
 
         // ✅ Validation: check if any field is missing/empty
-        if ([name, category, slug, description].some((field) => !field || field.trim() === "")) {
+        if ([name, category, slug].some((field) => !field || field.trim() === "")) {
             return res
                 .status(400)
                 .json(new ApiResponse(400, null, "All fields are required"));
@@ -144,6 +145,7 @@ const updateSubCategory = async (req, res) => {
         subCategory.slug = slug;
         subCategory.description = description;
         subCategory.descriptionColour = descriptionColour;
+        subCategory.sequence = sequence;
 
         await subCategory.save();
 
