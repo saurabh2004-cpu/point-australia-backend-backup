@@ -2952,7 +2952,7 @@ const getProductsByCategorySlugs = async (req, res) => {
                 sortOptions.createdAt = -1;
                 break;
         }
-        
+
 
         // Execute query with population
         const products = await Product.find(filter)
@@ -3631,7 +3631,12 @@ const checkBulkStock = async (req, res) => {
         }
 
         // Fetch all products in one query
-        const products = await Product.find({ _id: { $in: ids } });
+        const products = await Product.find(
+            {
+                _id: { $in: ids },
+                // inactive: { $ne: true },
+            }
+        );
 
         if (!products || products.length === 0) {
             return res.json(new ApiResponse(404, null, "No products found"));
