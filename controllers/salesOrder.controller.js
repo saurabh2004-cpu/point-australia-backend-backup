@@ -645,8 +645,63 @@ const createBulkSalesOrder = async (req, res) => {
     });
 
     //create best seller data
-    cartItems.map(async cartItem => {
-        // /create best seller data
+    // cartItems.map(async cartItem => {
+    //     // /create best seller data
+    //     const productId = cartItem.product;
+    //     const productGroupId = cartItem.productGroup;
+
+    //     const orConditions = [];
+
+    //     if (mongoose.Types.ObjectId.isValid(productId)) {
+    //         orConditions.push({ product: productId });
+    //     }
+
+    //     if (mongoose.Types.ObjectId.isValid(productGroupId)) {
+    //         orConditions.push({ productGroup: productGroupId });
+    //     }
+
+    //     const existingItems = await BestSeller.find({});
+
+    //     const existingItem = existingItems.find(item => orConditions.every(condition => item[Object.keys(condition)[0]] === Object.values(condition)[0]));
+
+    //     if (orConditions.length > 0 && existingItem) {
+
+    //         if (existingItem) {
+    //             existingBestSellers.push({
+    //                 updateOne: {
+    //                     filter: { _id: existingItem._id },
+    //                     update: { $inc: { sellingQuantity: item.totalQuantity } }
+    //                 }
+    //             });
+    //         }
+    //     } else if (!existingItem) {
+
+    //         const bestSellerData = {
+    //             sellingQuantity: cartItem.totalQuantity,
+    //             commerceCategoriesOne: cartItem.product ? cartItem.product.commerceCategoriesOne : cartItem.productGroup.commerceCategoriesOne || null,
+    //             commerceCategoriesTwo: cartItem.product ? cartItem.product.commerceCategoriesTwo : cartItem.productGroup.commerceCategoriesTwo || null,
+    //             commerceCategoriesThree: cartItem.product ? cartItem.product.commerceCategoriesThree : cartItem.productGroup.commerceCategoriesThree || null,
+    //             commerceCategoriesFour: cartItem.product ? cartItem.product.commerceCategoriesFour : cartItem.productGroup.commerceCategoriesFour || null,
+    //         };
+
+    //         if (mongoose.Types.ObjectId.isValid(productId)) {
+    //             bestSellerData.product = productId;
+    //         }
+
+    //         if (mongoose.Types.ObjectId.isValid(productGroupId)) {
+    //             bestSellerData.productGroup = productGroupId;
+    //         }
+
+    //         bestSellers.push(bestSellerData);
+    //     }
+
+    // })
+
+
+    // Fetch existing best sellers ONCE before the loop
+    const existingItems = await BestSeller.find({});
+
+    await Promise.all(cartItems.map(async cartItem => {
         const productId = cartItem.product;
         const productGroupId = cartItem.productGroup;
 
@@ -660,28 +715,23 @@ const createBulkSalesOrder = async (req, res) => {
             orConditions.push({ productGroup: productGroupId });
         }
 
-        const existingItems = await BestSeller.find({});
-
-        const existingItem = existingItems.find(item => orConditions.every(condition => item[Object.keys(condition)[0]] === Object.values(condition)[0]));
+        // Use the pre-fetched list
+        const existingItem = existingItems.find(item => orConditions.every(condition => item[Object.keys(condition)[0]]?.toString() === Object.values(condition)[0]?.toString()));
 
         if (orConditions.length > 0 && existingItem) {
-
-            if (existingItem) {
-                existingBestSellers.push({
-                    updateOne: {
-                        filter: { _id: existingItem._id },
-                        update: { $inc: { sellingQuantity: item.totalQuantity } }
-                    }
-                });
-            }
+            existingBestSellers.push({
+                updateOne: {
+                    filter: { _id: existingItem._id },
+                    update: { $inc: { sellingQuantity: cartItem.totalQuantity } }
+                }
+            });
         } else if (!existingItem) {
-
             const bestSellerData = {
                 sellingQuantity: cartItem.totalQuantity,
-                commerceCategoriesOne: cartItem.product ? cartItem.product.commerceCategoriesOne : cartItem.productGroup.commerceCategoriesOne || null,
-                commerceCategoriesTwo: cartItem.product ? cartItem.product.commerceCategoriesTwo : cartItem.productGroup.commerceCategoriesTwo || null,
-                commerceCategoriesThree: cartItem.product ? cartItem.product.commerceCategoriesThree : cartItem.productGroup.commerceCategoriesThree || null,
-                commerceCategoriesFour: cartItem.product ? cartItem.product.commerceCategoriesFour : cartItem.productGroup.commerceCategoriesFour || null,
+                commerceCategoriesOne: cartItem.product ? cartItem.product.commerceCategoriesOne : cartItem.productGroup?.commerceCategoriesOne || null,
+                commerceCategoriesTwo: cartItem.product ? cartItem.product.commerceCategoriesTwo : cartItem.productGroup?.commerceCategoriesTwo || null,
+                commerceCategoriesThree: cartItem.product ? cartItem.product.commerceCategoriesThree : cartItem.productGroup?.commerceCategoriesThree || null,
+                commerceCategoriesFour: cartItem.product ? cartItem.product.commerceCategoriesFour : cartItem.productGroup?.commerceCategoriesFour || null,
             };
 
             if (mongoose.Types.ObjectId.isValid(productId)) {
@@ -694,8 +744,7 @@ const createBulkSalesOrder = async (req, res) => {
 
             bestSellers.push(bestSellerData);
         }
-
-    })
+    }));
 
     const data = await MinimumOrderValue.findOne();
     const freeShippingAmount = data.freeShippingAmount || 0;
@@ -3820,7 +3869,7 @@ function renderHeader(doc, order, logoBuffer) {
     // doc.fontSize(28).font("Helvetica-Bold").fillColor("#4B5FA8").text("POINT", leftColX, startY);
     // doc.fontSize(16).fillColor("#000000").text("australia", leftColX + 70, startY + 10);
 
-    doc.image(logoBuffer, leftColX, startY, { width: 110, height: 45 });
+    doc.image(logoBuffer, leftColX, startY, { width: 110, height: 65 });
 
     // Brand badges
     // const badgeY = startY + 45;
@@ -3867,14 +3916,14 @@ function renderHeader(doc, order, logoBuffer) {
     doc.fontSize(8).font("Helvetica-Bold");
     let detailY = startY + 25;
     const orderDetails = [
-        { label: "SO #:", value: order.documentNumber },
+        { label: "Order Number :", value: order.documentNumber },
         { label: "Date:", value: new Date(order.date).toLocaleDateString("en-AU", { day: "2-digit", month: "2-digit", year: "numeric" }) },
         { label: "PO #:", value: order.customerPO || "" },
         { label: "Terms:", value: "Upfront Direct Deposit" },
         // { label: "", value: "Credit Card: Rail Base 3:25" },
-        { label: "Ship Date:", value: "27/1/2025" },
-        { label: "Payment Due Date:", value: "" },
-        { label: "Tracking #tbc", value: "" },
+        // { label: "Ship Date:", value: "27/1/2025" },
+        // { label: "Payment Due Date:", value: "" },
+        // { label: "Tracking #tbc", value: "" },
     ];
 
     orderDetails.forEach(({ label, value }) => {
@@ -3913,12 +3962,12 @@ function renderTableHeader(doc, tableTop) {
     doc.font("Helvetica-Bold").fontSize(7).fillColor("#000000");
 
     // Table headers
-    doc.text("Item No", MARGIN + 5, tableTop + 5, { width: 30 });
-    doc.text("Barcode", MARGIN + 40, tableTop + 5, { width: 60 });
-    doc.text("Description", MARGIN + 105, tableTop + 5, { width: 180 });
+    doc.text("Item No", MARGIN + 5, tableTop + 5, { width: 35 });
+    // doc.text("Barcode", MARGIN + 40, tableTop + 5, { width: 60 });
+    doc.text("Description", MARGIN + 60, tableTop + 5, { width: 180 });
     doc.text("Qty", MARGIN + 290, tableTop + 5, { width: 20, align: "center" });
-    // doc.text("Units", MARGIN + 315, tableTop + 5, { width: 35 });
-    doc.text("P a c k Price", MARGIN + 370, tableTop + 5, { width: 40 });
+    doc.text("Type Of Pack", MARGIN + 315, tableTop + 5, { width: 45 });
+    doc.text("Pack Price", MARGIN + 370, tableTop + 5, { width: 40 });
     doc.text("Disc%", MARGIN + 420, tableTop + 5, { width: 30 });
     doc.text("Nett Price", MARGIN + 455, tableTop + 5, { width: 40 });
     doc.text("Total", MARGIN + 500, tableTop + 5, { width: 50, align: "right" });
@@ -3926,7 +3975,7 @@ function renderTableHeader(doc, tableTop) {
 
 function renderTableRows(doc, items, startY) {
     let y = startY;
-    const pageLimit = PAGE_HEIGHT - MARGIN - 250;
+    const pageLimit = PAGE_HEIGHT - MARGIN - 20;
 
     doc.font("Helvetica").fontSize(7).fillColor("#000000");
 
@@ -3973,16 +4022,17 @@ function renderTableRows(doc, items, startY) {
         }
 
         doc.text(item.itemSku || "", MARGIN + 5, y, { width: 60 });
-        doc.text(item.eachBarcodes || "", MARGIN + 40, y, { width: 60 });
-        doc.text(item.productName || "", MARGIN + 105, y, { width: 180 });
-        doc.text(String(qty), MARGIN + 290, y, { width: 20, align: "center" });
-        doc.text(item.packType || "", MARGIN + 315, y);
+        // doc.text(item.eachBarcodes || "", MARGIN + 40, y, { width: 60 });
+        doc.text(item.productName || "", MARGIN + 60, y, { width: 220 });
+        doc.text(String(qty), MARGIN + 287, y, { width: 20, align: "center" });
+        doc.text(item.packType || "", MARGIN + 320, y);
         doc.text(`$${price.toFixed(2)}`, MARGIN + 370, y);
         doc.text(`${disc.toFixed(0)}%`, MARGIN + 420, y);
         doc.text(`$${item.amount.toFixed(2)}`, MARGIN + 455, y);
         doc.text(`$${total.toFixed(2)}`, MARGIN + 500, y, { width: 50, align: "right" });
 
-        y += 14;
+
+        y += 20;
     });
 
     return y;
@@ -4024,9 +4074,9 @@ function renderTotalsAndPayment(doc, order, totalDiscount, y) {
     doc.font("Helvetica").fontSize(8).fillColor("#000000");
 
     // Subtotal
-    doc.text("Point Accessories - Ex GST", totalsX - 80, totalsY);
-    doc.text(`$${Number(order.subTotal || 0).toFixed(2)}`, totalsX + 20, totalsY, { width: 80, align: "right" });
-    totalsY += 12;
+    // doc.text("Point Accessories - Ex GST", totalsX - 80, totalsY);
+    // doc.text(`$${Number(order.subTotal || 0).toFixed(2)}`, totalsX + 20, totalsY, { width: 80, align: "right" });
+    // totalsY += 12;
 
     // Line
     doc.moveTo(totalsX - 80, totalsY).lineTo(PAGE_WIDTH - MARGIN, totalsY).stroke();
@@ -4038,9 +4088,11 @@ function renderTotalsAndPayment(doc, order, totalDiscount, y) {
     totalsY += 12;
 
     // Discount Total
-    doc.text("Discount Total", totalsX - 80, totalsY);
-    doc.text(`$${Math.abs(totalDiscount).toFixed(2) || 0} `, totalsX + 20, totalsY, { width: 80, align: "right" });
-    totalsY += 12;
+    if (totalDiscount > 0) {
+        doc.text("Discount Total", totalsX - 80, totalsY);
+        doc.text(`$${Math.abs(totalDiscount).toFixed(2) || 0} `, totalsX + 20, totalsY, { width: 80, align: "right" });
+        totalsY += 12;
+    }
 
     // GST
     doc.text("GST", totalsX - 80, totalsY);
@@ -4186,7 +4238,7 @@ const downloadSalesOrderPdf = async (req, res) => {
 
         let logoBuffer = null;
         try {
-            const logoPath = path.join(__dirname, '../public/point-austrelia-logo.png');
+            const logoPath = path.join(__dirname, '../public/point-aus-3-brands-logo.jpeg');
             // Check if file exists
             if (fs.existsSync(logoPath)) {
                 logoBuffer = fs.readFileSync(logoPath);

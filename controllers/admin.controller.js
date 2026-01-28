@@ -2315,7 +2315,7 @@ const exportUnapprovedCustomersToCSV = async (req, res) => {
 const changeUsersPassword = async (req, res) => {
 
     const userId = req.params.id
-    const { newPassword } = req.body
+    const { newPassword, sendEmail } = req.body
 
     try {
         const user = await User.findById(userId)
@@ -2325,11 +2325,13 @@ const changeUsersPassword = async (req, res) => {
         user.password = newPassword
         await user.save()
 
-        sendMail(
-            "Password Reset",
-            user.customerEmail,
-            buildHtmlTemplateForResendEmailToAll(user.customerId, newPassword, user.customerEmail)
-        )
+        if (sendEmail) {
+            sendMail(
+                "Password Reset",
+                user.customerEmail,
+                buildHtmlTemplateForResendEmailToAll(newPassword, user.customerEmail, user.customerName)
+            )
+        }
 
         res.json(new ApiResponse(200, user, "Password changed successfully"))
 
