@@ -924,8 +924,8 @@ const updateProduct = async (req, res) => {
         const { id } = req.params;
         const updateData = req.body;
 
-        console.log("Update data received:", updateData);
-        console.log("Files received:", req.files);
+        // console.log("Update data received:", updateData);
+        // console.log("Files received:", req.files);
 
         // Find product
         const product = await Product.findById(id);
@@ -1352,8 +1352,8 @@ const updateProduct = async (req, res) => {
 
         delete updateData.imagesToDelete;
 
-        console.log("Final update data before save:", updateData);
-        console.log("Final images array:", updateData.images);
+        // console.log("Final update data before save:", updateData);
+        // console.log("Final images array:", updateData.images);
 
         // Use $set to properly update arrays
         const updatedProduct = await Product.findByIdAndUpdate(
@@ -3631,22 +3631,30 @@ const checkBulkStock = async (req, res) => {
         }
 
         // Fetch all products in one query
-        const products = await Product.find(
-            {
-                _id: { $in: ids },
-                // inactive: { $ne: true },
-            }
-        );
+        const products = await Product.find({
+            _id: { $in: ids }
+        });
 
         if (!products || products.length === 0) {
             return res.json(new ApiResponse(404, null, "No products found"));
         }
 
-        // Separate products into in-stock and out-of-stock
+        // Separate products into in-stock, out-of-stock, and inactive
         const inStock = [];
         const outOfStock = [];
+        const inactive = [];
 
         products.forEach(product => {
+
+            if (product.inactive === true) {
+                inactive.push({
+                    _id: product._id,
+                    sku: product.sku,
+                    ProductName: product.ProductName,
+                    inactive: product.inactive
+                });
+            }
+
             if (!product.stockLevel || product.stockLevel <= 0) {
                 outOfStock.push({
                     _id: product._id,
@@ -3662,7 +3670,10 @@ const checkBulkStock = async (req, res) => {
                     stockLevel: product.stockLevel
                 });
             }
+
+
         });
+
 
         // Check if any requested IDs weren't found
         const foundIds = products.map(p => p._id.toString());
@@ -3671,6 +3682,7 @@ const checkBulkStock = async (req, res) => {
         const responseData = {
             inStock,
             outOfStock,
+            inactive,
             notFound: notFound.length > 0 ? notFound : [],
             summary: {
                 total: ids.length,

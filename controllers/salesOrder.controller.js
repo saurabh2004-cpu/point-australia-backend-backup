@@ -640,7 +640,7 @@ const createBulkSalesOrder = async (req, res) => {
             type: isProductGroup ? 'group' : 'individual',
             product: isProductGroup ? '' : (product?._id?.toString() || ''),
             productGroup: isProductGroup ? productGroup._id.toString() : '',
-            eachPrice: cartItem.product ? cartItem?.product?.eachPrice : cartItem?.productGroup?.price || 0,
+            eachPrice: cartItem.product ? cartItem.product.comparePrice ? cartItem.product.comparePrice : cartItem?.product?.eachPrice : cartItem.productGroup.comparePrice ? cartItem.productGroup.comparePrice : cartItem?.productGroup?.price || 0,
         };
     });
 
@@ -999,6 +999,9 @@ const createBulkSalesOrder = async (req, res) => {
             productGroups.forEach(g => productGroupMap.set(g._id.toString(), g));
 
             salesOrders = items.map(item => {
+                console.log("item.amount :- ", item.amount)
+                console.log("item.eachPrice :- ", item.eachPrice)
+
                 const baseOrder = {
                     date,
                     documentNumber,

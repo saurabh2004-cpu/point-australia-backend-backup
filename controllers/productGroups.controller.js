@@ -313,9 +313,37 @@ const updateProductGroup = async (req, res, next) => {
         const { id } = req.params;
         let updateData = req.body;
 
-        console.log("Update data received for product group:", updateData);
-        console.log("Files received:", req.files);
-        console.log("Images to delete:", updateData.imagesToDelete);
+        console.log("inacticve status", updateData.inactive);
+        console.log("inacticve status typeee", typeof updateData.inactive);
+        // console.log("Update data received for product group:", updateData);
+        // console.log("Files received:", req.files);
+        // console.log("Images to delete:", updateData.imagesToDelete);
+
+        if (updateData.inactive !== undefined) {
+            console.log("Processing inactive field:", updateData.inactive);
+
+            if (typeof updateData.inactive === 'string') {
+                // Handle string values like "true", "false", "True", "False", "1", "0"
+                const lowerCaseInactive = updateData.inactive.toLowerCase();
+                if (lowerCaseInactive === 'true' || lowerCaseInactive === '1') {
+                    updateData.inactive = true;
+                } else if (lowerCaseInactive === 'false' || lowerCaseInactive === '0') {
+                    updateData.inactive = false;
+                } else {
+                    // If it's some other string, convert to boolean
+                    updateData.inactive = Boolean(updateData.inactive);
+                }
+            } else if (typeof updateData.inactive === 'boolean') {
+                // Already boolean, keep as is
+                updateData.inactive = updateData.inactive;
+            } else {
+                // For numbers or other types, convert to boolean
+                updateData.inactive = Boolean(updateData.inactive);
+            }
+
+            console.log("Processed inactive to:", updateData.inactive);
+            console.log("Processed inactive type:", typeof updateData.inactive);
+        }
 
         // **FIX: Handle empty commerce categories properly**
         // First, parse the incoming data properly
@@ -861,6 +889,7 @@ const updateProductGroup = async (req, res, next) => {
         productGroup.thumbnail = newThumbnail;
         productGroup.images = currentImages;
 
+
         // Set commerce categories - use validated arrays if they exist, otherwise keep existing
         if (validatedCommerceCategoriesOne !== undefined) {
             productGroup.commerceCategoriesOne = validatedCommerceCategoriesOne;
@@ -882,6 +911,11 @@ const updateProductGroup = async (req, res, next) => {
         productGroup.packBarcodes = packBarcodes?.trim() || '';
         productGroup.taxable = isTaxable;
         productGroup.sequence = sequence || null;
+        if (updateData.inactive !== undefined) {
+            productGroup.inactive = updateData.inactive;
+            console.log("Setting productGroup.inactive to:", productGroup.inactive);
+        }
+
 
         // Handle tax update
         if (isTaxable) {
@@ -1947,7 +1981,11 @@ const checkProductGroupsBulkStock = async (req, res) => {
         }
 
         // Fetch all product groups with populated products
-        const productGroups = await ProductGroup.find({ _id: { $in: ids } })
+        const productGroups = await ProductGroup.find(
+            {
+                _id: { $in: ids },
+                // inactive: { $ne: true },
+            })
             .populate('products.product'); // Updated population
 
         if (!productGroups || productGroups.length === 0) {
@@ -1957,12 +1995,22 @@ const checkProductGroupsBulkStock = async (req, res) => {
         // Separate product groups into in-stock and out-of-stock
         const inStock = [];
         const outOfStock = [];
+        const inactive = [];
 
         productGroups.forEach(group => {
             // Check if all products in the group have sufficient stock
             let allProductsInStock = true;
             let minStockLevel = Infinity;
             const productStockDetails = [];
+
+            if (group.inactive === true) {
+                inactive.push({
+                    _id: group._id,
+                    sku: group.sku,
+                    name: group.name,
+                    inactive: group.inactive
+                });
+            }
 
             group.products.forEach(productObj => {
                 const product = productObj.product;
@@ -2009,6 +2057,7 @@ const checkProductGroupsBulkStock = async (req, res) => {
         const responseData = {
             inStock,
             outOfStock,
+            inactive,
             notFound: notFound.length > 0 ? notFound : [],
             summary: {
                 total: ids.length,
