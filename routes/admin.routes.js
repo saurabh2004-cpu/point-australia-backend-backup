@@ -39,6 +39,7 @@ import {
     changeUserStatus,
     sendResetEMailToAllCustomers,
     getUsersCreatedOn5Jan2026,
+    deletMarkupDiscount
 } from "../controllers/admin.controller.js";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
 import { Router } from "express";
@@ -132,5 +133,7 @@ router.route('/change-default-shipping-address/:addressId').put(verifyJwt, chang
 router.route('/change-default-billing-address/:addressId').put(verifyJwt, changeDefaultBillingAddress);
 
 router.route('/send-reset-email-to-all-customers').post(verifyAdmin, sendResetEMailToAllCustomers);
+
+router.route('/delete-markup-discount/:customerId/:pricingGroupId').delete(verifyAdmin, deletMarkupDiscount);
 
 export default router

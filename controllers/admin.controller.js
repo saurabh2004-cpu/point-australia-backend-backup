@@ -11,6 +11,7 @@ import PricingGroups from "../models/pricingGroups.schema.js";
 import SalesRep from "../models/salesRep.schema.js";
 import NetTermsList from "../models/netTermsList.schema.js";
 import XLSX from 'xlsx';
+import mongoose from "mongoose";
 
 const signup = async (req, res) => {
     try {
@@ -605,6 +606,8 @@ const updateUserDetails = async (req, res) => {
         throw new ApiError(500, err.message);
     }
 };
+
+
 
 const changeUserStatus = async (req, res) => {
     try {
@@ -3058,6 +3061,48 @@ async function updatePasswordsFromExcel(filePath) {
     }
 };
 
+const deletMarkupDiscount = async (req, res) => {
+    const { customerId, pricingGroupId } = req.params;
+
+    console.log("delete markup discount", customerId, pricingGroupId);
+
+    const session = await mongoose.startSession();
+    try {
+        session.startTransaction();
+
+        const customer = await User.findById(customerId).session(session);
+        if (!customer) {
+            throw new ApiError(404, "Customer not found");
+        }
+
+        const pricingGroupDiscounts = await PricingGroupsDiscount.find({
+            'customers.user': customerId,
+            pricingGroup: pricingGroupId
+        }).session(session);
+
+        customer.markupDiscount = customer.markupDiscount.filter(discount => discount.pricingGroup.toString() !== pricingGroupId);
+
+        await customer.save({ session });
+
+        const updatedPricingGroupDiscounts = pricingGroupDiscounts.map(discount => {
+            discount.customers = discount.customers.filter(customer => customer.user.toString() !== customerId);
+            return discount;
+        });
+
+        await Promise.all(updatedPricingGroupDiscounts.map(discount => discount.save({ session })));
+
+        await session.commitTransaction();
+        session.endSession();
+
+        res.json(new ApiResponse(200, updatedPricingGroupDiscounts, "Markup discount deleted successfully"));
+    } catch (error) {
+        session.abortTransaction();
+        throw error;
+    } finally {
+        session.endSession();
+    }
+}
+
 export {
     signup,
     loginAdmin,
@@ -3099,5 +3144,6 @@ export {
     changeUserStatus,
     sendResetEMailToAllCustomers,
     getUsersCreatedOn5Jan2026,
+    deletMarkupDiscount
 
 }

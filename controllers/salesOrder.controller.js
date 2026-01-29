@@ -698,53 +698,59 @@ const createBulkSalesOrder = async (req, res) => {
     // })
 
 
-    // Fetch existing best sellers ONCE before the loop
-    const existingItems = await BestSeller.find({});
+    // Use workers only if items > 20, otherwise process normally
+    const USE_WORKERS = items.length > 20;
 
-    await Promise.all(cartItems.map(async cartItem => {
-        const productId = cartItem.product;
-        const productGroupId = cartItem.productGroup;
+    // Fetch existing best sellers ONCE before the loop IF NOT USING WORKERS
+    if (!USE_WORKERS) {
+        const existingItems = await BestSeller.find({});
 
-        const orConditions = [];
+        await Promise.all(cartItems.map(async cartItem => {
+            const productId = cartItem.product;
+            const productGroupId = cartItem.productGroup;
+            const isProductGroup = !!productGroupId;
 
-        if (mongoose.Types.ObjectId.isValid(productId)) {
-            orConditions.push({ product: productId });
-        }
-
-        if (mongoose.Types.ObjectId.isValid(productGroupId)) {
-            orConditions.push({ productGroup: productGroupId });
-        }
-
-        // Use the pre-fetched list
-        const existingItem = existingItems.find(item => orConditions.every(condition => item[Object.keys(condition)[0]]?.toString() === Object.values(condition)[0]?.toString()));
-
-        if (orConditions.length > 0 && existingItem) {
-            existingBestSellers.push({
-                updateOne: {
-                    filter: { _id: existingItem._id },
-                    update: { $inc: { sellingQuantity: cartItem.totalQuantity } }
-                }
-            });
-        } else if (!existingItem) {
-            const bestSellerData = {
-                sellingQuantity: cartItem.totalQuantity,
-                commerceCategoriesOne: cartItem.product ? cartItem.product.commerceCategoriesOne : cartItem.productGroup?.commerceCategoriesOne || null,
-                commerceCategoriesTwo: cartItem.product ? cartItem.product.commerceCategoriesTwo : cartItem.productGroup?.commerceCategoriesTwo || null,
-                commerceCategoriesThree: cartItem.product ? cartItem.product.commerceCategoriesThree : cartItem.productGroup?.commerceCategoriesThree || null,
-                commerceCategoriesFour: cartItem.product ? cartItem.product.commerceCategoriesFour : cartItem.productGroup?.commerceCategoriesFour || null,
-            };
+            const orConditions = [];
 
             if (mongoose.Types.ObjectId.isValid(productId)) {
-                bestSellerData.product = productId;
+                orConditions.push({ product: productId });
             }
 
             if (mongoose.Types.ObjectId.isValid(productGroupId)) {
-                bestSellerData.productGroup = productGroupId;
+                orConditions.push({ productGroup: productGroupId });
             }
 
-            bestSellers.push(bestSellerData);
-        }
-    }));
+            // Use the pre-fetched list
+            const existingItem = existingItems.find(item => orConditions.every(condition => item[Object.keys(condition)[0]]?.toString() === Object.values(condition)[0]?.toString()));
+
+            if (orConditions.length > 0 && existingItem) {
+                existingBestSellers.push({
+                    updateOne: {
+                        filter: { _id: existingItem._id },
+                        update: { $inc: { sellingQuantity: cartItem.totalQuantity } }
+                    }
+                });
+            } else if (!existingItem) {
+                const bestSellerData = {
+                    sellingQuantity: cartItem.totalQuantity,
+                    commerceCategoriesOne: cartItem.product ? cartItem.product.commerceCategoriesOne : cartItem.productGroup?.commerceCategoriesOne || null,
+                    commerceCategoriesTwo: cartItem.product ? cartItem.product.commerceCategoriesTwo : cartItem.productGroup?.commerceCategoriesTwo || null,
+                    commerceCategoriesThree: cartItem.product ? cartItem.product.commerceCategoriesThree : cartItem.productGroup?.commerceCategoriesThree || null,
+                    commerceCategoriesFour: cartItem.product ? cartItem.product.commerceCategoriesFour : cartItem.productGroup?.commerceCategoriesFour || null,
+                };
+
+                if (mongoose.Types.ObjectId.isValid(productId)) {
+                    bestSellerData.product = productId;
+                }
+
+                if (mongoose.Types.ObjectId.isValid(productGroupId)) {
+                    bestSellerData.productGroup = productGroupId;
+                }
+
+                bestSellers.push(bestSellerData);
+            }
+        }));
+    }
 
     const data = await MinimumOrderValue.findOne();
     const freeShippingAmount = data.freeShippingAmount || 0;
@@ -810,7 +816,7 @@ const createBulkSalesOrder = async (req, res) => {
         }
 
         // Use workers only if items > 20, otherwise process normally
-        const USE_WORKERS = items.length > 20;
+        // const USE_WORKERS = items.length > 20; // MOVED UP
         const workerPath = path.resolve(__dirname, "../workers/bulkOrderWorker.js");
 
         let allProductSkus = [];
@@ -1009,12 +1015,20 @@ const createBulkSalesOrder = async (req, res) => {
                         _id: p._id.toString(),
                         sku: p.sku,
                         ProductName: p.ProductName,
-                        stockLevel: p.stockLevel
+                        stockLevel: p.stockLevel,
+                        commerceCategoriesOne: p.commerceCategoriesOne ? p.commerceCategoriesOne.map(id => id.toString()) : [],
+                        commerceCategoriesTwo: p.commerceCategoriesTwo ? p.commerceCategoriesTwo.map(id => id.toString()) : [],
+                        commerceCategoriesThree: p.commerceCategoriesThree ? p.commerceCategoriesThree.map(id => id.toString()) : [],
+                        commerceCategoriesFour: p.commerceCategoriesFour ? p.commerceCategoriesFour.map(id => id.toString()) : []
                     })),
                     productGroups: productGroups.map(g => ({
                         _id: g._id.toString(),
                         name: g.name,
                         sku: g.sku,
+                        commerceCategoriesOne: g.commerceCategoriesOne ? g.commerceCategoriesOne.map(id => id.toString()) : [],
+                        commerceCategoriesTwo: g.commerceCategoriesTwo ? g.commerceCategoriesTwo.map(id => id.toString()) : [],
+                        commerceCategoriesThree: g.commerceCategoriesThree ? g.commerceCategoriesThree.map(id => id.toString()) : [],
+                        commerceCategoriesFour: g.commerceCategoriesFour ? g.commerceCategoriesFour.map(id => id.toString()) : [],
                         products: g.products ? g.products.map(p => ({
                             _id: p._id.toString(),
                             sku: p.sku,
@@ -1025,6 +1039,32 @@ const createBulkSalesOrder = async (req, res) => {
                 });
 
                 salesOrders = ordersResult.orders;
+
+                // Process BestSellers from worker result
+                if (ordersResult.bestSellerUpdates && Array.isArray(ordersResult.bestSellerUpdates)) {
+                    ordersResult.bestSellerUpdates.forEach(update => {
+                        const filter = update.type === 'product' ? { product: update.id } : { productGroup: update.id };
+
+                        existingBestSellers.push({
+                            updateOne: {
+                                filter: filter,
+                                update: {
+                                    $inc: { sellingQuantity: update.quantity },
+                                    $setOnInsert: {
+                                        commerceCategoriesOne: update.commerceCategoriesOne,
+                                        commerceCategoriesTwo: update.commerceCategoriesTwo,
+                                        commerceCategoriesThree: update.commerceCategoriesThree,
+                                        commerceCategoriesFour: update.commerceCategoriesFour,
+                                        product: update.type === 'product' ? update.id : null,
+                                        productGroup: update.type === 'group' ? update.id : null
+                                    }
+                                },
+                                upsert: true
+                            }
+                        });
+                    });
+                }
+
                 useWorkerSuccess = true;
                 console.log('Worker successfully built orders');
 

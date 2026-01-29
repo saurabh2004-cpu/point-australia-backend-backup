@@ -11,6 +11,8 @@ import csv from "csv-parser";
 import fs from "fs";
 import mongoose from "mongoose";
 import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
+import BestSeller from "../models/bestSellingProducts.schema.js";
+import ProductGroup from "../models/productGroups.schema.js";
 import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import ItemBadge from "../models/badge.schema.js";
 import { s3 } from '../app.js';
@@ -3062,6 +3064,278 @@ const getProductsByCategorySlugs = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
+
+// new with best sellers
+// const getProductsByCategorySlugs = async (req, res) => {
+//     try {
+//         const {
+//             brandSlug,
+//             categorySlug,
+//             subCategorySlug,
+//             subCategoryTwoSlug,
+//             page = 1,
+//             limit = 12,
+//             sortBy = "createdAt",
+//             sortOrder = "desc"
+//         } = req.query;
+
+//         // console.log("Query parameters received sort by :", req.query.sortBy);
+//         // console.log("Query parameters received sort order :", req.query.sortOrder);
+
+//         console.log("Slug parameters received:", {
+//             brandSlug,
+//             categorySlug,
+//             subCategorySlug,
+//             subCategoryTwoSlug
+//         });
+
+//         // Build filter object
+//         const filter = {
+//             inactive: { $ne: true }
+//         };
+
+//         // Fetch category IDs from slugs
+//         const categoryPromises = [];
+
+//         // For brand
+//         if (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') {
+//             const cleanBrandSlug = brandSlug.split('/')[0];
+//             categoryPromises.push(
+//                 Brand.findOne({ slug: cleanBrandSlug }).select('_id name slug').lean()
+//             );
+//         } else {
+//             categoryPromises.push(Promise.resolve(null));
+//         }
+
+//         // For category
+//         if (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') {
+//             categoryPromises.push(
+//                 Category.findOne({ slug: categorySlug }).select('_id name slug').lean()
+//             );
+//         } else {
+//             categoryPromises.push(Promise.resolve(null));
+//         }
+
+//         // For subcategory
+//         if (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') {
+//             categoryPromises.push(
+//                 SubCategory.findOne({ slug: subCategorySlug }).select('_id name slug').lean()
+//             );
+//         } else {
+//             categoryPromises.push(Promise.resolve(null));
+//         }
+
+//         // For subcategory two
+//         if (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '') {
+//             categoryPromises.push(
+//                 SubCategoryTwo.findOne({ slug: subCategoryTwoSlug }).select('_id name slug').lean()
+//             );
+//         } else {
+//             categoryPromises.push(Promise.resolve(null));
+//         }
+
+//         // Wait for all category lookups
+//         const [brand, category, subCategory, subCategoryTwo] = await Promise.all(categoryPromises);
+
+//         console.log("Found categories:", {
+//             brand: brand ? { _id: brand._id, name: brand.name, slug: brand.slug } : null,
+//             category: category ? { _id: category._id, name: category.name, slug: category.slug } : null,
+//             subCategory: subCategory ? { _id: subCategory._id, name: subCategory.name, slug: subCategory.slug } : null,
+//             subCategoryTwo: subCategoryTwo ? { _id: subCategoryTwo._id, name: subCategoryTwo.name, slug: subCategoryTwo.slug } : null
+//         });
+
+//         // Check if any category slug was provided
+//         const anyCategorySlugProvided =
+//             (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') ||
+//             (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') ||
+//             (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') ||
+//             (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '');
+
+//         // If any category slug was provided but none were found, return empty array
+//         if (anyCategorySlugProvided && !brand && !category && !subCategory && !subCategoryTwo) {
+//             console.log("Category slugs provided but no matching categories found. Returning empty array.");
+
+//             return res.status(200).json(
+//                 new ApiResponse(200, {
+//                     products: [],
+//                     pagination: {
+//                         currentPage: parseInt(page),
+//                         totalPages: 0,
+//                         totalProducts: 0,
+//                         hasNext: false,
+//                         hasPrev: false
+//                     },
+//                     appliedFilters: {
+//                         brandSlug,
+//                         categorySlug,
+//                         subCategorySlug,
+//                         subCategoryTwoSlug
+//                     },
+//                     categoryInfo: {
+//                         brand: null,
+//                         category: null,
+//                         subCategory: null,
+//                         subCategoryTwo: null
+//                     }
+//                 }, "No products found for the specified categories")
+//             );
+//         }
+
+//         // Add filters based on found categories - CORRECTED FOR ARRAYS
+//         if (brand) {
+//             filter.commerceCategoriesOne = { $in: [brand._id] };
+//         }
+
+//         if (category) {
+//             filter.commerceCategoriesTwo = { $in: [category._id] };
+//         }
+
+//         if (subCategory) {
+//             filter.commerceCategoriesThree = { $in: [subCategory._id] };
+//         }
+
+//         if (subCategoryTwo) {
+//             filter.commerceCategoriesFour = { $in: [subCategoryTwo._id] };
+//         }
+
+//         console.log("Final MongoDB filter:", JSON.stringify(filter, null, 2));
+
+//         // Validate pagination
+//         const pageNum = parseInt(page);
+//         const limitNum = parseInt(limit);
+//         const skip = (pageNum - 1) * limitNum;
+
+//         if (pageNum < 1 || limitNum < 1) {
+//             throw new ApiError(400, "Invalid pagination parameters");
+//         }
+
+//         // Build sort object
+//         const sortOptions = {};
+//         switch (sortBy) {
+//             case "sku":
+//                 sortOptions.sku = sortOrder === "asc" ? 1 : -1;
+//                 break;
+//             case "eachPrice":
+//                 sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
+//                 break;
+//             case "createdAt":
+//                 sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
+//                 break;
+//             case "bestSeller":
+//             default:
+//                 sortOptions.createdAt = -1;
+//                 break;
+//         }
+
+
+//         // Execute query with population
+//         const products = await Product.find(filter)
+//             .populate([
+//                 { path: 'pricingGroup', select: 'name' },
+//                 { path: 'commerceCategoriesOne', select: 'name slug' },
+//                 { path: 'commerceCategoriesTwo', select: 'name slug' },
+//                 { path: 'commerceCategoriesThree', select: 'name slug' },
+//                 { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
+//                 { path: 'typesOfPacks', select: 'name quantity' },
+//                 { path: 'badge' }
+//             ])
+//             .sort(sortOptions)
+//             .skip(skip)
+//             .limit(limitNum)
+//             .lean();
+
+//         // Get total count for pagination
+//         const totalProducts = await Product.countDocuments(filter);
+//         const totalPages = Math.ceil(totalProducts / limitNum);
+
+//         console.log(`Found ${products.length} products out of ${totalProducts} total`);
+
+//         // Process images and generate S3 URLs
+//         const productsWithImageUrls = products.map(product => {
+//             const productObj = { ...product };
+
+//             if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+//                 const sku1Images = product.images.filter(img => img.includes("_1"));
+
+//                 if (sku1Images.length > 0) {
+//                     productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${sku1Images[0]}`;
+//                 } else {
+//                     productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${product.images[0]}`;
+//                 }
+
+//                 productObj.allImages = product.images.map(img =>
+//                     `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`
+//                 );
+//             } else {
+//                 productObj.images = [];
+//                 productObj.allImages = [];
+//             }
+
+//             return productObj;
+//         });
+
+//         // Format response with null checks
+//         const response = {
+//             products: productsWithImageUrls.map(product => ({
+//                 _id: product._id,
+//                 sku: product.sku,
+//                 ProductName: product.ProductName,
+//                 eachPrice: product.eachPrice,
+//                 stockLevel: product.stockLevel,
+//                 type: product.type,
+//                 primaryUnitsType: product.primaryUnitsType,
+//                 sellingUOMUnit: product.sellingUOMUnit,
+//                 typesOfPacks: product.typesOfPacks?.sort((a, b) => a.quantity - b.quantity) || [],
+//                 pricingGroup: product.pricingGroup,
+//                 commerceCategoriesOne: product.commerceCategoriesOne || [],
+//                 commerceCategoriesTwo: product.commerceCategoriesTwo || [],
+//                 commerceCategoriesThree: product.commerceCategoriesThree || [],
+//                 commerceCategoriesFour: product.commerceCategoriesFour || [],
+//                 storeDescription: product.storeDescription,
+//                 pageTitle: product.pageTitle,
+//                 eachBarcodes: product.eachBarcodes,
+//                 packBarcodes: product.packBarcodes,
+//                 images: product.images,
+//                 allImages: product.allImages,
+//                 badge: product.badge,
+//                 taxable: product.taxable,
+//                 taxPercentages: product.taxPercentages,
+//                 sequence: product.sequence,
+//                 createdAt: product.createdAt,
+//                 updatedAt: product.updatedAt,
+//                 comparePrice: product.comparePrice,
+//                 inactive: product.inactive
+//             })),
+//             pagination: {
+//                 currentPage: pageNum,
+//                 totalPages: totalPages,
+//                 totalProducts: totalProducts,
+//                 hasNext: pageNum < totalPages,
+//                 hasPrev: pageNum > 1
+//             },
+//             appliedFilters: {
+//                 brandSlug,
+//                 categorySlug,
+//                 subCategorySlug,
+//                 subCategoryTwoSlug
+//             },
+//             categoryInfo: {
+//                 brand: brand || null,
+//                 category: category || null,
+//                 subCategory: subCategory || null,
+//                 subCategoryTwo: subCategoryTwo || null
+//             }
+//         };
+
+//         res.status(200).json(
+//             new ApiResponse(200, response, "Products fetched successfully")
+//         );
+
+//     } catch (error) {
+//         console.error("Error fetching products by category slugs:", error);
+//         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
+//     }
+// };
 
 const searchProducts = async (req, res) => {
     try {

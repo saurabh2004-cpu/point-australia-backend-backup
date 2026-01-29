@@ -398,10 +398,10 @@ const buildOrders = () => {
             const baseOrder = {
                 date: baseData.date,
                 documentNumber: baseData.documentNumber,
-                subTotal: baseData.subTotal.toFixed(9),
-                taxAmount: baseData.taxAmount.toFixed(9),
-                shippingRate: baseData.shippingRate.toFixed(9),
-                totalAmount: baseData.totalAmount.toFixed(9),
+                subTotal: Number(baseData.subTotal || 0).toFixed(9),
+                taxAmount: Number(baseData.taxAmount || 0).toFixed(9),
+                shippingRate: Number(baseData.shippingRate || 0).toFixed(9),
+                totalAmount: Number(baseData.totalAmount || 0).toFixed(9),
                 customerName: baseData.customerName,
                 customerNumber: baseData.customerNumber,
                 customer: baseData.customerId,
@@ -478,8 +478,72 @@ const buildOrders = () => {
         throw new Error(`Order count mismatch. Expected ${items.length}, got ${orders.length}`);
     }
 
+    // --- AGGREGATE BEST SELLER DATA ---
+    const bestSellerMap = new Map(); // Key: 'p:ID' or 'g:ID', Value: { count, categories... }
+
+    items.forEach(item => {
+        let key = null;
+        let categories = {}; // Extract categories from product/group map
+
+        if (item.productGroup) {
+            key = `g:${item.productGroup}`;
+            const group = productGroupMap.get(item.productGroup);
+            if (group) {
+                categories = {
+                    commerceCategoriesOne: group.commerceCategoriesOne || null,
+                    commerceCategoriesTwo: group.commerceCategoriesTwo || null,
+                    commerceCategoriesThree: group.commerceCategoriesThree || null,
+                    commerceCategoriesFour: group.commerceCategoriesFour || null
+                };
+            }
+        } else {
+            // Find product ID for key
+            let productId = item.product;
+            let product = null;
+
+            if (productId) {
+                product = productMap.get(productId);
+            } else if (item.itemSku) {
+                product = productMap.get(item.itemSku);
+                if (product) productId = product._id?.toString();
+            }
+
+            if (productId) {
+                key = `p:${productId}`;
+                if (product) {
+                    categories = {
+                        commerceCategoriesOne: product.commerceCategoriesOne || null,
+                        commerceCategoriesTwo: product.commerceCategoriesTwo || null,
+                        commerceCategoriesThree: product.commerceCategoriesThree || null,
+                        commerceCategoriesFour: product.commerceCategoriesFour || null
+                    };
+                }
+            }
+        }
+
+        if (key) {
+            if (!bestSellerMap.has(key)) {
+                bestSellerMap.set(key, {
+                    quantity: 0,
+                    type: key.startsWith('p:') ? 'product' : 'group',
+                    id: key.substring(2),
+                    ...categories
+                });
+            }
+
+            const entry = bestSellerMap.get(key);
+            entry.quantity += (item.totalQuantity || 0);
+        }
+    });
+
+    // Convert map to array for main thread processing
+    const bestSellerUpdates = Array.from(bestSellerMap.values());
+
+    console.log(`Worker[buildOrders]: Aggregated ${bestSellerUpdates.length} best seller updates`);
+
     const result = {
         orders,
+        bestSellerUpdates,
         success: true,
         itemCount: items.length,
         timestamp: new Date().toISOString()
