@@ -671,6 +671,234 @@ const buildHtmlTemplateForProductListing = (items) => {
     return productRowsHtml;
 }
 
+// const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
+//     const {
+//         documentNumber,
+//         customerName,
+//         salesChannel,
+//         date,
+//         trackingNumber,
+//         customerPO,
+//         shippingAddress,
+//         billingAddress,
+//         comments,
+//         summary
+//     } = orderDetails;
+
+//     console.log("orderDetails in email template items:", orderDetails.items);
+//     // const productRowsHtml = buildHtmlTemplateForProductListing(orderDetails.items);
+
+//     // Calculate totals from saved orders
+//     const orderSubtotal = savedOrders.length > 0 ? savedOrders[0].subTotal : 0;
+//     const shippingRate = savedOrders.length > 0 ? savedOrders[0].shippingRate : 0;
+//     const taxAmount = savedOrders.length > 0 ? savedOrders[0].taxAmount : 0;
+//     const totalAmount = savedOrders.length > 0 ? savedOrders[0].totalAmount : 0;
+
+//     // Calculate discount (if totalAmount doesn't match subTotal + shipping + tax, there's a discount)
+//     const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
+//     const discountAmount = orderDetails.items.reduce((total, item) => total + item.totalDiscount, 0);
+//     console.log("discount amount ", discountAmount)
+
+//     return `
+// <!DOCTYPE html>
+// <html lang="en">
+// <head>
+// <meta charset="UTF-8">
+// <title>Order Confirmation Email</title>
+// </head>
+// <body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
+
+// <table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8" style="font-family:'Open Sans',sans-serif;">
+// <tr>
+// <td>
+//   <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f2f3f8; max-width:670px; margin:0 auto;">
+
+//     <tr><td style="height:80px"></td></tr>
+
+//     <tr>
+//       <td style="text-align:center">
+//         <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
+//           <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75"  height="100" alt="logo">
+//         </a>
+//       </td>
+//     </tr>
+
+//     <tr><td style="height:20px"></td></tr>
+
+//     <tr>
+//       <td>
+//         <table align="center" width="95%" border="0" cellpadding="0" cellspacing="0" style="max-width:670px; background:#fff; border-radius:3px; text-align:center;">
+
+//           <tr><td style="height:40px"></td></tr>
+
+//           <tr>
+//             <td style="padding:0 35px;">
+//               <h1 style="font-family:'Rubik',sans-serif; color:#1e1e2d; font-weight:500; margin:0; font-size:32px;">
+//                 Order Received
+//               </h1>
+
+//               <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
+//                 Dear ${customerName || 'N/A'},<br>
+//                 We have received your order and we are working on it. You can find your order details on your account history.<br><br>
+
+//                 Please 
+//                 <a href="https://www.pointaustralia.com.au/app/checkout.ssp" target="_blank" rel="noreferrer" style="color:#2d2b70; font-weight:600; text-decoration:none;">
+//                   log in
+//                 </a>
+//                 to your account to view or download a PDF copy of your order.<br><br>
+
+//                 Thank you for your order.
+//               </p>
+//             </td>
+//           </tr>
+
+//           <tr><td style="height:20px;"></td></tr>
+
+//           <!-- ORDER SUMMARY -->
+//          <tr>
+//   <td style="padding:0 35px;">
+//     <h2 style="text-align:center; font-size:18px; font-weight:600; color:#1e1e2d; margin-top:25px; font-family:'Rubik',sans-serif;">
+//       Order Summary
+//     </h2>
+
+//     <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:15px;">
+//       <tr>
+//         <td align="center">
+//           <table border="0" cellpadding="0" cellspacing="0" style="font-family:'Open Sans',sans-serif; line-height:16px; margin:7px 0;">
+
+//             <tr>
+//               <td style="padding:5px 20px 5px 0; text-align:right;">
+//                 <span style="color:#81878c; font-size:12px;">Subtotal:</span>
+//               </td>
+//               <td style="min-width:80px;">
+//                 <span style="color:#4d5256; font-size:14px;">$${orderSubtotal.toFixed(2)}</span>
+//               </td>
+//             </tr>
+
+//             ${discountAmount > 0
+//             ? `
+//                     <tr>
+//                     <td style="padding:5px 20px 5px 0; text-align:right;">
+//                         <span style="color:#81878c; font-size:12px;">Total Discount:</span>
+//                     </td>
+//                     <td style="min-width:80px;">
+//                         <span style="color:#4d5256; font-size:14px;">
+//                         $${discountAmount.toFixed(2)}
+//                         </span>
+//                     </td>
+//                     </tr>
+//                 `
+//             : ''
+//         }
+
+
+
+//             <tr>
+//               <td style="padding:5px 20px 5px 0; text-align:right;">
+//                 <span style="color:#81878c; font-size:12px;">Shipping:</span>
+//               </td>
+//               <td>
+//                 <span style="color:#4d5256; font-size:14px;">$${shippingRate.toFixed(2)}</span>
+//               </td>
+//             </tr>
+
+//             <tr>
+//               <td style="padding:5px 20px 5px 0; text-align:right;">
+//                 <span style="color:#81878c; font-size:12px;">Tax:</span>
+//               </td>
+//               <td>
+//                 <span style="color:#4d5256; font-size:14px;">$${taxAmount.toFixed(2)}</span>
+//               </td>
+//             </tr>
+
+//             <tr style="border-top:2px solid #e8e8e8;">
+//               <td style="padding:10px 20px 5px 0; text-align:right;">
+//                 <span style="color:#1e1e2d; font-size:14px; font-weight:600;">TOTAL:</span>
+//               </td>
+//               <td style="padding-top:10px;">
+//                 <span style="color:#1e1e2d; font-size:16px; font-weight:700;">$${totalAmount.toFixed(2)}</span>
+//               </td>
+//             </tr>
+
+//           </table>
+//         </td>
+//       </tr>
+
+//     </table>
+//   </td>
+// </tr>
+
+// <tr>
+//   <td style="padding:20px 35px; text-align:center;">
+//     <a href="${`${process.env.BASE_URL}/api/v1/sales-order/download-sales-order-pdf/${documentNumber}`}" target="_blank" rel="noreferrer"
+//       style="
+//         background:#2d2b70;
+//         text-decoration:none;
+//         font-weight:600;
+//         color:#ffffff;
+//         font-size:14px;
+//         padding:12px 26px;
+//         display:inline-block;
+//         border-radius:50px;
+//       ">
+//       Download Order PDF
+//     </a>
+//   </td>
+// </tr>
+
+//           ${comments && comments.trim() !== '' ? `
+//           <tr><td style="height:20px;"></td></tr>
+//           <tr>
+//             <td style="padding:0 35px;">
+//               <h3 style="color:#1e1e2d; font-size:14px; margin:0 0 10px 0; font-family:'Rubik',sans-serif; text-align:left;">Comments</h3>
+//               <p style="color:#4d5256; font-size:13px; line-height:20px; margin:0; text-align:left; padding:10px; background-color:#f8f9fa; border-radius:5px;">
+//                 ${comments}
+//               </p>
+//             </td>
+//           </tr>
+//           ` : ''}
+
+//           <tr><td style="height:40px;"></td></tr>
+
+//         </table>
+//       </td>
+//     </tr>
+
+//     <tr><td style="height:20px;"></td></tr>
+
+//     <!-- LOGIN BUTTON -->
+//     <tr>
+//       <td style="text-align:center;">
+//         <a href="https://www.pointaustralia.com.au/login" target="_blank" rel="noreferrer"
+//           style="background:#74adff; text-decoration:none; font-weight:500; margin-top:35px;
+//           color:#fff; text-transform:uppercase; font-size:14px; padding:10px 24px;
+//           display:inline-block; border-radius:50px;">
+//           Login to Your Account
+//         </a>
+//       </td>
+//     </tr>
+
+//     <!-- FOOTER -->
+//     <tr>
+//       <td style="text-align:center;">
+//         <p style="font-size:14px; color:rgba(69,80,86,0.74); line-height:18px; margin:20px 0 0;">
+//           © <strong>Point Australia</strong>
+//         </p>
+//       </td>
+//     </tr>
+
+//     <tr><td style="height:80px"></td></tr>
+
+//   </table>
+// </td>
+// </tr>
+// </table>
+
+// </body>
+// </html>
+//     `;
+// };
+
 const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     const {
         documentNumber,
@@ -828,24 +1056,6 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
   </td>
 </tr>
 
-<tr>
-  <td style="padding:20px 35px; text-align:center;">
-    <a href="${`${process.env.BASE_URL}/api/v1/sales-order/download-sales-order-pdf/${documentNumber}`}" target="_blank" rel="noreferrer"
-      style="
-        background:#2d2b70;
-        text-decoration:none;
-        font-weight:600;
-        color:#ffffff;
-        font-size:14px;
-        padding:12px 26px;
-        display:inline-block;
-        border-radius:50px;
-      ">
-      Download Order PDF
-    </a>
-  </td>
-</tr>
-
           ${comments && comments.trim() !== '' ? `
           <tr><td style="height:20px;"></td></tr>
           <tr>
@@ -899,219 +1109,6 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     `;
 };
 
-// const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
-//     const {
-//         documentNumber,
-//         customerName,
-//         salesChannel,
-//         date,
-//         trackingNumber,
-//         customerPO,
-//         shippingAddress,
-//         billingAddress,
-//         comments,
-//         summary
-//     } = orderDetails;
-
-//     console.log("orderDetails in email template items:", orderDetails.items);
-//     // const productRowsHtml = buildHtmlTemplateForProductListing(orderDetails.items);
-
-//     // Calculate totals from saved orders
-//     const orderSubtotal = savedOrders.length > 0 ? savedOrders[0].subTotal : 0;
-//     const shippingRate = savedOrders.length > 0 ? savedOrders[0].shippingRate : 0;
-//     const taxAmount = savedOrders.length > 0 ? savedOrders[0].taxAmount : 0;
-//     const totalAmount = savedOrders.length > 0 ? savedOrders[0].totalAmount : 0;
-
-//     // Calculate discount (if totalAmount doesn't match subTotal + shipping + tax, there's a discount)
-//     // const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
-//     const discountAmount = orderDetails.items.reduce((total, item) => total + Number(item.totalDiscount), 0);
-//     console.log("first item amount :- ", orderDetails.items[0].amount)
-//     console.log("discount amount ", discountAmount)
-//     console.log("discount amount type of", typeof discountAmount)
-
-//     return `
-// <!DOCTYPE html>
-// <html lang="en">
-// <head>
-// <meta charset="UTF-8">
-// <title>Order Confirmation Email</title>
-// </head>
-// <body style="margin:0; background-color:#f2f3f8; font-family:'Open Sans', sans-serif;">
-
-// <table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f2f3f8" style="font-family:'Open Sans',sans-serif;">
-// <tr>
-// <td>
-//   <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f2f3f8; max-width:670px; margin:0 auto;">
-
-//     <tr><td style="height:80px"></td></tr>
-
-//     <tr>
-//       <td style="text-align:center">
-//         <a href="https://www.pointaustralia.com.au" target="_blank" rel="noreferrer">
-//           <img src="https://www.pointaustralia.com.au/_next/image?url=%2Flogo%2Fpoint-austrelia-logo.png&w=640&q=75"  height="100" alt="logo">
-//         </a>
-//       </td>
-//     </tr>
-
-//     <tr><td style="height:20px"></td></tr>
-
-//     <tr>
-//       <td>
-//         <table align="center" width="95%" border="0" cellpadding="0" cellspacing="0" style="max-width:670px; background:#fff; border-radius:3px; text-align:center;">
-
-//           <tr><td style="height:40px"></td></tr>
-
-//           <tr>
-//             <td style="padding:0 35px;">
-//               <h1 style="font-family:'Rubik',sans-serif; color:#1e1e2d; font-weight:500; margin:0; font-size:32px;">
-//                 Order Received
-//               </h1>
-
-//               <p style="color:#455056; font-size:15px; line-height:24px; margin:15px 0 0;">
-//                 Dear ${customerName || 'N/A'},<br>
-//                 We have received your order and we are working on it. You can find your order details on your account history.<br><br>
-
-//                 Please 
-//                 <a href="https://www.pointaustralia.com.au/app/checkout.ssp" target="_blank" rel="noreferrer" style="color:#2d2b70; font-weight:600; text-decoration:none;">
-//                   log in
-//                 </a>
-//                 to your account to view or download a PDF copy of your order.<br><br>
-
-//                 Thank you for your order.
-//               </p>
-//             </td>
-//           </tr>
-
-//           <tr><td style="height:20px;"></td></tr>
-
-//           <!-- ORDER SUMMARY -->
-//          <tr>
-//   <td style="padding:0 35px;">
-//     <h2 style="text-align:center; font-size:18px; font-weight:600; color:#1e1e2d; margin-top:25px; font-family:'Rubik',sans-serif;">
-//       Order Summary
-//     </h2>
-
-//     <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:15px;">
-//       <tr>
-//         <td align="center">
-//           <table border="0" cellpadding="0" cellspacing="0" style="font-family:'Open Sans',sans-serif; line-height:16px; margin:7px 0;">
-
-//             <tr>
-//               <td style="padding:5px 20px 5px 0; text-align:right;">
-//                 <span style="color:#81878c; font-size:12px;">Subtotal:</span>
-//               </td>
-//               <td style="min-width:80px;">
-//                 <span style="color:#4d5256; font-size:14px;">$${orderSubtotal.toFixed(2)}</span>
-//               </td>
-//             </tr>
-
-//            ${discountAmount > 0
-//             ? `
-//                     <tr>
-//                     <td style="padding:5px 20px 5px 0; text-align:right;">
-//                         <span style="color:#81878c; font-size:12px;">Total Discount:</span>
-//                     </td>
-//                     <td style="min-width:80px;">
-//                         <span style="color:#4d5256; font-size:14px;">
-//                         $${discountAmount.toFixed(2)}
-//                         </span>
-//                     </td>
-//                     </tr>
-//                 `
-//             : ''
-//         }
-
-
-
-
-//             <tr>
-//               <td style="padding:5px 20px 5px 0; text-align:right;">
-//                 <span style="color:#81878c; font-size:12px;">Shipping:</span>
-//               </td>
-//               <td>
-//                 <span style="color:#4d5256; font-size:14px;">$${shippingRate.toFixed(2)}</span>
-//               </td>
-//             </tr>
-
-//             <tr>
-//               <td style="padding:5px 20px 5px 0; text-align:right;">
-//                 <span style="color:#81878c; font-size:12px;">Tax:</span>
-//               </td>
-//               <td>
-//                 <span style="color:#4d5256; font-size:14px;">$${taxAmount.toFixed(2)}</span>
-//               </td>
-//             </tr>
-
-//             <tr style="border-top:2px solid #e8e8e8;">
-//               <td style="padding:10px 20px 5px 0; text-align:right;">
-//                 <span style="color:#1e1e2d; font-size:14px; font-weight:600;">TOTAL:</span>
-//               </td>
-//               <td style="padding-top:10px;">
-//                 <span style="color:#1e1e2d; font-size:16px; font-weight:700;">$${totalAmount.toFixed(2)}</span>
-//               </td>
-//             </tr>
-
-//           </table>
-//         </td>
-//       </tr>
-
-//     </table>
-//   </td>
-// </tr>
-
-
-//           ${comments && comments.trim() !== '' ? `
-//           <tr><td style="height:20px;"></td></tr>
-//           <tr>
-//             <td style="padding:0 35px;">
-//               <h3 style="color:#1e1e2d; font-size:14px; margin:0 0 10px 0; font-family:'Rubik',sans-serif; text-align:left;">Comments</h3>
-//               <p style="color:#4d5256; font-size:13px; line-height:20px; margin:0; text-align:left; padding:10px; background-color:#f8f9fa; border-radius:5px;">
-//                 ${comments}
-//               </p>
-//             </td>
-//           </tr>
-//           ` : ''}
-
-//           <tr><td style="height:40px;"></td></tr>
-
-//         </table>
-//       </td>
-//     </tr>
-
-//     <tr><td style="height:20px;"></td></tr>
-
-//     <!-- LOGIN BUTTON -->
-//     <tr>
-//       <td style="text-align:center;">
-//         <a href="https://www.pointaustralia.com.au/login" target="_blank" rel="noreferrer"
-//           style="background:#74adff; text-decoration:none; font-weight:500; margin-top:35px;
-//           color:#fff; text-transform:uppercase; font-size:14px; padding:10px 24px;
-//           display:inline-block; border-radius:50px;">
-//           Login to Your Account
-//         </a>
-//       </td>
-//     </tr>
-
-//     <!-- FOOTER -->
-//     <tr>
-//       <td style="text-align:center;">
-//         <p style="font-size:14px; color:rgba(69,80,86,0.74); line-height:18px; margin:20px 0 0;">
-//           © <strong>Point Australia</strong>
-//         </p>
-//       </td>
-//     </tr>
-
-//     <tr><td style="height:80px"></td></tr>
-
-//   </table>
-// </td>
-// </tr>
-// </table>
-
-// </body>
-// </html>
-//     `;
-// };
 
 
 const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
