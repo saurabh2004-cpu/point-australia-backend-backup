@@ -923,9 +923,11 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     const totalAmount = savedOrders.length > 0 ? savedOrders[0].totalAmount : 0;
 
     // Calculate discount (if totalAmount doesn't match subTotal + shipping + tax, there's a discount)
-    const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
-    const discountAmount = orderDetails.items.reduce((total, item) => total + item.totalDiscount, 0);
+    // const calculatedTotal = orderSubtotal + shippingRate + taxAmount;
+    const discountAmount = orderDetails.items.reduce((total, item) => total + Number(item.totalDiscount), 0);
+    console.log("first item amount :- ", orderDetails.items[0].amount)
     console.log("discount amount ", discountAmount)
+    console.log("discount amount type of", typeof discountAmount)
 
     return `
 <!DOCTYPE html>
@@ -1003,7 +1005,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
               </td>
             </tr>
 
-            ${discountAmount > 0
+           ${discountAmount > 0
             ? `
                     <tr>
                     <td style="padding:5px 20px 5px 0; text-align:right;">
@@ -1018,6 +1020,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
                 `
             : ''
         }
+
 
 
 
@@ -1055,6 +1058,7 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
     </table>
   </td>
 </tr>
+
 
           ${comments && comments.trim() !== '' ? `
           <tr><td style="height:20px;"></td></tr>
@@ -1108,7 +1112,6 @@ const buildBulkSalesOrderCreatedHtmlTemplate = (savedOrders, orderDetails) => {
 </html>
     `;
 };
-
 
 
 const buildCustomerAccountApprovedHtmlTemplate = (name, email) => `
