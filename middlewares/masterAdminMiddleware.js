@@ -6,7 +6,7 @@ import ApiResponse from "../utils/apiResponse.js";
 const verifyMasterAdmin = async (req, res, next) => {
 
     try {
-        const token = req.headers.authorization?.split(" ")[1] || req.cookies?.accessToken;
+        const token = req.headers.authorization?.split(" ")[1] || req.cookies?.adminAccessToken;
 
         if (!token) {
             return res.json(new ApiResponse(400, null, "unauthoruized request"));
