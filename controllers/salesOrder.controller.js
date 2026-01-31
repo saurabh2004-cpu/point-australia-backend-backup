@@ -766,12 +766,14 @@ const createBulkSalesOrder = async (req, res) => {
     // const originalSubTotal = parseFloat(items.reduce((total, item) => total + item.eachPrice * item.totalQuantity, 0) * 100) / 100;
     // const totalDiscount = originalSubTotal - subTotal
 
-    // console.log("tax percentages", taxPercentage)
-    // console.log("tax amount ", taxAmount);
-    // console.log("default shiiping  amount ", customer?.defaultShippingRate || 0)
-    // console.log("shiiping tax amount ", shippingTaxAmount)
-    // console.log("total tax amiunt ", taxAmount + shippingTaxAmount)
-    // console.log("grand total amount ", totalAmount)
+    console.log("tax percentages", taxPercentage)
+    console.log("tax amount ", taxAmount);
+    console.log("default shiiping  amount ", customer?.defaultShippingRate || 0)
+    console.log("shiiping tax amount ", shippingTaxAmount)
+    console.log("total tax amiunt ", taxAmount + shippingTaxAmount)
+    console.log("grand total amount ", totalAmount)
+
+    // return res.json(new ApiResponse(200, null, "Sales order created successfully"));
 
 
 
@@ -997,6 +999,7 @@ const createBulkSalesOrder = async (req, res) => {
                         documentNumber,
                         subTotal,
                         taxAmount: taxAmount + shippingTaxableAmount,
+                        totalAmount: totalAmount,
                         shippingRate,
                         customerName,
                         customerNumber: customer.customerId,
@@ -1267,8 +1270,8 @@ const createBulkSalesOrder = async (req, res) => {
 
         await session.commitTransaction();
 
-        // clear customers Cart 
-        await Cart.findOneAndDelete({ customer: customerDoc._id });
+        // clear customers Cart after order is created
+        // await Cart.findOneAndDelete({ customer: customerDoc._id });
 
         const totalTime = Date.now() - startTime;
         console.log(`Total processing time: ${totalTime}ms (${(totalTime / items.length).toFixed(2)}ms per item)`);
