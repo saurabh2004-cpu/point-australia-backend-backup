@@ -25,7 +25,8 @@ import {
     deleteSalesOrderById,
     importBulkSalesOrders,
     createBulkSalesOrderAdmin,
-    downloadSalesOrderPdf
+    downloadSalesOrderPdf,
+    toggleOrderStatus
 } from "../controllers/salesOrder.controller.js";
 import express from "express";
 import verifyAdmin from "../middlewares/adminMiddleware.js";
@@ -84,5 +85,7 @@ router.route('/create-payment').post(verifyJwt, createPayment);
 router.route('/delete-sales-order-by-id/:id/:documentNumber').delete(verifyAdmin, deleteSalesOrderById);
 
 router.route('/download-sales-order-pdf/:documentNumber').get(downloadSalesOrderPdf);
+
+router.route('/toggle-order-status/:id').put(verifyAdmin, toggleOrderStatus);
 
 export default router

@@ -4311,6 +4311,22 @@ const downloadSalesOrderPdf = async (req, res) => {
     }
 };
 
+const toggleOrderStatus = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const salesOrder = await SalesOrder.findById(id);
+        if (!salesOrder) {
+            return res.status(404).send("Sales order not found");
+        }
+        salesOrder.status = salesOrder.status === 'Processed' ? 'Unprocessed' : 'Processed';
+        await salesOrder.save();
+        return res.status(200).send("Sales order status toggled successfully");
+    } catch (err) {
+        console.error("Error toggling sales order status:", err);
+        return res.status(500).send("Failed to toggle sales order status");
+    }
+};
+
 export {
     createSalesOrder,
     getSalesOrders,
@@ -4337,5 +4353,6 @@ export {
     importBulkSalesOrders,
     deleteSalesOrderById,
     createBulkSalesOrderAdmin,
-    downloadSalesOrderPdf
+    downloadSalesOrderPdf,
+    toggleOrderStatus
 };

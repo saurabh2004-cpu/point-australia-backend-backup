@@ -138,6 +138,11 @@ const SalesOrderSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'SalesRep',
         default: null
+    },
+    status: {
+        type: String,
+        default: 'Unprocessed',
+        enum: ['Processed', 'Unprocessed']
     }
 }, { timestamps: true });
 
