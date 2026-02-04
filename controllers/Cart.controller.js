@@ -372,6 +372,10 @@ const getCartByCustomerId = async (req, res) => {
         const cart = await Cart.findOne({ customer: customerId })
             .populate([
                 {
+                    path: 'customer',
+                    model: 'User',
+                },
+                {
                     path: 'cartItems.product',
                     model: 'Product',
                     populate: [
@@ -559,8 +563,9 @@ const getCartByCustomerId = async (req, res) => {
                 tax: parseFloat(totalTax.toFixed(2)),
                 grandTotal: parseFloat(grandTotal.toFixed(2)),
                 totalQuantity: totalQuantity,
-                totalItems: sortedCartItems.length
+                totalItems: sortedCartItems.length,
             },
+            customer: cart.customer,
             brandWiseTotals: brandWiseTotalsArray
         };
 
@@ -1122,7 +1127,7 @@ const getPaginatedCartByCustomerId = async (req, res) => {
             }
         });
 
-        if (shippingTaxApplied && shippingRate > 0 &&  !(totalAmount >= freeShippingAmount)) {
+        if (shippingTaxApplied && shippingRate > 0 && !(totalAmount >= freeShippingAmount)) {
             shippingTax = (shippingRate * shippingTaxPercent) / 100;
             totalTax += shippingTax;
         }

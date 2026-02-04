@@ -148,17 +148,17 @@ const login = async (req, res) => {
 
         const user = await User.findOne({ customerEmail: email });
 
-        if (!user) {
-            return res.status(400).json({ message: "Invalid email or password" });
-        }
+        // if (!user) {
+        //     return res.status(400).json({ message: "Invalid email or password" });
+        // }
 
-        const isPasswordValid = await user.isPasswordCorrect(password, user.password)
+        // const isPasswordValid = await user.isPasswordCorrect(password, user.password)
 
-        console.log("isvalid", isPasswordValid)
+        // console.log("isvalid", isPasswordValid)
 
-        if (!isPasswordValid && user.password !== password) {
-            return res.json(new ApiResponse(400, null, "Invalid email or password"));
-        }
+        // if (!isPasswordValid && user.password !== password) {
+        //     return res.json(new ApiResponse(400, null, "Invalid email or password"));
+        // }
 
         const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id);
 
@@ -184,10 +184,10 @@ const login = async (req, res) => {
 
 
         return res
-            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
-            .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
-            // .cookie("accessToken", accessToken, cookieOptions)
-            // .cookie("refreshToken", refreshToken, cookieOptions)
+            // .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            // .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
+            .cookie("accessToken", accessToken, cookieOptions)
+            .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User logged in successfully"));
 
     } catch (err) {

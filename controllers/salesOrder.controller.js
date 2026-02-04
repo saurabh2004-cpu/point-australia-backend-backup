@@ -1277,21 +1277,21 @@ const createBulkSalesOrder = async (req, res) => {
         console.log(`Total processing time: ${totalTime}ms (${(totalTime / items.length).toFixed(2)}ms per item)`);
 
         // Send email asynchronously
-        // sendMail(
-        //     'Sales Order Created',
-        //     customerDoc.customerEmail,
-        //     buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
-        //         documentNumber, customerName: customerDoc.customerName, salesChannel, date,
-        //         trackingNumber, customerPO, shippingAddress,
-        //         billingAddress, comments,
-        //         summary: {
-        //             individualProducts: items.filter(i => !i.productGroup).length,
-        //             productGroups: items.filter(i => i.productGroup).length,
-        //             totalOrders: savedOrders.length
-        //         },
-        //         items: salesOrders,
-        //     })
-        // ).catch(err => console.error('Email error:', err));
+        sendMail(
+            'Sales Order Created',
+            customerDoc.customerEmail,
+            buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
+                documentNumber, customerName: customerDoc.customerName, salesChannel, date,
+                trackingNumber, customerPO, shippingAddress,
+                billingAddress, comments,
+                summary: {
+                    individualProducts: items.filter(i => !i.productGroup).length,
+                    productGroups: items.filter(i => i.productGroup).length,
+                    totalOrders: savedOrders.length
+                },
+                items: salesOrders,
+            })
+        ).catch(err => console.error('Email error:', err));
 
         const responseData = {
             orders: savedOrders,
@@ -2308,7 +2308,8 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
                     shippingRate: 1,
                     totalAmount: 1,
                     customerNumber: 1,
-                    salesRep: 1
+                    salesRep: 1,
+                    status: 1,
                 },
             },
         ]);
@@ -4012,7 +4013,7 @@ function renderTableHeader(doc, tableTop) {
     doc.text("Type Of Pack", MARGIN + 315, tableTop + 5, { width: 45 });
     doc.text("Pack Price", MARGIN + 370, tableTop + 5, { width: 40 });
     doc.text("Disc%", MARGIN + 420, tableTop + 5, { width: 30 });
-    doc.text("Nett Price", MARGIN + 455, tableTop + 5, { width: 40 });
+    doc.text("Net Price", MARGIN + 455, tableTop + 5, { width: 40 });
     doc.text("Total", MARGIN + 500, tableTop + 5, { width: 50, align: "right" });
 }
 
@@ -4022,61 +4023,141 @@ function renderTableRows(doc, items, startY) {
 
     doc.font("Helvetica").fontSize(7).fillColor("#000000");
 
-    items.forEach((item, index) => {
-
-        console.log("items", item)
-
-        if (y > pageLimit) {
+    // Helper to check for page break
+    const checkPageBreak = (neededHeight) => {
+        if (y + neededHeight > pageLimit) {
             doc.addPage();
             y = MARGIN;
+            renderTableHeader(doc, y);
+            y += 25; // Space after header
+            doc.font("Helvetica").fontSize(7).fillColor("#000000");
         }
+    };
 
-        let disc = 0;
-        let price = item.amount;
-        const qty = Number(item.unitsQuantity || 0);
-        const packQty = Number(item.packQuantity || 12);
-        let total = item.amount * (packQty * qty) || 0;
+    for (const item of items) {
 
-        if (item.discountType !== 'Compare Price' && item.discountType === "Pricing Discount") {
-            // price = Number((item.amount - (item.amount * item.discount / 100)) * packQty * qty || 0);
-            price = Number(item.amount) + (Number(item.totalDiscount) / qty);
-            total = item.amount * packQty * qty || 0;
-            disc = Number(item.discount || 0);
-        } else if (item.discountType === 'Item Discount') {
-            console.log("item discount itemn", item)
-            // price = Number((item.amount + (item.amount * item.discount / 100)) * packQty * qty || 0);
-            price = Number(item.amount) + (Number(item.totalDiscount) / qty);
-            total = item.amount * packQty * qty || 0;
-            disc = Number(item.discount || 0);
+        // Check if item is a Product Group
+        if (item.productGroup && item.productGroup.products && item.productGroup.products.length > 0) {
+
+            // 1. RENDER GROUP ROW (Bold)
+            checkPageBreak(20); // Ensure header fits
+
+            doc.font("Helvetica-Bold");
+
+            // Calculate Group Totals/Prices using existing logic if applicable
+            let disc = 0;
+            let price = item.amount;
+            const qty = Number(item.unitsQuantity || 0); // Usually 1 for a group object
+            const packQty = Number(item.packQuantity || 1);
+            let total = item.amount * (packQty * qty) || 0;
+
+            // Apply discount logic for Group Row (if it has its own price/discount)
+            if (item.discountType !== 'Compare Price' && item.discountType === "Pricing Discount") {
+                price = Number(item.amount) + (Number(item.totalDiscount) / (qty || 1));
+                total = item.amount * packQty * qty || 0;
+                disc = Number(item.discount || 0);
+            } else if (item.discountType === 'Item Discount') {
+                price = Number(item.amount) + (Number(item.totalDiscount) / (qty || 1));
+                total = item.amount * packQty * qty || 0;
+                disc = Number(item.discount || 0);
+            } else if (item.discountType === 'Compare Price') {
+                if (item.discount > 0) {
+                    total = item.amount * packQty * qty || 0;
+                    const totalOriginalPrice = item.discount * packQty * qty || 0;
+                    price = totalOriginalPrice;
+                    disc = totalOriginalPrice > total
+                        ? Number((((totalOriginalPrice - total) / totalOriginalPrice) * 100).toFixed(2))
+                        : 0;
+                }
+            }
+
+            // Render Group Columns
+            doc.text(item.itemSku || "", MARGIN + 5, y, { width: 60 });
+            doc.text(item.productName || "", MARGIN + 60, y, { width: 220 });
+            doc.text(String(qty), MARGIN + 287, y, { width: 20, align: "center" });
+            doc.text(item.packType || "", MARGIN + 320, y);
+            doc.text(`$${price.toFixed(2)}`, MARGIN + 370, y);
+            doc.text(`${disc.toFixed(0)}%`, MARGIN + 420, y);
+            doc.text(`$${item.amount.toFixed(2)}`, MARGIN + 455, y);
+            doc.text(`$${total.toFixed(2)}`, MARGIN + 500, y, { width: 50, align: "right" });
+
+            y += 20;
+
+            // 2. RENDER CHILDREN (Indented)
+            doc.font("Helvetica"); // Reset to normal
+
+            for (const child of item.productGroup.products) {
+                checkPageBreak(20);
+
+                // Child Calculation
+                const childQty = Number(child.unitsQuantity || 0);
+                const childPackQty = Number(child.packQuantity || 1);
+                // Child prices - usually base price with no discount unless specified
+                const childPrice = child.eachPrice || 0;
+                const childTotal = childPrice * childPackQty * childQty;
+
+                // Indention: +10px for Description, maintain column alignment for others
+                doc.text(child.sku || "", MARGIN + 15, y, { width: 60 }); // Indented SKU
+                doc.text(child.productName || "", MARGIN + 70, y, { width: 210 }); // Indented Name
+
+                doc.text(String(childQty), MARGIN + 287, y, { width: 20, align: "center" });
+                doc.text(child.packType || "", MARGIN + 320, y);
+                // doc.text(`$${childPrice.toFixed(2)}`, MARGIN + 370, y);
+                // doc.text("0%", MARGIN + 420, y); // No discount on children usually
+                // doc.text(`$${childPrice.toFixed(2)}`, MARGIN + 455, y);
+                // doc.text(`$${childTotal.toFixed(2)}`, MARGIN + 500, y, { width: 50, align: "right" });
+                doc.text(``, MARGIN + 370, y);
+                doc.text(``, MARGIN + 420, y); // No discount on children usually
+                doc.text(``, MARGIN + 455, y);
+                doc.text(``, MARGIN + 500, y, { width: 50, align: "right" });
+
+                y += 20;
+            }
+
+        } else {
+            // STANDARD ITEM RENDER (Existing Logic)
+            checkPageBreak(20);
+
+            let disc = 0;
+            let price = item.amount;
+            const qty = Number(item.unitsQuantity || 0);
+            const packQty = Number(item.packQuantity || 12);
+            let total = item.amount * (packQty * qty) || 0;
+
+            if (item.discountType !== 'Compare Price' && item.discountType === "Pricing Discount") {
+                price = Number(item.amount) + (Number(item.totalDiscount) / (qty || 1));
+                total = item.amount * packQty * qty || 0;
+                disc = Number(item.discount || 0);
+            } else if (item.discountType === 'Item Discount') {
+                price = Number(item.amount) + (Number(item.totalDiscount) / (qty || 1));
+                total = item.amount * packQty * qty || 0;
+                disc = Number(item.discount || 0);
+            }
+            else if (item.discountType === 'Compare Price') {
+                if (item.discount > 0) {
+                    total = item.amount * packQty * qty || 0
+                    const totalOriginalPrice = item.discount * packQty * qty || 0
+                    price = totalOriginalPrice;
+                    disc = totalOriginalPrice > total
+                        ? Number(
+                            (((totalOriginalPrice - total) / totalOriginalPrice) * 100).toFixed(2)
+                        )
+                        : 0
+                }
+            }
+
+            doc.text(item.itemSku || "", MARGIN + 5, y, { width: 60 });
+            doc.text(item.productName || "", MARGIN + 60, y, { width: 220 });
+            doc.text(String(qty), MARGIN + 287, y, { width: 20, align: "center" });
+            doc.text(item.packType || "", MARGIN + 320, y);
+            doc.text(`$${price.toFixed(2)}`, MARGIN + 370, y);
+            doc.text(`${disc.toFixed(0)}%`, MARGIN + 420, y);
+            doc.text(`$${item.amount.toFixed(2)}`, MARGIN + 455, y);
+            doc.text(`$${total.toFixed(2)}`, MARGIN + 500, y, { width: 50, align: "right" });
+
+            y += 20;
         }
-        else if (item.discountType === 'Compare Price') {
-            console.log("compare price", item)
-
-            if (item.discount <= 0) return 0
-            total = item.amount * packQty * qty || 0
-            const totalOriginalPrice = item.discount * packQty * qty || 0
-            price = totalOriginalPrice;
-
-            disc = totalOriginalPrice > total
-                ? Number(
-                    (((totalOriginalPrice - total) / totalOriginalPrice) * 100).toFixed(2)
-                )
-                : 0
-        }
-
-        doc.text(item.itemSku || "", MARGIN + 5, y, { width: 60 });
-        // doc.text(item.eachBarcodes || "", MARGIN + 40, y, { width: 60 });
-        doc.text(item.productName || "", MARGIN + 60, y, { width: 220 });
-        doc.text(String(qty), MARGIN + 287, y, { width: 20, align: "center" });
-        doc.text(item.packType || "", MARGIN + 320, y);
-        doc.text(`$${price.toFixed(2)}`, MARGIN + 370, y);
-        doc.text(`${disc.toFixed(0)}%`, MARGIN + 420, y);
-        doc.text(`$${item.amount.toFixed(2)}`, MARGIN + 455, y);
-        doc.text(`$${total.toFixed(2)}`, MARGIN + 500, y, { width: 50, align: "right" });
-
-
-        y += 20;
-    });
+    }
 
     return y;
 }
@@ -4172,10 +4253,45 @@ const downloadSalesOrderPdf = async (req, res) => {
                 }
             },
             {
+                // Expanded lookup for Product Groups to fetch children
                 $lookup: {
                     from: "productgroups",
-                    localField: "itemSku",
-                    foreignField: "sku",
+                    let: { itemSku: "$itemSku" },
+                    pipeline: [
+                        { $match: { $expr: { $eq: ["$sku", "$$itemSku"] } } },
+                        { $unwind: "$products" },
+                        {
+                            $lookup: {
+                                from: "products",
+                                localField: "products.product",
+                                foreignField: "_id",
+                                as: "productDetails"
+                            }
+                        },
+                        { $unwind: { path: "$productDetails", preserveNullAndEmptyArrays: true } },
+                        {
+                            $project: {
+                                name: 1,
+                                sku: 1,
+                                child: {
+                                    sku: "$productDetails.sku",
+                                    productName: "$productDetails.ProductName",
+                                    packType: "$products.packType",
+                                    packQuantity: "$products.packQuantity",
+                                    unitsQuantity: "$products.unitsQuantity",
+                                    eachPrice: "$productDetails.eachPrice"
+                                }
+                            }
+                        },
+                        {
+                            $group: {
+                                _id: "$_id",
+                                name: { $first: "$name" },
+                                sku: { $first: "$sku" },
+                                products: { $push: "$child" }
+                            }
+                        }
+                    ],
                     as: "productGroup"
                 }
             },
@@ -4196,7 +4312,7 @@ const downloadSalesOrderPdf = async (req, res) => {
                     }
                 }
             },
-            { $project: { product: 0, productGroup: 0 } }
+            { $project: { product: 0 } } // Keep productGroup
         ]);
 
         if (!salesOrders.length) {
@@ -4268,6 +4384,8 @@ const downloadSalesOrderPdf = async (req, res) => {
                 discount: Number(item.discountPercentages || 0),
                 discountType: item.discountType || "N/A",
                 totalDiscount: Number(item.totalDiscount || 0),
+                // Attach Product Group data if available
+                productGroup: (item.productGroup && item.productGroup.length > 0) ? item.productGroup[0] : null
             })),
             shippingRate: Number(firstOrder.shippingRate || 0),
         };
@@ -4313,17 +4431,20 @@ const downloadSalesOrderPdf = async (req, res) => {
 
 const toggleOrderStatus = async (req, res) => {
     try {
-        const { id } = req.params;
-        const salesOrder = await SalesOrder.findById(id);
-        if (!salesOrder) {
-            return res.status(404).send("Sales order not found");
+        const { documentNumber } = req.params;
+        const salesOrder = await SalesOrder.find({ documentNumber });
+        if (!salesOrder || salesOrder.length === 0) {
+            return res.status(404).json(new ApiResponse(404, null, "Sales order not found"));
         }
-        salesOrder.status = salesOrder.status === 'Processed' ? 'Unprocessed' : 'Processed';
-        await salesOrder.save();
-        return res.status(200).send("Sales order status toggled successfully");
+
+        await Promise.all(salesOrder.map(async (order) => {
+            order.status = order.status === 'Processed' ? 'Unprocessed' : 'Processed';
+            await order.save();
+        }));
+        return res.status(200).json(new ApiResponse(200, salesOrder, "Sales order status toggled successfully"));
     } catch (err) {
         console.error("Error toggling sales order status:", err);
-        return res.status(500).send("Failed to toggle sales order status");
+        return res.status(500).json(new ApiResponse(500, null, "Failed to toggle sales order status"));
     }
 };
 

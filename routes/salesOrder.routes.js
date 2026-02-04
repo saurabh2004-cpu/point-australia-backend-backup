@@ -86,6 +86,6 @@ router.route('/delete-sales-order-by-id/:id/:documentNumber').delete(verifyAdmin
 
 router.route('/download-sales-order-pdf/:documentNumber').get(downloadSalesOrderPdf);
 
-router.route('/toggle-order-status/:id').put(verifyAdmin, toggleOrderStatus);
+router.route('/toggle-order-status/:documentNumber').put(verifyAdmin, toggleOrderStatus);
 
 export default router
