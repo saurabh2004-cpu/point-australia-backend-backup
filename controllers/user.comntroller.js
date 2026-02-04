@@ -225,8 +225,8 @@ const logout = async (req, res) => {
 
         return res
             .status(200)
-            .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
-            // .clearCookie("accessToken", options)
+            // .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
+            .clearCookie("accessToken", options)
             .json(new ApiResponse(200, null, "User logged out successfully"));
 
     } catch (err) {
