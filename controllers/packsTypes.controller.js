@@ -7,7 +7,7 @@ import fs from "fs";
 //  Create PacksType
 const createPacksType = async (req, res, next) => {
     try {
-        const { name, quantity } = req.body;
+        const { name, quantity, isDefault } = req.body;
 
 
         if (!name || !quantity) {
@@ -16,16 +16,16 @@ const createPacksType = async (req, res, next) => {
 
         const exists = await PacksType.findOne({ name });
 
-        
+
         if (exists) {
             return res.json(new ApiResponse(400, null, "PacksType with this name already exists"));
         }
 
 
-        const pack = await PacksType.create({ name, quantity });
+        const pack = await PacksType.create({ name, quantity, isDefault });
 
 
-        if(!pack){
+        if (!pack) {
             throw new ApiError(400, "Failed to create PacksType");
         }
 
@@ -84,7 +84,8 @@ const getPacksTypeById = async (req, res, next) => {
 const updatePacksType = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const { name, quantity } = req.body;
+        const { name, quantity, isDefault } = req.body;
+        console.log(name, quantity, isDefault);
 
         const pack = await PacksType.findById(id);
         if (!pack) {
@@ -93,6 +94,7 @@ const updatePacksType = async (req, res, next) => {
 
         if (name) pack.name = name;
         if (quantity) pack.quantity = quantity;
+        if (isDefault !== undefined) pack.isDefault = isDefault;
 
         await pack.save();
 
@@ -147,7 +149,7 @@ const importPackTypesFromExcel = async (req, res) => {
         const workbook = xlsx.readFile(file.path);
         const sheetName = workbook.SheetNames[0]; // Get the first sheet
         const worksheet = workbook.Sheets[sheetName];
-        
+
         // Convert to JSON (assuming first column is name, second is quantity)
         const data = xlsx.utils.sheet_to_json(worksheet, { header: ['name', 'quantity'] });
 
@@ -175,8 +177,8 @@ const importPackTypesFromExcel = async (req, res) => {
                 console.log(`Processing: ${cleanName} - ${cleanQuantity}`);
 
                 // Check if pack type already exists
-                const existingPackType = await PacksType.findOne({ 
-                    name: { $regex: new RegExp(`^${cleanName}$`, "i") } 
+                const existingPackType = await PacksType.findOne({
+                    name: { $regex: new RegExp(`^${cleanName}$`, "i") }
                 });
 
                 if (existingPackType) {

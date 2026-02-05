@@ -184,10 +184,10 @@ const login = async (req, res) => {
 
 
         return res
-            // .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
-            // .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
-            .cookie("accessToken", accessToken, cookieOptions)
-            .cookie("refreshToken", refreshToken, cookieOptions)
+            .cookie("accessToken", accessToken, process.env.COOKIE_OPTIONS)
+            .cookie("refreshToken", refreshToken, process.env.COOKIE_OPTIONS)
+            // .cookie("accessToken", accessToken, cookieOptions)
+            // .cookie("refreshToken", refreshToken, cookieOptions)
             .json(new ApiResponse(200, user, "User logged in successfully"));
 
     } catch (err) {
@@ -225,8 +225,8 @@ const logout = async (req, res) => {
 
         return res
             .status(200)
-            // .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
-            .clearCookie("accessToken", options)
+            .clearCookie("accessToken", process.env.COOKIE_OPTIONS)
+            // .clearCookie("accessToken", options)
             .json(new ApiResponse(200, null, "User logged out successfully"));
 
     } catch (err) {

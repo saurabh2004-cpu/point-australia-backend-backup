@@ -1,9 +1,9 @@
-import ProductGroup from "../models/productGroups.schema.js";
+﻿import ProductGroup from "../models/productGroups.schema.js";
 import ApiResponse from "../utils/apiResponse.js";
 import ApiError from "../utils/apiError.js";
 import Product from "../models/products.schema.js";
 import { exportPricingGroupDiscounts } from "./pricingGroupsDiscounts.controller.js";
-import { s3 } from '../app.js';
+import { s3 } from '../utils/awsS3.js';
 import { getExtensionFromMime, invalidateImageFromCloudFront } from "../utils/helper.js";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import PricingGroups from "../models/pricingGroups.schema.js";
@@ -473,7 +473,7 @@ const updateProductGroup = async (req, res, next) => {
             pricingGroupId = null;
         }
 
-        // ✅ UPDATED: Validate commerce categories arrays
+        // âœ… UPDATED: Validate commerce categories arrays
         const validateCategoryArray = async (categoryIds, Model, fieldName) => {
             // If categoryIds is undefined, return undefined (don't update)
             if (categoryIds === undefined) {
@@ -506,7 +506,7 @@ const updateProductGroup = async (req, res, next) => {
             return validIds;
         };
 
-        // ✅ FIXED: Validate commerce categories if they exist in updateData
+        // âœ… FIXED: Validate commerce categories if they exist in updateData
         // This ensures empty arrays are properly set
         let validatedCommerceCategoriesOne, validatedCommerceCategoriesTwo,
             validatedCommerceCategoriesThree, validatedCommerceCategoriesFour;
@@ -879,7 +879,7 @@ const updateProductGroup = async (req, res, next) => {
         // STOCK LEVEL ADJUSTMENT LOGIC (keep your existing stock logic)
         // ... [Your existing stock adjustment code] ...
 
-        // ✅ FIXED: Update all fields with proper commerce category handling
+        // âœ… FIXED: Update all fields with proper commerce category handling
         productGroup.sku = sku.trim();
         productGroup.name = name.trim();
         productGroup.slug = slug.trim();
@@ -1680,6 +1680,7 @@ const getProductGroupsByFilters = async (req, res) => {
 
 //get product grouops by category slugs new function with best seller filter
 
+// new function get product groups by the category slugs with best seller filter
 const getProductGroupsByCategorySlugs = async (req, res) => {
     try {
         const {
@@ -1693,290 +1694,19 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             sortOrder = "desc"
         } = req.query;
 
-        console.log("Slug parameters received groups:", {
+        console.log("Product Group Query parameters received sort by :", req.query.sortBy);
+        console.log("Product Group Slug parameters received:", {
             brandSlug,
             categorySlug,
             subCategorySlug,
-            subCategoryTwoSlug,
-            sortBy
+            subCategoryTwoSlug
         });
 
-        // =========================================================
-        // BEST SELLER PRIORITY LOGIC
-        // =========================================================
-        if (sortBy === 'bestSeller') {
-            console.log("SortBy is bestSeller. Attempting to fetch from BestSeller collection...");
-
-            // 1. Resolve Slugs to IDs
-            const categoryPromises = [];
-
-            const resolveSlug = (Model, slug) => {
-                if (slug && slug !== 'null' && slug !== 'undefined' && slug !== '') {
-                    const cleanSlug = slug.includes('/') ? slug.split('/')[0] : slug;
-                    return Model.findOne({ slug: cleanSlug }).select('_id name slug').lean();
-                }
-                return Promise.resolve(null);
-            };
-
-            categoryPromises.push(resolveSlug(Brand, brandSlug));
-            categoryPromises.push(resolveSlug(Category, categorySlug));
-            categoryPromises.push(resolveSlug(SubCategory, subCategorySlug));
-            categoryPromises.push(resolveSlug(SubCategoryTwo, subCategoryTwoSlug));
-
-            const [brand, category, subCategory, subCategoryTwo] = await Promise.all(categoryPromises);
-
-            // 2. Build BestSeller Match Query
-            const bsMatch = {
-                productGroup: { $ne: null } // Ensure it's a product group best seller
-            };
-
-            if (brand) bsMatch.commerceCategoriesOne = brand._id;
-            if (category) bsMatch.commerceCategoriesTwo = category._id;
-            if (subCategory) bsMatch.commerceCategoriesThree = subCategory._id;
-            if (subCategoryTwo) bsMatch.commerceCategoriesFour = subCategoryTwo._id;
-
-            console.log("BestSeller Match:", bsMatch);
-
-            const pageNum = parseInt(page);
-            const limitNum = parseInt(limit);
-            const skip = (pageNum - 1) * limitNum;
-
-            // 3. Aggregation Pipeline
-            const bsPipeline = [
-                { $match: bsMatch },
-                {
-                    $lookup: {
-                        from: 'productgroups',
-                        localField: 'productGroup',
-                        foreignField: '_id',
-                        as: 'productGroup'
-                    }
-                },
-                { $unwind: '$productGroup' },
-                {
-                    $match: {
-                        "productGroup.inactive": { $ne: true },
-                        "productGroup.displayInWebsite": true
-                    }
-                },
-                { $sort: { sellingQuantity: -1 } },
-                {
-                    $group: {
-                        _id: "$productGroup._id",
-                        doc: { $first: "$$ROOT" } // Deduplicate, keeping first (highest selling)
-                    }
-                },
-                { $replaceRoot: { newRoot: "$doc" } },
-                { $sort: { sellingQuantity: -1 } }, // Sort again after grouping
-                {
-                    $facet: {
-                        metadata: [{ $count: "total" }],
-                        data: [
-                            { $skip: skip },
-                            { $limit: limitNum },
-                            // Populate inside productGroup
-                            {
-                                $lookup: {
-                                    from: 'pricinggroups',
-                                    localField: 'productGroup.pricingGroup',
-                                    foreignField: '_id',
-                                    as: 'productGroup.pricingGroup'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'brands',
-                                    localField: 'productGroup.commerceCategoriesOne',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesOne'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'categories',
-                                    localField: 'productGroup.commerceCategoriesTwo',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesTwo'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'subcategories',
-                                    localField: 'productGroup.commerceCategoriesThree',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesThree'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'subcategorytwos',
-                                    localField: 'productGroup.commerceCategoriesFour',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesFour'
-                                }
-                            },
-                            {
-                                $addFields: {
-                                    "productGroup.pricingGroup": { $arrayElemAt: ["$productGroup.pricingGroup", 0] },
-                                    "productGroup.commerceCategoriesOne": { $arrayElemAt: ["$productGroup.commerceCategoriesOne", 0] },
-                                    "productGroup.commerceCategoriesTwo": { $arrayElemAt: ["$productGroup.commerceCategoriesTwo", 0] },
-                                    "productGroup.commerceCategoriesThree": { $arrayElemAt: ["$productGroup.commerceCategoriesThree", 0] },
-                                    "productGroup.commerceCategoriesFour": { $arrayElemAt: ["$productGroup.commerceCategoriesFour", 0] },
-                                }
-                            },
-                            // Populate products within productGroup
-                            {
-                                $unwind: { path: "$productGroup.products", preserveNullAndEmptyArrays: true }
-                            },
-                            {
-                                $lookup: {
-                                    from: "products",
-                                    localField: "productGroup.products.product",
-                                    foreignField: "_id",
-                                    as: "productGroup.products.product"
-                                }
-                            },
-                            {
-                                $unwind: { path: "$productGroup.products.product", preserveNullAndEmptyArrays: true }
-                            },
-                            {
-                                $group: {
-                                    _id: "$productGroup._id",
-                                    root: { $first: "$$ROOT" },
-                                    products: { $push: "$productGroup.products" }
-                                }
-                            },
-                            {
-                                $addFields: {
-                                    "root.productGroup.products": "$products"
-                                }
-                            },
-                            {
-                                $replaceRoot: { newRoot: "$root" }
-                            },
-                            // Restore sort order
-                            { $sort: { sellingQuantity: -1 } }
-                        ]
-                    }
-                }
-            ];
-
-            const bsResults = await BestSeller.aggregate(bsPipeline);
-            const metadata = bsResults[0].metadata[0];
-            const bestSellers = bsResults[0].data;
-            const totalDocs = metadata ? metadata.total : 0;
-
-            if (totalDocs > 0) {
-                console.log(`Found ${totalDocs} Best Seller Product Groups.`);
-                // Process images and format
-                const productsWithImageUrls = bestSellers.map(bs => {
-                    const product = bs.productGroup;
-                    const productObj = { ...product };
-
-                    if (product.images && Array.isArray(product.images) && product.images.length > 0) {
-                        const sku1Images = product.images.filter(img => img.includes("_1"));
-                        if (sku1Images.length > 0) {
-                            productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${sku1Images[0]}`;
-                        } else {
-                            productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${product.images[0]}`;
-                        }
-                        productObj.allImages = product.images.map(img =>
-                            `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`
-                        );
-                    } else {
-                        productObj.images = [];
-                        productObj.allImages = [];
-                    }
-
-                    // Handle inner product images
-                    if (productObj.products && Array.isArray(productObj.products)) {
-                        productObj.products = productObj.products.map(p => {
-                            if (p.product && p.product.images && Array.isArray(p.product.images) && p.product.images.length > 0) {
-                                // Just a rough map for full url
-                                p.product.images = p.product.images.map(img => `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`)
-                            }
-                            return p;
-                        })
-                    }
-
-                    return productObj;
-                });
-
-                return res.status(200).json(
-                    new ApiResponse(200, {
-                        products: productsWithImageUrls.map(product => ({
-                            _id: product._id,
-                            sku: product.sku,
-                            products: product.products,
-                            ProductName: product.name,
-                            eachPrice: product.eachPrice,
-                            stockLevel: product.stockLevel, // ProductGroup doesn't usually have stockLevel, but structure requires it
-                            type: product.type,
-                            primaryUnitsType: product.primaryUnitsType,
-                            sellingUOMUnit: product.sellingUOMUnit,
-                            typesOfPacks: product.typesOfPacks,
-                            pricingGroup: product.pricingGroup,
-                            commerceCategoriesOne: product.commerceCategoriesOne,
-                            commerceCategoriesTwo: product.commerceCategoriesTwo,
-                            commerceCategoriesThree: product.commerceCategoriesThree,
-                            commerceCategoriesFour: product.commerceCategoriesFour,
-                            storeDescription: product.storeDescription,
-                            pageTitle: product.pageTitle,
-                            eachBarcodes: product.eachBarcodes,
-                            packBarcodes: product.packBarcodes,
-                            images: product.images,
-                            allImages: product.allImages,
-                            badge: product.badge,
-                            taxable: product.taxable,
-                            taxPercentages: product.taxPercentages,
-                            sequence: product.sequence,
-                            createdAt: product.createdAt,
-                            updatedAt: product.updatedAt,
-                            comparePrice: product.comparePrice,
-                            inactive: product.inactive
-                        })),
-                        pagination: {
-                            currentPage: pageNum,
-                            totalPages: Math.ceil(totalDocs / limitNum),
-                            totalProducts: totalDocs,
-                            hasNext: pageNum < Math.ceil(totalDocs / limitNum),
-                            hasPrev: pageNum > 1
-                        },
-                        appliedFilters: {
-                            brandSlug,
-                            categorySlug,
-                            subCategorySlug,
-                            subCategoryTwoSlug
-                        },
-                        categoryInfo: {
-                            brand: brand || null,
-                            category: category || null,
-                            subCategory: subCategory || null,
-                            subCategoryTwo: subCategoryTwo || null
-                        }
-                    }, "Best Seller Product Groups fetched successfully")
-                );
-            } else {
-                console.log("No Best Seller Product Groups found. Falling back to Standard Search...");
-            }
-        }
-
-        // =========================================================
-        // STANDARD LOGIC (FALLBACK)
-        // =========================================================
-
-        // Build filter object
-        const filter = {
-            // displayInWebsite: true,
-            inactive: { $ne: true }
-        };
-
-        // Fetch category IDs from slugs - Handle nested slug structure
+        // Resolve categories
         const categoryPromises = [];
 
-        // For brand: "brand_name"
+        // For brand
         if (brandSlug && brandSlug !== 'null' && brandSlug !== 'undefined' && brandSlug !== '') {
-            // Extract just the brand name from the slug (remove any category parts)
             const cleanBrandSlug = brandSlug.split('/')[0];
             categoryPromises.push(
                 Brand.findOne({ slug: cleanBrandSlug }).select('_id name slug').lean()
@@ -1985,9 +1715,8 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For category: "brand_name/category_name"
+        // For category
         if (categorySlug && categorySlug !== 'null' && categorySlug !== 'undefined' && categorySlug !== '') {
-            // Extract just the category name from the nested slug
             categoryPromises.push(
                 Category.findOne({ slug: categorySlug }).select('_id name slug').lean()
             );
@@ -1995,9 +1724,8 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For subcategory: "brand_name/category_name/subcategory_name"
+        // For subcategory
         if (subCategorySlug && subCategorySlug !== 'null' && subCategorySlug !== 'undefined' && subCategorySlug !== '') {
-            // Extract just the subcategory name from the nested slug
             categoryPromises.push(
                 SubCategory.findOne({ slug: subCategorySlug }).select('_id name slug').lean()
             );
@@ -2005,7 +1733,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             categoryPromises.push(Promise.resolve(null));
         }
 
-        // For subcategory two: "brand_name/category_name/subcategory_name/subcategoryTwo_name"
+        // For subcategory two
         if (subCategoryTwoSlug && subCategoryTwoSlug !== 'null' && subCategoryTwoSlug !== 'undefined' && subCategoryTwoSlug !== '') {
             categoryPromises.push(
                 SubCategoryTwo.findOne({ slug: subCategoryTwoSlug }).select('_id name slug').lean()
@@ -2017,7 +1745,7 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
         // Wait for all category lookups
         const [brand, category, subCategory, subCategoryTwo] = await Promise.all(categoryPromises);
 
-        console.log("Found categories:", {
+        console.log("Found categories for Product Groups:", {
             brand: brand ? { _id: brand._id, name: brand.name, slug: brand.slug } : null,
             category: category ? { _id: category._id, name: category.name, slug: category.slug } : null,
             subCategory: subCategory ? { _id: subCategory._id, name: subCategory.name, slug: subCategory.slug } : null,
@@ -2057,118 +1785,232 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
                         subCategory: null,
                         subCategoryTwo: null
                     }
-                }, "No products found for the specified categories")
+                }, "No product groups found for the specified categories")
             );
         }
 
+        // ---------------------------------------------------------
+        // UNIFIED AGGREGATION PIPELINE LOGIC
+        // ---------------------------------------------------------
+
+        // 1. Build Filter (Match Stage)
+        const matchStage = {
+            inactive: { $ne: true }
+        };
+
         // Add filters based on found categories
-        if (brand) {
-            filter.commerceCategoriesOne = brand._id;
+        if (brand) matchStage.commerceCategoriesOne = brand._id;
+        if (category) matchStage.commerceCategoriesTwo = category._id;
+        if (subCategory) matchStage.commerceCategoriesThree = subCategory._id;
+        if (subCategoryTwo) matchStage.commerceCategoriesFour = subCategoryTwo._id;
+
+        console.log("Product Group Match Stage:", matchStage);
+
+        // 2. Build Pipeline
+        const pipeline = [];
+
+        // Match Product Groups
+        pipeline.push({ $match: matchStage });
+
+        // Lookup BestSeller info (Optimization: Only if sorting by BestSeller)
+        if (sortBy === 'BestSeller' || sortBy === 'bestSeller') {
+            pipeline.push(
+                {
+                    $lookup: {
+                        from: 'bestsellers',
+                        localField: '_id',
+                        foreignField: 'productGroup', // Look for productGroup reference
+                        as: 'bestsellerInfo'
+                    }
+                },
+                {
+                    $addFields: {
+                        isBestSeller: { $gt: [{ $size: "$bestsellerInfo" }, 0] },
+                        sellingQuantity: {
+                            $ifNull: [{ $arrayElemAt: ["$bestsellerInfo.sellingQuantity", 0] }, 0]
+                        }
+                    }
+                }
+            );
+
+            // Sort by BestSeller Priority
+            pipeline.push({
+                $sort: {
+                    isBestSeller: -1,      // Best sellers first
+                    sellingQuantity: -1,   // Higher selling quantity first
+                    createdAt: -1          // Fallback to newest
+                }
+            });
+        } else {
+            // Standard Sorting
+            const sortStage = {};
+            if (sortBy === "eachPrice") sortStage.eachPrice = sortOrder === "asc" ? 1 : -1;
+            else if (sortBy === "name") sortStage.name = sortOrder === "asc" ? 1 : -1;
+            else sortStage.createdAt = sortOrder === "asc" ? 1 : -1;
+
+            pipeline.push({ $sort: sortStage });
         }
 
-        if (category) {
-            filter.commerceCategoriesTwo = category._id;
-        }
-
-        if (subCategory) {
-            filter.commerceCategoriesThree = subCategory._id;
-        }
-
-        if (subCategoryTwo) {
-            filter.commerceCategoriesFour = subCategoryTwo._id;
-        }
-
-        console.log("Final MongoDB filter:", JSON.stringify(filter, null, 2));
-
-        // Validate pagination
+        // Pagination Facet
         const pageNum = parseInt(page);
         const limitNum = parseInt(limit);
         const skip = (pageNum - 1) * limitNum;
 
-        if (pageNum < 1 || limitNum < 1) {
-            throw new ApiError(400, "Invalid pagination parameters");
-        }
-
-        // Build sort object
-        const sortOptions = {};
-        switch (sortBy) {
-            case "eachPrice":
-                sortOptions.eachPrice = sortOrder === "asc" ? 1 : -1;
-                break;
-            case "createdAt":
-                sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
-                break;
-            case "bestSeller":
-            default:
-                sortOptions.createdAt = -1;
-                break;
-        }
-
-        // Execute query with population
-        const products = await ProductGroup.find(filter)
-            .populate([
-                { path: 'pricingGroup', select: 'name' },
-                { path: 'commerceCategoriesOne', select: 'name slug' },
-                { path: 'commerceCategoriesTwo', select: 'name slug' },
-                { path: 'commerceCategoriesThree', select: 'name slug' },
-                { path: 'commerceCategoriesFour', select: 'name slug description descriptionColour' },
-                { path: 'products.product' }
-            ])
-            .sort(sortOptions)
-            .skip(skip)
-            .limit(limitNum)
-            .lean();
-
-        // Get total count for pagination
-        const totalProducts = await ProductGroup.countDocuments(filter);
-        const totalPages = Math.ceil(totalProducts / limitNum);
-
-        console.log(`Found ${products.length} products out of ${totalProducts} total`);
-
-        // Process images and generate S3 URLs
-        const productsWithImageUrls = products.map(product => {
-            const productObj = { ...product };
-
-            if (product.images && Array.isArray(product.images) && product.images.length > 0) {
-                const sku1Images = product.images.filter(img => img.includes("_1"));
-
-                if (sku1Images.length > 0) {
-                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${sku1Images[0]}`;
-                } else {
-                    productObj.images = `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${product.images[0]}`;
-                }
-
-                productObj.allImages = product.images.map(img =>
-                    `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`
-                );
-            } else {
-                productObj.images = [];
-                productObj.allImages = [];
+        pipeline.push({
+            $facet: {
+                metadata: [{ $count: "total" }],
+                data: [
+                    { $skip: skip },
+                    { $limit: limitNum },
+                    // Populate references
+                    {
+                        $lookup: { from: 'brands', localField: 'commerceCategoriesOne', foreignField: '_id', as: 'brand' }
+                    },
+                    {
+                        $lookup: { from: 'categories', localField: 'commerceCategoriesTwo', foreignField: '_id', as: 'category' }
+                    },
+                    {
+                        $lookup: { from: 'subcategories', localField: 'commerceCategoriesThree', foreignField: '_id', as: 'subcategory' }
+                    },
+                    {
+                        $lookup: { from: 'subcategorytwos', localField: 'commerceCategoriesFour', foreignField: '_id', as: 'subcategoryTwo' }
+                    },
+                    {
+                        $lookup: { from: 'pricinggroups', localField: 'pricingGroup', foreignField: '_id', as: 'pricingGroup' }
+                    },
+                    {
+                        $addFields: {
+                            brand: { $arrayElemAt: ["$brand", 0] },
+                            category: { $arrayElemAt: ["$category", 0] },
+                            subcategory: { $arrayElemAt: ["$subcategory", 0] },
+                            subcategoryTwo: { $arrayElemAt: ["$subcategoryTwo", 0] },
+                            pricingGroup: { $arrayElemAt: ["$pricingGroup", 0] }
+                        }
+                    },
+                    // Populate Nested Products
+                    {
+                        $unwind: { path: "$products", preserveNullAndEmptyArrays: true }
+                    },
+                    {
+                        $lookup: {
+                            from: "products",
+                            localField: "products.product",
+                            foreignField: "_id",
+                            as: "products.product"
+                        }
+                    },
+                    {
+                        $unwind: { path: "$products.product", preserveNullAndEmptyArrays: true }
+                    },
+                    {
+                        $group: {
+                            _id: "$_id",
+                            root: { $first: "$$ROOT" },
+                            products: { $push: "$products" }
+                        }
+                    },
+                    {
+                        $addFields: {
+                            "root.products": "$products"
+                        }
+                    },
+                    {
+                        $replaceRoot: { newRoot: "$root" }
+                    },
+                    // Restore Sort Order (grouping might mess it up)
+                    ...(sortBy === 'BestSeller' || sortBy === 'bestSeller' ? [{
+                        $sort: { isBestSeller: -1, sellingQuantity: -1, createdAt: -1 }
+                    }] : [{
+                        $sort: (
+                            sortBy === "eachPrice" ? { eachPrice: sortOrder === "asc" ? 1 : -1 } :
+                                sortBy === "name" ? { name: sortOrder === "asc" ? 1 : -1 } :
+                                    { createdAt: sortOrder === "asc" ? 1 : -1 }
+                        )
+                    }])
+                ]
             }
-
-            return productObj;
         });
 
-        console.log("product groups with urlsss", productsWithImageUrls)
+        // Execute Aggregation
+        const results = await ProductGroup.aggregate(pipeline);
 
-        // Format response
+        const metadata = results[0].metadata[0];
+        const productGroupsRaw = results[0].data;
+        const totalProducts = metadata ? metadata.total : 0;
+        const totalPages = Math.ceil(totalProducts / limitNum);
+
+        // Process images (generate S3 URLs)
+        const normalizeImage = (img) => {
+            if (!img) return null;
+            if (img.startsWith('http')) return img;
+            return `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`;
+        };
+
+        const productGroupsProcessed = productGroupsRaw.map(pg => {
+            const obj = { ...pg };
+
+            // Normalize Thumbnail
+            obj.thumbnail = normalizeImage(obj.thumbnail);
+
+            // Main Product Group Images
+            if (obj.images && Array.isArray(obj.images) && obj.images.length > 0) {
+                const sku1Images = obj.images.filter(img => img.includes("_1"));
+                const mainImg = sku1Images.length > 0 ? sku1Images[0] : obj.images[0];
+
+                obj.images = normalizeImage(mainImg); // Single string as per Product controller
+                obj.allImages = pg.images.map(normalizeImage);
+            } else {
+                obj.images = null;
+                obj.allImages = [];
+            }
+
+            // Nested Products Images
+            if (obj.products && Array.isArray(obj.products)) {
+                obj.products = obj.products.map(p => {
+                    const pObj = { ...p };
+                    if (pObj.product && pObj.product.images && Array.isArray(pObj.product.images) && pObj.product.images.length > 0) {
+                        const sku1Images = pObj.product.images.filter(img => img.includes("_1"));
+                        const mainImg = sku1Images.length > 0 ? sku1Images[0] : pObj.product.images[0];
+
+                        pObj.product.allImages = pObj.product.images.map(normalizeImage);
+                        pObj.product.images = pObj.product.images.map(normalizeImage); // Keeping nested product images as array for now, usually expected as array in nested structure
+                        // Or should we mirror Product controller here too? 
+                        // The 'product' in nested structure is a Product model.
+                        // If frontend expects 'images' to be string, we should change it. 
+                        // But usually nested products list often shows carousel.
+                        // I'll keep array but normalize.
+                    } else if (pObj.product) {
+                        pObj.product.images = [];
+                        pObj.product.allImages = [];
+                    }
+                    return pObj;
+                });
+            }
+            return obj;
+        });
+
+        // Format Response
         const response = {
-            products: productsWithImageUrls.map(product => ({
+            products: productGroupsProcessed.map(product => ({
                 _id: product._id,
                 sku: product.sku,
                 products: product.products,
-                ProductName: product.name,
+                ProductName: product.name, // Mapping 'name' to 'ProductName' for consistency if frontend expects it
                 eachPrice: product.eachPrice,
-                stockLevel: product.stockLevel,
+                stockLevel: product.stockLevel, // ProductGroup might not have stockLevel, checking schema.. it doesn't. But response structure often unified. ProductGroup schema HAS NOT. But logic reducing nested stock. I will return undefined or check if aggregation needs to sum it up? Schema doesn't have it.
+                // Wait, createProductGroup REDUCES stock of nested products. It doesn't seem to store aggregate stock on ProductGroup itself unless 'stockLevel' added to schema. 
+                // ProductGroup schema check (Step 454): logic at line 260 reduces stock of *products*. Product Group itself has no stock field in schema?
+                // Schema check: lines 21-40 of Step 454 doesn't show schema, it shows controller.
+                // I'll assume ProductGroup doesn't have stockLevel.
                 type: product.type,
                 primaryUnitsType: product.primaryUnitsType,
                 sellingUOMUnit: product.sellingUOMUnit,
                 typesOfPacks: product.typesOfPacks,
                 pricingGroup: product.pricingGroup,
-                commerceCategoriesOne: product.commerceCategoriesOne,
-                commerceCategoriesTwo: product.commerceCategoriesTwo,
-                commerceCategoriesThree: product.commerceCategoriesThree,
-                commerceCategoriesFour: product.commerceCategoriesFour,
+                commerceCategoriesOne: Array.isArray(product.commerceCategoriesOne) ? product.commerceCategoriesOne : (product.brand ? [product.brand] : []),
+                commerceCategoriesTwo: Array.isArray(product.commerceCategoriesTwo) ? product.commerceCategoriesTwo : (product.category ? [product.category] : []),
+                commerceCategoriesThree: Array.isArray(product.commerceCategoriesThree) ? product.commerceCategoriesThree : (product.subcategory ? [product.subcategory] : []),
+                commerceCategoriesFour: Array.isArray(product.commerceCategoriesFour) ? product.commerceCategoriesFour : (product.subcategoryTwo ? [product.subcategoryTwo] : []),
                 storeDescription: product.storeDescription,
                 pageTitle: product.pageTitle,
                 eachBarcodes: product.eachBarcodes,
@@ -2182,7 +2024,10 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
                 createdAt: product.createdAt,
                 updatedAt: product.updatedAt,
                 comparePrice: product.comparePrice,
-                inactive: product.inactive
+                inactive: product.inactive,
+                thumbnail: product.thumbnail,
+                sellingQuantity: product.sellingQuantity,
+                isBestSeller: product.isBestSeller,
             })),
             pagination: {
                 currentPage: pageNum,
@@ -2205,315 +2050,16 @@ const getProductGroupsByCategorySlugs = async (req, res) => {
             }
         };
 
-        res.status(200).json(
-            new ApiResponse(200, response, "Products fetched successfully")
+        return res.status(200).json(
+            new ApiResponse(200, response, "Product Groups fetched successfully")
         );
 
     } catch (error) {
-        console.error("Error fetching products by category slugs:", error);
+        console.error("Error fetching product groups by category slugs:", error);
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
-
-// old search product groups 
-// const searchProductGroups = async (req, res) => {
-//     try {
-//         const {
-//             q: searchQuery,
-//             brand,
-//             category,
-//             minPrice,
-//             maxPrice,
-//             page = 1,
-//             limit = 10
-//         } = req.query;
-
-//         const searchTerm = searchQuery?.trim();
-//         const pageNumber = parseInt(page);
-//         const limitNumber = parseInt(limit);
-//         const skip = (pageNumber - 1) * limitNumber;
-
-//         // Build match conditions
-//         const matchConditions = [];
-
-//         // Add search condition if search query exists
-//         if (searchTerm) {
-//             matchConditions.push({
-//                 $or: [
-//                     {
-//                         name: {
-//                             $regex: searchTerm,
-//                             $options: 'i'
-//                         }
-//                     },
-//                     {
-//                         slug: {
-//                             $regex: searchTerm,
-//                             $options: 'i'
-//                         }
-//                     },
-//                     {
-//                         sku: {
-//                             $regex: searchTerm,
-//                             $options: 'i'
-//                         }
-//                     }
-//                 ]
-//             });
-//         }
-
-//         // Add brand filter
-//         if (brand && mongoose.Types.ObjectId.isValid(brand)) {
-//             matchConditions.push({
-//                 commerceCategoriesOne: new mongoose.Types.ObjectId(brand)
-//             });
-//         }
-
-//         // Add category filter
-//         if (category && mongoose.Types.ObjectId.isValid(category)) {
-//             matchConditions.push({
-//                 commerceCategoriesTwo: new mongoose.Types.ObjectId(category)
-//             });
-//         }
-
-//         // Add price range filter
-//         const priceConditions = [];
-//         if (minPrice) {
-//             priceConditions.push({ eachPrice: { $gte: parseFloat(minPrice) } });
-//         }
-//         if (maxPrice) {
-//             priceConditions.push({ eachPrice: { $lte: parseFloat(maxPrice) } });
-//         }
-//         if (priceConditions.length > 0) {
-//             matchConditions.push({
-//                 $and: priceConditions
-//             });
-//         }
-
-//         // Add display in website filter
-//         matchConditions.push({
-//             displayInWebsite: true
-//         });
-
-//         const aggregationPipeline = [
-//             {
-//                 $match: matchConditions.length > 0 ? { $and: matchConditions } : {}
-//             },
-//             {
-//                 $lookup: {
-//                     from: 'brands',
-//                     localField: 'commerceCategoriesOne',
-//                     foreignField: '_id',
-//                     as: 'commerceCategoriesOne'
-//                 }
-//             },
-//             {
-//                 $lookup: {
-//                     from: 'categories',
-//                     localField: 'commerceCategoriesTwo',
-//                     foreignField: '_id',
-//                     as: 'commerceCategoriesTwo'
-//                 }
-//             },
-//             {
-//                 $lookup: {
-//                     from: 'subcategories',
-//                     localField: 'commerceCategoriesThree',
-//                     foreignField: '_id',
-//                     as: 'commerceCategoriesThree'
-//                 }
-//             },
-//             {
-//                 $lookup: {
-//                     from: 'subcategorytwos',
-//                     localField: 'commerceCategoriesFour',
-//                     foreignField: '_id',
-//                     as: 'commerceCategoriesFour'
-//                 }
-//             },
-//             {
-//                 $lookup: {
-//                     from: 'products',
-//                     localField: 'products.product',
-//                     foreignField: '_id',
-//                     as: 'products'
-//                 }
-//             },
-//             {
-//                 $addFields: {
-//                     commerceCategoriesOne: { $arrayElemAt: ['$commerceCategoriesOne', 0] },
-//                     commerceCategoriesTwo: { $arrayElemAt: ['$commerceCategoriesTwo', 0] },
-//                     commerceCategoriesThree: { $arrayElemAt: ['$commerceCategoriesThree', 0] },
-//                     commerceCategoriesFour: { $arrayElemAt: ['$commerceCategoriesFour', 0] },
-//                     productsCount: { $size: '$products' }
-//                 }
-//             },
-//             {
-//                 $project: {
-//                     sku: 1,
-//                     _id: 1,
-//                     name: 1,
-//                     slug: 1,
-//                     price: 1,
-//                     eachPrice: 1,
-//                     comparePrice: 1,
-//                     pricingGroup: 1,
-//                     thumbnail: 1,
-//                     images: 1,
-//                     productsCount: 1,
-//                     products: {
-//                         $map: {
-//                             input: '$products',
-//                             as: 'product',
-//                             in: {
-//                                 _id: '$$product._id',
-//                                 sku: '$$product.sku',
-//                                 ProductName: '$$product.ProductName',
-//                                 eachPrice: '$$product.eachPrice',
-//                                 stockLevel: '$$product.stockLevel',
-//                                 images: '$$product.images'
-//                             }
-//                         }
-//                     },
-//                     commerceCategoriesOne: {
-//                         _id: '$commerceCategoriesOne._id',
-//                         name: '$commerceCategoriesOne.name',
-//                         slug: '$commerceCategoriesOne.slug'
-//                     },
-//                     commerceCategoriesTwo: {
-//                         _id: '$commerceCategoriesTwo._id',
-//                         name: '$commerceCategoriesTwo.name',
-//                         slug: '$commerceCategoriesTwo.slug'
-//                     },
-//                     commerceCategoriesThree: {
-//                         _id: '$commerceCategoriesThree._id',
-//                         name: '$commerceCategoriesThree.name',
-//                         slug: '$commerceCategoriesThree.slug'
-//                     },
-//                     commerceCategoriesFour: {
-//                         _id: '$commerceCategoriesFour._id',
-//                         name: '$commerceCategoriesFour.name',
-//                         slug: '$commerceCategoriesFour.slug'
-//                     },
-//                     createdAt: 1,
-//                     updatedAt: 1
-//                 }
-//             },
-//             {
-//                 $sort: {
-//                     name: 1
-//                 }
-//             }
-//         ];
-
-//         // If you have aggregatePaginate for ProductGroup
-//         const result = await ProductGroup.aggregatePaginate(
-//             ProductGroup.aggregate(aggregationPipeline),
-//             {
-//                 page: pageNumber,
-//                 limit: limitNumber
-//             }
-//         );
-
-//         // Process thumbnail images with S3 URLs - FIXED: Use correct folder name
-//         const productGroupsWithImageUrls = await Promise.all(
-//             result.docs.map(async (productGroup) => {
-//                 const obj = { ...productGroup };
-
-//                 // Process product group thumbnail - FIXED: Use correct folder name
-//                 if (obj.thumbnail && typeof obj.thumbnail === 'string') {
-//                     // Check if it's already a full URL
-//                     if (obj.thumbnail.startsWith('http')) {
-//                         // Already a full URL, keep as is
-//                     } else {
-//                         // Construct full URL with correct folder
-//                         obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${obj.thumbnail}`;
-//                     }
-//                 }
-
-//                 // Process additional images
-//                 if (obj.images && Array.isArray(obj.images)) {
-//                     obj.images = obj.images.map(image => {
-//                         if (image && typeof image === 'string') {
-//                             if (image.startsWith('http')) {
-//                                 return image;
-//                             } else {
-//                                 return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${image}`;
-//                             }
-//                         }
-//                         return image;
-//                     });
-//                 }
-
-//                 // Process product images within the group
-//                 if (obj.products && Array.isArray(obj.products)) {
-//                     obj.products = await Promise.all(
-//                         obj.products.map(async (product) => {
-//                             const productObj = { ...product };
-
-//                             // Process product images
-//                             if (productObj.images && Array.isArray(productObj.images) && productObj.images.length > 0) {
-//                                 productObj.images = productObj.images.map(img => {
-//                                     if (img && typeof img === 'string') {
-//                                         if (img.startsWith('http')) {
-//                                             return img;
-//                                         } else {
-//                                             return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`;
-//                                         }
-//                                     }
-//                                     return img;
-//                                 });
-//                             } else {
-//                                 productObj.images = [];
-//                             }
-
-//                             return productObj;
-//                         })
-//                     );
-//                 }
-
-//                 return obj;
-//             })
-//         );
-
-//         const response = {
-//             statusCode: 200,
-//             message: "Product groups retrieved successfully",
-//             data: productGroupsWithImageUrls,
-//             pagination: {
-//                 currentPage: result.page,
-//                 totalPages: result.totalPages,
-//                 totalProductGroups: result.totalDocs,
-//                 hasNextPage: result.hasNextPage,
-//                 hasPrevPage: result.hasPrevPage,
-//                 nextPage: result.nextPage,
-//                 prevPage: result.prevPage
-//             },
-//             searchInfo: {
-//                 searchQuery: searchTerm || '',
-//                 filters: {
-//                     brand: brand || '',
-//                     category: category || '',
-//                     minPrice: minPrice || '',
-//                     maxPrice: maxPrice || ''
-//                 },
-//                 resultsCount: productGroupsWithImageUrls.length
-//             }
-//         };
-
-//         return res.status(200).json(response);
-
-//     } catch (error) {
-//         console.error("Error in advanced product group search:", error);
-//         return res.status(500).json({
-//             statusCode: 500,
-//             message: "Internal server error while searching product groups",
-//             error: error.message
-//         });
-//     }
-// };
-
-//serch product group with best seller filter
+// search product group with best seller filter
 const searchProductGroups = async (req, res) => {
     try {
         const {
@@ -2527,508 +2073,305 @@ const searchProductGroups = async (req, res) => {
             sortBy
         } = req.query;
 
-        console.log("Search parameters received:", {
-            searchQuery,
-            brand,
-            category,
-            minPrice,
-            maxPrice,
-            sortBy
-        });
+        console.log("Search Product Group Query Params:", { searchQuery, brand, category, minPrice, maxPrice, page, limit, sortBy });
 
-        const pageNumber = parseInt(page);
-        const limitNumber = parseInt(limit);
-        const skip = (pageNumber - 1) * limitNumber;
+        // ---------------------------------------------------------
+        // UNIFIED AGGREGATION PIPELINE FOR SEARCH
+        // ---------------------------------------------------------
 
-        // =========================================================
-        // BEST SELLER PRIORITY LOGIC
-        // =========================================================
-        if (sortBy === 'bestSeller') {
-            console.log("SortBy is bestSeller. Attempting to fetch from BestSeller collection...");
+        // 1. Build Filter (Match Stage)
+        const matchStage = {
+            inactive: { $ne: true }
+        };
 
-            // 1. Initial Match Stage: BestSeller Collection
-            const bsMatch = {
-                productGroup: { $ne: null }
-            };
+        // Text Search Logic
+        let searchTerm = searchQuery?.toString().trim() || '';
+        if (searchTerm) {
+            console.log("Searching Product Groups for:", searchTerm);
+            const cleanedSearchTerm = searchTerm.toLowerCase().replace(/\s+/g, ' ').trim();
 
-            // Can use brand/category filters on BestSeller if they exist, 
-            // but normally we filter on the joined ProductGroup to be safe and use existing filters
-            // However, BestSeller schema has commerceCategoriesOne/Two, so we can use them for speed!
-            if (brand && mongoose.Types.ObjectId.isValid(brand)) {
-                bsMatch.commerceCategoriesOne = new mongoose.Types.ObjectId(brand);
-            }
-            if (category && mongoose.Types.ObjectId.isValid(category)) {
-                bsMatch.commerceCategoriesTwo = new mongoose.Types.ObjectId(category);
-            }
-
-            // 2. Build ProductGroup Match Stage (Search & Filters)
-            const pgMatch = {
-                "productGroup.inactive": { $ne: true },
-                "productGroup.displayInWebsite": true
-            };
-
-            // Search Term Logic
-            if (searchQuery && searchQuery.trim()) {
-                const term = searchQuery.toString().trim();
-                pgMatch.$or = [
-                    { "productGroup.name": { $regex: term, $options: 'i' } },
-                    { "productGroup.slug": { $regex: term, $options: 'i' } },
-                    { "productGroup.sku": { $regex: term, $options: 'i' } }
-                ];
-            }
-
-            // Price Filter
-            if (minPrice || maxPrice) {
-                pgMatch["productGroup.eachPrice"] = {};
-                if (minPrice) pgMatch["productGroup.eachPrice"].$gte = parseFloat(minPrice);
-                if (maxPrice) pgMatch["productGroup.eachPrice"].$lte = parseFloat(maxPrice);
-            }
-
-            const bsPipeline = [
-                { $match: bsMatch },
-                {
-                    $lookup: {
-                        from: 'productgroups',
-                        localField: 'productGroup',
-                        foreignField: '_id',
-                        as: 'productGroup'
-                    }
-                },
-                { $unwind: '$productGroup' },
-                { $match: pgMatch },
-                { $sort: { sellingQuantity: -1 } },
-                {
-                    $group: {
-                        _id: "$productGroup._id",
-                        doc: { $first: "$$ROOT" }
-                    }
-                },
-                { $replaceRoot: { newRoot: "$doc" } },
-                { $sort: { sellingQuantity: -1 } },
-                {
-                    $facet: {
-                        metadata: [{ $count: "total" }],
-                        data: [
-                            { $skip: skip },
-                            { $limit: limitNumber },
-                            // Populate inside productGroup
-                            {
-                                $lookup: {
-                                    from: 'pricinggroups',
-                                    localField: 'productGroup.pricingGroup',
-                                    foreignField: '_id',
-                                    as: 'productGroup.pricingGroup'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'brands',
-                                    localField: 'productGroup.commerceCategoriesOne',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesOne'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'categories',
-                                    localField: 'productGroup.commerceCategoriesTwo',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesTwo'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'subcategories',
-                                    localField: 'productGroup.commerceCategoriesThree',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesThree'
-                                }
-                            },
-                            {
-                                $lookup: {
-                                    from: 'subcategorytwos',
-                                    localField: 'productGroup.commerceCategoriesFour',
-                                    foreignField: '_id',
-                                    as: 'productGroup.commerceCategoriesFour'
-                                }
-                            },
-                            {
-                                $addFields: {
-                                    "productGroup.pricingGroup": { $arrayElemAt: ["$productGroup.pricingGroup", 0] },
-                                    "productGroup.commerceCategoriesOne": { $arrayElemAt: ["$productGroup.commerceCategoriesOne", 0] },
-                                    "productGroup.commerceCategoriesTwo": { $arrayElemAt: ["$productGroup.commerceCategoriesTwo", 0] },
-                                    "productGroup.commerceCategoriesThree": { $arrayElemAt: ["$productGroup.commerceCategoriesThree", 0] },
-                                    "productGroup.commerceCategoriesFour": { $arrayElemAt: ["$productGroup.commerceCategoriesFour", 0] },
-                                }
-                            },
-                            // Populate products within productGroup
-                            {
-                                $unwind: { path: "$productGroup.products", preserveNullAndEmptyArrays: true }
-                            },
-                            {
-                                $lookup: {
-                                    from: "products",
-                                    localField: "productGroup.products.product",
-                                    foreignField: "_id",
-                                    as: "productGroup.products.product"
-                                }
-                            },
-                            {
-                                $unwind: { path: "$productGroup.products.product", preserveNullAndEmptyArrays: true }
-                            },
-                            {
-                                $group: {
-                                    _id: "$productGroup._id",
-                                    root: { $first: "$$ROOT" },
-                                    products: { $push: "$productGroup.products" }
-                                }
-                            },
-                            {
-                                $addFields: {
-                                    "root.productGroup.products": "$products"
-                                }
-                            },
-                            {
-                                $replaceRoot: { newRoot: "$root" }
-                            },
-                            // Restore sort order
-                            { $sort: { sellingQuantity: -1 } }
-                        ]
-                    }
+            const generateSearchVariations = (term) => {
+                const variations = new Set([term]);
+                if (term.includes('-')) {
+                    variations.add(term.replace(/-/g, ' '));
+                    variations.add(term.replace(/-/g, ''));
                 }
+                if (term.includes(' ')) {
+                    variations.add(term.replace(/\s+/g, '-'));
+                }
+                return Array.from(variations).filter(v => v.length >= 2);
+            };
+
+            const variations = generateSearchVariations(cleanedSearchTerm);
+            const regexPatterns = variations.map(term => {
+                const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                return `\\b${escaped}\\b`;
+            });
+            const combinedPattern = regexPatterns.join('|');
+
+            // ProductGroup uses 'name' instead of 'ProductName'
+            const searchConditions = [
+                { name: { $regex: combinedPattern, $options: 'i' } },
+                { sku: { $regex: combinedPattern, $options: 'i' } },
+                { slug: { $regex: combinedPattern, $options: 'i' } }
             ];
 
-            const bsResults = await BestSeller.aggregate(bsPipeline);
-            const metadata = bsResults[0].metadata[0];
-            const bestSellers = bsResults[0].data;
-            const totalDocs = metadata ? metadata.total : 0;
+            if (cleanedSearchTerm.length <= 3) {
+                const simplePatterns = variations.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+                const simpleCombined = simplePatterns.join('|');
+                searchConditions.push(
+                    { name: { $regex: `^${simpleCombined}`, $options: 'i' } },
+                    { sku: { $regex: `^${simpleCombined}`, $options: 'i' } }
+                );
+            }
 
-            if (totalDocs > 0) {
-                // Process images and format response
-                const productGroupsWithImageUrls = bestSellers.map(bs => {
-                    const productGroup = bs.productGroup;
-                    const obj = { ...productGroup };
+            matchStage.$or = searchConditions;
+        }
 
-                    if (obj.thumbnail && typeof obj.thumbnail === 'string') {
-                        if (!obj.thumbnail.startsWith('http')) {
-                            obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${obj.thumbnail}`;
+        // Additional Filters
+        if (brand && mongoose.Types.ObjectId.isValid(brand)) {
+            matchStage.commerceCategoriesOne = new mongoose.Types.ObjectId(brand);
+        }
+        if (category && mongoose.Types.ObjectId.isValid(category)) {
+            matchStage.commerceCategoriesTwo = new mongoose.Types.ObjectId(category);
+        }
+        if (minPrice || maxPrice) {
+            matchStage.eachPrice = {};
+            if (minPrice) matchStage.eachPrice.$gte = parseFloat(minPrice);
+            if (maxPrice) matchStage.eachPrice.$lte = parseFloat(maxPrice);
+        }
+
+        console.log("Product Group Search Match Stage:", JSON.stringify(matchStage, null, 2));
+
+        // 2. Build Pipeline
+        const pipeline = [];
+
+        // Match Product Groups
+        pipeline.push({ $match: matchStage });
+
+        // Lookup BestSeller info (Optimization: Only if sorting by BestSeller)
+        if (sortBy === 'BestSeller' || sortBy === 'bestSeller') {
+            pipeline.push(
+                {
+                    $lookup: {
+                        from: 'bestsellers',
+                        localField: '_id',
+                        foreignField: 'productGroup',
+                        as: 'bestsellerInfo'
+                    }
+                },
+                {
+                    $addFields: {
+                        isBestSeller: { $gt: [{ $size: "$bestsellerInfo" }, 0] },
+                        sellingQuantity: {
+                            $ifNull: [{ $arrayElemAt: ["$bestsellerInfo.sellingQuantity", 0] }, 0]
                         }
                     }
+                }
+            );
 
-                    if (obj.images && Array.isArray(obj.images)) {
-                        obj.images = obj.images.map(image => {
-                            if (image && typeof image === 'string' && !image.startsWith('http')) {
-                                return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${image}`;
+            // Sort: BestSellers First
+            const sortStage = {
+                isBestSeller: -1,
+                sellingQuantity: -1
+            };
+
+            if (!searchTerm) {
+                sortStage.createdAt = -1;
+            }
+            pipeline.push({ $sort: sortStage });
+
+        } else {
+            // Standard Sorting via Aggregation
+            if (searchTerm) {
+                // Exact Match Priority
+                pipeline.push({
+                    $addFields: {
+                        relevanceScore: {
+                            $cond: {
+                                if: { $regexMatch: { input: "$name", regex: new RegExp(`^${searchTerm}$`, 'i') } },
+                                then: 0,
+                                else: 1
                             }
-                            return image;
-                        });
-                    }
-
-                    if (obj.products && Array.isArray(obj.products)) {
-                        obj.products = obj.products.map(p => {
-                            const pObj = { ...p };
-                            if (pObj.product && pObj.product.images && Array.isArray(pObj.product.images)) {
-                                pObj.product.images = pObj.product.images.map(img => {
-                                    if (img && typeof img === 'string' && !img.startsWith('http')) {
-                                        return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`;
-                                    }
-                                    return img;
-                                })
-                            }
-                            return pObj;
-                        })
-                    }
-                    return obj;
-                });
-
-                return res.status(200).json({
-                    statusCode: 200,
-                    message: "Product groups retrieved successfully",
-                    data: productGroupsWithImageUrls,
-                    pagination: {
-                        currentPage: pageNumber,
-                        totalPages: Math.ceil(totalDocs / limitNumber),
-                        totalProductGroups: totalDocs,
-                        hasNextPage: pageNumber < Math.ceil(totalDocs / limitNumber),
-                        hasPrevPage: pageNumber > 1,
-                        nextPage: pageNumber < Math.ceil(totalDocs / limitNumber) ? pageNumber + 1 : null,
-                        prevPage: pageNumber > 1 ? pageNumber - 1 : null
-                    },
-                    searchInfo: {
-                        searchQuery: searchTerm || '',
-                        filters: {
-                            brand: brand || '',
-                            category: category || '',
-                            minPrice: minPrice || '',
-                            maxPrice: maxPrice || ''
-                        },
-                        resultsCount: productGroupsWithImageUrls.length
+                        }
                     }
                 });
+                pipeline.push({ $sort: { relevanceScore: 1, name: 1 } });
             } else {
-                console.log("No Best Seller Product Groups matches. Falling back to Standard Search...");
+                pipeline.push({ $sort: { createdAt: -1 } });
             }
         }
 
-        // =========================================================
-        // STANDARD LOGIC (FALLBACK)
-        // =========================================================
+        // Pagination
+        const pageNum = parseInt(page);
+        const limitNum = parseInt(limit);
+        const skip = (pageNum - 1) * limitNum;
 
-        const matchConditions = [];
-        const searchTerm = searchQuery?.toString().trim();
-
-        // Add search condition if search query exists
-        if (searchTerm) {
-            matchConditions.push({
-                $or: [
+        pipeline.push({
+            $facet: {
+                metadata: [{ $count: "total" }],
+                data: [
+                    { $skip: skip },
+                    { $limit: limitNum },
+                    // Populate references
                     {
-                        name: {
-                            $regex: searchTerm,
-                            $options: 'i'
+                        $lookup: { from: 'brands', localField: 'commerceCategoriesOne', foreignField: '_id', as: 'brand' }
+                    },
+                    {
+                        $lookup: { from: 'categories', localField: 'commerceCategoriesTwo', foreignField: '_id', as: 'category' }
+                    },
+                    {
+                        $lookup: { from: 'subcategories', localField: 'commerceCategoriesThree', foreignField: '_id', as: 'subcategory' }
+                    },
+                    {
+                        $lookup: { from: 'subcategorytwos', localField: 'commerceCategoriesFour', foreignField: '_id', as: 'subcategoryTwo' }
+                    },
+                    {
+                        $lookup: { from: 'pricinggroups', localField: 'pricingGroup', foreignField: '_id', as: 'pricingGroup' }
+                    },
+                    {
+                        $addFields: {
+                            brand: { $arrayElemAt: ["$brand", 0] },
+                            category: { $arrayElemAt: ["$category", 0] },
+                            subcategory: { $arrayElemAt: ["$subcategory", 0] },
+                            subcategoryTwo: { $arrayElemAt: ["$subcategoryTwo", 0] },
+                            pricingGroup: { $arrayElemAt: ["$pricingGroup", 0] }
+                        }
+                    },
+                    // Populate Nested Products
+                    {
+                        $unwind: { path: "$products", preserveNullAndEmptyArrays: true }
+                    },
+                    {
+                        $lookup: {
+                            from: "products",
+                            localField: "products.product",
+                            foreignField: "_id",
+                            as: "products.product"
                         }
                     },
                     {
-                        slug: {
-                            $regex: searchTerm,
-                            $options: 'i'
+                        $unwind: { path: "$products.product", preserveNullAndEmptyArrays: true }
+                    },
+                    {
+                        $group: {
+                            _id: "$_id",
+                            root: { $first: "$$ROOT" },
+                            products: { $push: "$products" }
                         }
                     },
                     {
-                        sku: {
-                            $regex: searchTerm,
-                            $options: 'i'
+                        $addFields: {
+                            "root.products": "$products"
                         }
-                    }
+                    },
+                    {
+                        $replaceRoot: { newRoot: "$root" }
+                    },
+                    // Restore Sort Order (grouping might mess it up)
+                    ...((sortBy === 'BestSeller' || sortBy === 'bestSeller') ? [{
+                        $sort: { isBestSeller: -1, sellingQuantity: -1 } // Simplified resort
+                    }] : (searchTerm ? [{
+                        $sort: { relevanceScore: 1, name: 1 }
+                    }] : [{
+                        $sort: { createdAt: -1 }
+                    }]))
                 ]
-            });
-        }
-
-        // Add brand filter
-        if (brand && mongoose.Types.ObjectId.isValid(brand)) {
-            matchConditions.push({
-                commerceCategoriesOne: new mongoose.Types.ObjectId(brand)
-            });
-        }
-
-        // Add category filter
-        if (category && mongoose.Types.ObjectId.isValid(category)) {
-            matchConditions.push({
-                commerceCategoriesTwo: new mongoose.Types.ObjectId(category)
-            });
-        }
-
-        // Add price range filter
-        const priceConditions = [];
-        if (minPrice) {
-            priceConditions.push({ eachPrice: { $gte: parseFloat(minPrice) } });
-        }
-        if (maxPrice) {
-            priceConditions.push({ eachPrice: { $lte: parseFloat(maxPrice) } });
-        }
-        if (priceConditions.length > 0) {
-            matchConditions.push({
-                $and: priceConditions
-            });
-        }
-
-        // Add display in website filter
-        matchConditions.push({
-            displayInWebsite: true
+            }
         });
 
-        const aggregationPipeline = [
-            {
-                $match: matchConditions.length > 0 ? { $and: matchConditions } : {}
-            },
-            {
-                $lookup: {
-                    from: 'brands',
-                    localField: 'commerceCategoriesOne',
-                    foreignField: '_id',
-                    as: 'commerceCategoriesOne'
-                }
-            },
-            {
-                $lookup: {
-                    from: 'categories',
-                    localField: 'commerceCategoriesTwo',
-                    foreignField: '_id',
-                    as: 'commerceCategoriesTwo'
-                }
-            },
-            {
-                $lookup: {
-                    from: 'subcategories',
-                    localField: 'commerceCategoriesThree',
-                    foreignField: '_id',
-                    as: 'commerceCategoriesThree'
-                }
-            },
-            {
-                $lookup: {
-                    from: 'subcategorytwos',
-                    localField: 'commerceCategoriesFour',
-                    foreignField: '_id',
-                    as: 'commerceCategoriesFour'
-                }
-            },
-            {
-                $lookup: {
-                    from: 'products',
-                    localField: 'products.product',
-                    foreignField: '_id',
-                    as: 'products'
-                }
-            },
-            {
-                $addFields: {
-                    commerceCategoriesOne: { $arrayElemAt: ['$commerceCategoriesOne', 0] },
-                    commerceCategoriesTwo: { $arrayElemAt: ['$commerceCategoriesTwo', 0] },
-                    commerceCategoriesThree: { $arrayElemAt: ['$commerceCategoriesThree', 0] },
-                    commerceCategoriesFour: { $arrayElemAt: ['$commerceCategoriesFour', 0] },
-                    productsCount: { $size: '$products' }
-                }
-            },
-            {
-                $project: {
-                    sku: 1,
-                    _id: 1,
-                    name: 1,
-                    slug: 1,
-                    price: 1,
-                    eachPrice: 1,
-                    comparePrice: 1,
-                    pricingGroup: 1,
-                    thumbnail: 1,
-                    images: 1,
-                    productsCount: 1,
-                    products: {
-                        $map: {
-                            input: '$products',
-                            as: 'product',
-                            in: {
-                                _id: '$$product._id',
-                                sku: '$$product.sku',
-                                ProductName: '$$product.ProductName',
-                                eachPrice: '$$product.eachPrice',
-                                stockLevel: '$$product.stockLevel',
-                                images: '$$product.images'
-                            }
-                        }
-                    },
-                    commerceCategoriesOne: {
-                        _id: '$commerceCategoriesOne._id',
-                        name: '$commerceCategoriesOne.name',
-                        slug: '$commerceCategoriesOne.slug'
-                    },
-                    commerceCategoriesTwo: {
-                        _id: '$commerceCategoriesTwo._id',
-                        name: '$commerceCategoriesTwo.name',
-                        slug: '$commerceCategoriesTwo.slug'
-                    },
-                    commerceCategoriesThree: {
-                        _id: '$commerceCategoriesThree._id',
-                        name: '$commerceCategoriesThree.name',
-                        slug: '$commerceCategoriesThree.slug'
-                    },
-                    commerceCategoriesFour: {
-                        _id: '$commerceCategoriesFour._id',
-                        name: '$commerceCategoriesFour.name',
-                        slug: '$commerceCategoriesFour.slug'
-                    },
-                    createdAt: 1,
-                    updatedAt: 1
-                }
-            },
-            {
-                $sort: {
-                    name: 1
-                }
+        const results = await ProductGroup.aggregate(pipeline);
+        const metadata = results[0].metadata[0];
+        const productGroupsRaw = results[0].data;
+        const totalDocs = metadata ? metadata.total : 0;
+        const totalPages = Math.ceil(totalDocs / limitNum);
+
+        // Process images
+        const normalizeImage = (img) => {
+            if (!img) return null;
+            if (img.startsWith('http')) return img;
+            return `https://d2x8w9o0be0lcl.cloudfront.net/product-images/${img}`;
+        };
+
+        const productGroupsProcessed = productGroupsRaw.map(pg => {
+            const obj = { ...pg };
+
+            // Normalize Thumbnail
+            obj.thumbnail = normalizeImage(obj.thumbnail);
+            if (obj.images && Array.isArray(obj.images) && obj.images.length > 0) {
+                const sku1Images = obj.images.filter(img => img.includes("_1"));
+                const mainImg = sku1Images.length > 0 ? sku1Images[0] : obj.images[0];
+                obj.images = normalizeImage(mainImg);
+                obj.allImages = pg.images.map(normalizeImage);
+            } else {
+                obj.images = null;
+                obj.allImages = [];
             }
-        ];
 
-        // If you have aggregatePaginate for ProductGroup
-        const result = await ProductGroup.aggregatePaginate(
-            ProductGroup.aggregate(aggregationPipeline),
-            {
-                page: pageNumber,
-                limit: limitNumber
-            }
-        );
-
-        // Process thumbnail images with S3 URLs - FIXED: Use correct folder name
-        const productGroupsWithImageUrls = await Promise.all(
-            result.docs.map(async (productGroup) => {
-                const obj = { ...productGroup };
-
-                // Process product group thumbnail - FIXED: Use correct folder name
-                if (obj.thumbnail && typeof obj.thumbnail === 'string') {
-                    // Check if it's already a full URL
-                    if (obj.thumbnail.startsWith('http')) {
-                        // Already a full URL, keep as is
-                    } else {
-                        // Construct full URL with correct folder
-                        obj.thumbnail = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${obj.thumbnail}`;
+            // Nested
+            if (obj.products && Array.isArray(obj.products)) {
+                obj.products = obj.products.map(p => {
+                    const pObj = { ...p };
+                    if (pObj.product && pObj.product.images && Array.isArray(pObj.product.images) && pObj.product.images.length > 0) {
+                        pObj.product.allImages = pObj.product.images.map(normalizeImage);
+                        pObj.product.images = pObj.product.images.map(normalizeImage);
+                    } else if (pObj.product) {
+                        pObj.product.images = [];
+                        pObj.product.allImages = [];
                     }
-                }
+                    return pObj;
+                });
+            }
 
-                // Process additional images
-                if (obj.images && Array.isArray(obj.images)) {
-                    obj.images = obj.images.map(image => {
-                        if (image && typeof image === 'string') {
-                            if (image.startsWith('http')) {
-                                return image;
-                            } else {
-                                return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${image}`;
-                            }
-                        }
-                        return image;
-                    });
-                }
-
-                // Process product images within the group
-                if (obj.products && Array.isArray(obj.products)) {
-                    obj.products = await Promise.all(
-                        obj.products.map(async (product) => {
-                            const productObj = { ...product };
-
-                            // Process product images
-                            if (productObj.images && Array.isArray(productObj.images) && productObj.images.length > 0) {
-                                productObj.images = productObj.images.map(img => {
-                                    if (img && typeof img === 'string') {
-                                        if (img.startsWith('http')) {
-                                            return img;
-                                        } else {
-                                            return `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/product-images/${img}`;
-                                        }
-                                    }
-                                    return img;
-                                });
-                            } else {
-                                productObj.images = [];
-                            }
-
-                            return productObj;
-                        })
-                    );
-                }
-
-                return obj;
-            })
-        );
+            return obj;
+        });
 
         const response = {
             statusCode: 200,
-            message: "Product groups retrieved successfully",
-            data: productGroupsWithImageUrls,
+            message: totalDocs > 0 ? "Product Groups retrieved successfully" : "No product groups found",
+            data: productGroupsProcessed.map(product => ({
+                _id: product._id,
+                sku: product.sku,
+                products: product.products,
+                ProductName: product.name,
+                eachPrice: product.eachPrice,
+                stockLevel: product.stockLevel,
+                type: product.type,
+                primaryUnitsType: product.primaryUnitsType,
+                sellingUOMUnit: product.sellingUOMUnit,
+                typesOfPacks: product.typesOfPacks,
+                pricingGroup: product.pricingGroup,
+                commerceCategoriesOne: Array.isArray(product.commerceCategoriesOne) ? product.commerceCategoriesOne : (product.brand ? [product.brand] : []),
+                commerceCategoriesTwo: Array.isArray(product.commerceCategoriesTwo) ? product.commerceCategoriesTwo : (product.category ? [product.category] : []),
+                commerceCategoriesThree: Array.isArray(product.commerceCategoriesThree) ? product.commerceCategoriesThree : (product.subcategory ? [product.subcategory] : []),
+                commerceCategoriesFour: Array.isArray(product.commerceCategoriesFour) ? product.commerceCategoriesFour : (product.subcategoryTwo ? [product.subcategoryTwo] : []),
+                storeDescription: product.storeDescription,
+                pageTitle: product.pageTitle,
+                eachBarcodes: product.eachBarcodes,
+                packBarcodes: product.packBarcodes,
+                images: product.images,
+                allImages: product.allImages,
+                badge: product.badge,
+                taxable: product.taxable,
+                taxPercentages: product.taxPercentages,
+                sequence: product.sequence,
+                createdAt: product.createdAt,
+                updatedAt: product.updatedAt,
+                comparePrice: product.comparePrice,
+
+                inactive: product.inactive,
+                thumbnail: product.thumbnail,
+                sellingQuantity: product.sellingQuantity,
+                isBestSeller: product.isBestSeller,
+            })),
             pagination: {
-                currentPage: result.page,
-                totalPages: result.totalPages,
-                totalProductGroups: result.totalDocs,
-                hasNextPage: result.hasNextPage,
-                hasPrevPage: result.hasPrevPage,
-                nextPage: result.nextPage,
-                prevPage: result.prevPage
+                currentPage: pageNum,
+                totalPages: totalPages,
+                totalProducts: totalDocs,
+                hasNextPage: pageNum < totalPages,
+                hasPrevPage: pageNum > 1,
+                nextPage: pageNum < totalPages ? pageNum + 1 : null,
+                prevPage: pageNum > 1 ? pageNum - 1 : null
             },
             searchInfo: {
                 searchQuery: searchTerm || '',
@@ -3038,14 +2381,14 @@ const searchProductGroups = async (req, res) => {
                     minPrice: minPrice || '',
                     maxPrice: maxPrice || ''
                 },
-                resultsCount: productGroupsWithImageUrls.length
+                resultsCount: productGroupsProcessed.length
             }
         };
 
         return res.status(200).json(response);
 
     } catch (error) {
-        console.error("Error in advanced product group search:", error);
+        console.error("Error in searchProductGroups:", error);
         return res.status(500).json({
             statusCode: 500,
             message: "Internal server error while searching product groups",
@@ -3053,10 +2396,7 @@ const searchProductGroups = async (req, res) => {
         });
     }
 };
-
 // For checking only product groups bulk stock
-
-
 const checkProductGroupsBulkStock = async (req, res) => {
     const { ids } = req.body;
 

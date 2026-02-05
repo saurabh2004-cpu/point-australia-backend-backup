@@ -1,6 +1,6 @@
 import { Resend } from 'resend'
 import User from '../models/user.schema.js'
-import { cloudfrontClient, s3 } from '../app.js'
+import { cloudfrontClient, s3 } from './awsS3.js'
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import dotenv from 'dotenv'
