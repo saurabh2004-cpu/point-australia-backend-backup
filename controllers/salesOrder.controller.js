@@ -1683,24 +1683,24 @@ const createBulkSalesOrderAdmin = async (req, res) => {
 
             // Send email asynchronously
             if (customerDoc.customerEmail) {
-                sendMail(
-                    'Bulk Sales Orders Created',
-                    customerDoc.customerEmail,
-                    buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
-                        documentNumber, customerName, salesChannel, date,
-                        trackingNumber, customerPO, shippingAddress,
-                        billingAddress, comments,
-                        summary: {
-                            totalOrders: savedOrders.length,
-                            totalAmount: orderTotalAmount,
-                            subTotal: orderSubTotal,
-                            taxAmount: orderTaxAmount,
-                            shippingRate: shippingRate,
-                            individualProducts: items.filter(i => !i.isProductGroup).length,
-                            productGroups: items.filter(i => i.isProductGroup).length
-                        }
-                    })
-                ).catch(err => console.error('Email error:', err));
+                // sendMail(
+                //     'Bulk Sales Orders Created',
+                //     customerDoc.customerEmail,
+                //     buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
+                //         documentNumber, customerName, salesChannel, date,
+                //         trackingNumber, customerPO, shippingAddress,
+                //         billingAddress, comments,
+                //         summary: {
+                //             totalOrders: savedOrders.length,
+                //             totalAmount: orderTotalAmount,
+                //             subTotal: orderSubTotal,
+                //             taxAmount: orderTaxAmount,
+                //             shippingRate: shippingRate,
+                //             individualProducts: items.filter(i => !i.isProductGroup).length,
+                //             productGroups: items.filter(i => i.isProductGroup).length
+                //         }
+                //     })
+                // ).catch(err => console.error('Email error:', err));
             }
 
             const responseData = {
