@@ -7,7 +7,7 @@ import fs from "fs";
 //  Create PacksType
 const createPacksType = async (req, res, next) => {
     try {
-        const { name, quantity, isDefault } = req.body;
+        const { name, quantity } = req.body;
 
 
         if (!name || !quantity) {
@@ -22,7 +22,7 @@ const createPacksType = async (req, res, next) => {
         }
 
 
-        const pack = await PacksType.create({ name, quantity, isDefault });
+        const pack = await PacksType.create({ name, quantity });
 
 
         if (!pack) {
@@ -84,8 +84,7 @@ const getPacksTypeById = async (req, res, next) => {
 const updatePacksType = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const { name, quantity, isDefault } = req.body;
-        console.log(name, quantity, isDefault);
+        const { name, quantity } = req.body;
 
         const pack = await PacksType.findById(id);
         if (!pack) {
@@ -94,7 +93,6 @@ const updatePacksType = async (req, res, next) => {
 
         if (name) pack.name = name;
         if (quantity) pack.quantity = quantity;
-        if (isDefault !== undefined) pack.isDefault = isDefault;
 
         await pack.save();
 

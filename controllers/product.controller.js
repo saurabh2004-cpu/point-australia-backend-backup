@@ -13,6 +13,7 @@ import mongoose from "mongoose";
 import SubCategoryTwo from "../models/subCategoryTwo.schema.js";
 import BestSeller from "../models/bestSellingProducts.schema.js";
 import ProductGroup from "../models/productGroups.schema.js";
+import SalesOrder from "../models/salesOrder.schema.js";
 import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import ItemBadge from "../models/badge.schema.js";
 import { s3 } from '../app.js';
@@ -44,7 +45,8 @@ const createProduct = async (req, res) => {
             packBarcodes,
             taxable,
             comparePrice,
-            sequence
+            sequence,
+            defaultPackType
         } = req.body;
 
         console.log("Creating product:", req.body);
@@ -189,7 +191,8 @@ const createProduct = async (req, res) => {
             comparePrice: comparePrice || null,
             sequence: sequence || null,
             taxable: taxable || false,
-            taxPercentages: 0 // Will be updated if taxable is true
+            taxPercentages: 0,// Will be updated if taxable is true
+            defaultPackType: defaultPackType || null,
         });
 
         // Handle tax if taxable
@@ -316,17 +319,53 @@ const getAllProductsDashboard = async (req, res) => {
     // await Product.deleteMany({});
     // return res.status(200).json(new ApiResponse(200, null, "Products deleted successfully"));
     try {
-        // Get sorting parameters (optional)
-        const sortBy = req.query.sortBy || 'createdAt'
-        const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1
+        const rawSortOrder = req.query.sortOrder;
+        const sortBy = req.query.sortBy || 'createdAt';
+        const sortOrder = rawSortOrder === 'asc' ? 1 : -1;
 
-        // Build sort object
-        const sortOptions = {}
-        sortOptions[sortBy] = sortOrder
+        console.log("sort by ", sortBy);
+        console.log("sort order ", rawSortOrder);
 
-        // Get all products with sorting
-        const products = await Product.find({})
-            .populate([
+        let products = [];
+
+        if (rawSortOrder === 'BestSeller') {
+            // Build pipeline for aggregation
+            const pipeline = [];
+
+            // 1. Lookup BestSeller info
+            pipeline.push(
+                {
+                    $lookup: {
+                        from: 'bestsellers',
+                        localField: '_id',
+                        foreignField: 'product',
+                        as: 'bestsellerInfo'
+                    }
+                },
+                {
+                    $addFields: {
+                        isBestSeller: { $gt: [{ $size: "$bestsellerInfo" }, 0] },
+                        sellingQuantity: {
+                            $ifNull: [{ $arrayElemAt: ["$bestsellerInfo.sellingQuantity", 0] }, 0]
+                        }
+                    }
+                }
+            );
+
+            // 2. Sort Logic: Best Sellers first, then by selling quantity
+            const sortStage = {
+                isBestSeller: -1,      // Best sellers first
+                sellingQuantity: -1,   // Higher selling quantity first
+                createdAt: -1          // Stable sort for remaining products
+            };
+
+            pipeline.push({ $sort: sortStage });
+
+            // Execute Aggregation
+            const productsAggregated = await Product.aggregate(pipeline);
+
+            // Populate references
+            products = await Product.populate(productsAggregated, [
                 { path: "pricingGroup" },
                 { path: "commerceCategoriesOne" },
                 { path: "commerceCategoriesTwo" },
@@ -334,8 +373,130 @@ const getAllProductsDashboard = async (req, res) => {
                 { path: "commerceCategoriesFour" },
                 { path: "typesOfPacks" },
                 { path: "badge" }
-            ])
-            .sort(sortOptions)
+            ]);
+
+        } else if (rawSortOrder === 'previous-purchased') {
+            // Recent Purchased Logic
+            console.log("Sort: Recent Purchased");
+
+            // Ensure we have a user    
+            if (!req.query.userId) {
+                console.warn("Recent Purchased sort requested but no user found in request");
+                // Fallback to default sort
+                const sortOptions = {};
+                sortOptions[sortBy] = sortOrder;
+                products = await Product.find({})
+                    .populate([
+                        { path: "pricingGroup" },
+                        { path: "commerceCategoriesOne" },
+                        { path: "commerceCategoriesTwo" },
+                        { path: "commerceCategoriesThree" },
+                        { path: "commerceCategoriesFour" },
+                        { path: "typesOfPacks" },
+                        { path: "badge" }
+                    ])
+                    .sort(sortOptions);
+            } else {
+                console.log("Customer:", req.query.userId);
+
+                // 1. Fetch recent orders for this user
+                const recentOrders = await SalesOrder.find({
+                    customerNumber: req.query.userId
+                })
+                    .sort({ createdAt: -1 })
+                    .select('itemSku')
+                    .lean();
+
+                // 2. Extract unique SKUs preserving order (most recent first)
+                const recentSkus = [];
+                const seenSkus = new Set();
+
+                for (const order of recentOrders) {
+                    if (order.itemSku && !seenSkus.has(order.itemSku)) {
+                        recentSkus.push(order.itemSku);
+                        seenSkus.add(order.itemSku);
+                    }
+                }
+
+                console.log("Recent SKUs found:", recentSkus.length);
+
+                if (recentSkus.length === 0) {
+                    // No recent purchases, fallback to default sort
+                    const sortOptions = {};
+                    sortOptions[sortBy] = sortOrder;
+                    products = await Product.find({})
+                        .populate([
+                            { path: "pricingGroup" },
+                            { path: "commerceCategoriesOne" },
+                            { path: "commerceCategoriesTwo" },
+                            { path: "commerceCategoriesThree" },
+                            { path: "commerceCategoriesFour" },
+                            { path: "typesOfPacks" },
+                            { path: "badge" }
+                        ])
+                        .sort(sortOptions);
+                } else {
+                    // 3. Fetch recent products
+                    const recentProducts = await Product.find({
+                        sku: { $in: recentSkus }
+                    }).populate([
+                        { path: "pricingGroup" },
+                        { path: "commerceCategoriesOne" },
+                        { path: "commerceCategoriesTwo" },
+                        { path: "commerceCategoriesThree" },
+                        { path: "commerceCategoriesFour" },
+                        { path: "typesOfPacks" },
+                        { path: "badge" }
+                    ]);
+
+                    // 4. Sort recent products in memory to match recentSkus order
+                    const recentProductsMap = new Map();
+                    recentProducts.forEach(p => recentProductsMap.set(p.sku, p));
+
+                    const orderedRecentProducts = [];
+                    for (const sku of recentSkus) {
+                        if (recentProductsMap.has(sku)) {
+                            orderedRecentProducts.push(recentProductsMap.get(sku));
+                        }
+                    }
+
+                    // 5. Fetch remaining products
+                    // Standard fallback sort for remaining
+                    const remainingProducts = await Product.find({
+                        sku: { $nin: recentSkus }
+                    })
+                        .populate([
+                            { path: "pricingGroup" },
+                            { path: "commerceCategoriesOne" },
+                            { path: "commerceCategoriesTwo" },
+                            { path: "commerceCategoriesThree" },
+                            { path: "commerceCategoriesFour" },
+                            { path: "typesOfPacks" },
+                            { path: "badge" }
+                        ])
+                        .sort({ createdAt: -1 });
+
+                    // 6. Concatenate
+                    products = [...orderedRecentProducts, ...remainingProducts];
+                }
+            }
+        } else {
+            // Standard sort (createdAt or user specified)
+            const sortOptions = {};
+            sortOptions[sortBy] = sortOrder;
+
+            products = await Product.find({})
+                .populate([
+                    { path: "pricingGroup" },
+                    { path: "commerceCategoriesOne" },
+                    { path: "commerceCategoriesTwo" },
+                    { path: "commerceCategoriesThree" },
+                    { path: "commerceCategoriesFour" },
+                    { path: "typesOfPacks" },
+                    { path: "badge" }
+                ])
+                .sort(sortOptions);
+        }
 
         if (!products || products.length === 0) {
             return res
@@ -345,9 +506,13 @@ const getAllProductsDashboard = async (req, res) => {
         // Attach S3 URLs for thumbnail images
         const productsWithImageUrls = await Promise.all(
             products.map(async (p) => {
-                const obj = p.toObject();
+                // p could be a Mongoose Document (from find) or POJO (from aggregate)
+                const obj = p.toObject ? p.toObject() : p;
 
-                const sku1Images = p.images.filter(img => img.includes("_1"));
+                // Ensure images array exists
+                if (!obj.images) obj.images = [];
+
+                const sku1Images = obj.images.filter(img => img.includes("_1"));
 
                 if (sku1Images.length > 0) {
                     obj.images = `https://${process.env.CLAUDE_FRONT_URL}/product-images/${sku1Images[0]}`
@@ -1105,6 +1270,14 @@ const updateProduct = async (req, res) => {
             updateData.typesOfPacks = packTypesObjects;
         }
 
+        if (updateData.defaultPackType) {
+            const defaultPackTypeExists = await PacksType.findById(updateData.defaultPackType);
+            if (!defaultPackTypeExists) {
+                throw new ApiError(400, "Default Pack Type not found");
+            }
+            updateData.defaultPackType = defaultPackTypeExists._id;
+        }
+
         // Handle taxable field
         if (updateData.taxable !== undefined) {
             if (typeof updateData.taxable === 'string') {
@@ -1353,6 +1526,9 @@ const updateProduct = async (req, res) => {
         if (updateData.comparePrice !== undefined) {
             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
         }
+        if (updateData.defaultPackType) {
+            updateData.defaultPackType = updateData.defaultPackType === '' ? null : updateData.defaultPackType;
+        }
 
         delete updateData.imagesToDelete;
 
@@ -1489,374 +1665,6 @@ const parsePackTypes = async (typesOfPacksString) => {
     return packTypes;
 };
 
-// Import products from CSV (Simplified version for reference structure)
-// const importProducts = async (req, res) => {
-//     const file = req.file;
-
-//     if (!file) {
-//         throw new ApiError(400, "No file uploaded");
-//     }
-
-//     try {
-//         const results = [];
-//         const importStats = {
-//             totalRows: 0,
-//             processed: 0,
-//             created: 0,
-//             updated: 0,
-//             skipped: 0,
-//             errors: 0,
-//             errorDetails: []
-//         };
-
-//         // Read the CSV file manually to handle the specific format
-//         const fileContent = fs.readFileSync(file.path, 'utf8');
-//         console.log("Raw file content:", fileContent); // DEBUG
-
-//         const lines = fileContent.split('\n').filter(line => line.trim() !== '');
-//         console.log("All lines:", lines); // DEBUG
-//         console.log("Total lines:", lines.length); // DEBUG
-
-//         // Skip the first two header rows
-//         const dataRows = lines.slice(2);
-//         console.log("Data rows to process:", dataRows); // DEBUG
-//         console.log("Number of data rows:", dataRows.length); // DEBUG
-
-//         for (const [index, row] of dataRows.entries()) {
-//             try {
-//                 console.log(`Processing row ${index + 3}: "${row}"`); // DEBUG
-
-//                 // Parse CSV row manually (since your CSV has quoted fields with commas)
-//                 const columns = [];
-//                 let currentColumn = '';
-//                 let inQuotes = false;
-
-//                 for (let i = 0; i < row.length; i++) {
-//                     const char = row[i];
-
-//                     if (char === '"') {
-//                         inQuotes = !inQuotes;
-//                     } else if (char === ',' && !inQuotes) {
-//                         columns.push(currentColumn.trim());
-//                         currentColumn = '';
-//                     } else {
-//                         currentColumn += char;
-//                     }
-//                 }
-//                 columns.push(currentColumn.trim());
-
-//                 console.log("Parsed columns:", columns); // DEBUG
-//                 console.log("Number of columns:", columns.length); // DEBUG
-
-//                 // Skip empty rows or header rows
-//                 if (columns.length < 5 || !columns[2] || columns[2] === 'Name') {
-//                     console.log(`Skipping row ${index + 3} - insufficient columns or header row`);
-//                     continue;
-//                 }
-
-//                 // CORRECTED COLUMN MAPPING
-//                 // const sequence = columns[0];
-//                 // const internalId = columns[1];
-//                 // const sku = columns[2];
-//                 // const productName = columns[3];
-//                 // const eachPrice = columns[4];
-//                 // const type = columns[5];
-//                 // const primaryUnitsType = columns[6];
-//                 // const sellingUOMUnit = columns[7];
-//                 // const stockLevel = columns[8];
-//                 // const typesOfPacks = columns[9];
-//                 // const excludedUnitsOnStore = columns[10];
-//                 // const pricingGroupName = columns[11];
-//                 // const displayInWebsite = columns[12];
-//                 // const inactive = columns[13];
-//                 // const commerceLevel1 = columns[14];
-//                 // const commerceLevel2 = columns[15];
-//                 // const commerceLevel3 = columns[16];
-//                 // const commerceLevel4 = columns[17];
-//                 // const storeDescription = columns[18];
-//                 // const pageTitle = columns[19];
-//                 // const eachBarcodes = columns[20];
-//                 // const packBarcodes = columns[21];
-//                 // const taxable = columns[22];
-//                 // const comparePrice = columns[23];
-
-//                 const internalId = columns[0];
-//                 const sku = columns[1];
-//                 const productName = columns[2];
-//                 const eachPrice = columns[3];
-//                 const type = columns[4];
-//                 const primaryUnitsType = columns[5];
-//                 const sellingUOMUnit = columns[6];
-//                 const stockLevel = columns[7];
-//                 const typesOfPacks = columns[8];
-//                 const excludedUnitsOnStore = columns[9];
-//                 const pricingGroupName = columns[10];
-//                 const displayInWebsite = columns[11];
-//                 const inactive = columns[12];
-//                 const commerceLevel1 = columns[13];
-//                 const commerceLevel2 = columns[14];
-//                 const commerceLevel3 = columns[15];
-//                 const commerceLevel4 = columns[16];
-//                 const storeDescription = columns[17];
-//                 const pageTitle = columns[18];
-//                 const eachBarcodes = columns[19];
-//                 const packBarcodes = columns[20];
-//                 const taxable = columns[21];
-//                 const comparePrice = columns[22];
-
-//                 // console.log("sequence", sequence);
-//                 console.log("sku", sku);
-//                 console.log("productName", productName);
-//                 console.log("comparePrice", comparePrice);
-
-//                 importStats.totalRows++;
-
-//                 // Skip empty rows
-//                 if (!sku || !productName) {
-//                     console.log(`Skipping row ${index + 3} - missing SKU or product name`);
-//                     importStats.skipped++;
-//                     continue;
-//                 }
-
-//                 // Clean values
-//                 const cleanSku = sku.trim().toUpperCase();
-//                 const cleanProductName = productName.trim();
-//                 const cleanEachPrice = parseFloat(eachPrice?.toString().replace(/[^\d.]/g, "")) || 0;
-//                 const cleanStockLevel = parseInt(stockLevel) || 0;
-//                 const cleanInactive = inactive?.toLowerCase() === "yes";
-//                 const cleanDisplayInWebsite = displayInWebsite?.toLowerCase() === "yes";
-//                 const cleanTaxable = taxable?.toLowerCase() === "taxable";
-
-//                 // Generate path from product name (as per schema)
-//                 const cleanPath = cleanProductName
-//                     .toLowerCase()
-//                     .replace(/[^a-z0-9]+/g, '-')
-//                     .replace(/(^-|-$)/g, '');
-
-//                 console.log(`Processing: ${cleanSku} - ${cleanProductName}`);
-
-//                 // --- FIND OR CREATE REFERENCES ---
-
-//                 // Pricing group
-//                 let pricingGroupDoc = null;
-//                 if (pricingGroupName) {
-//                     pricingGroupDoc = await PricingGroups.findOne({
-//                         name: { $regex: new RegExp(pricingGroupName.trim(), "i") }
-//                     });
-
-//                     if (!pricingGroupDoc) {
-//                         pricingGroupDoc = await PricingGroups.create({
-//                             name: pricingGroupName.trim(),
-//                             slug: pricingGroupName.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new pricing group: ${pricingGroupName}`);
-//                     }
-//                 }
-
-//                 // Brand (Commerce Category - Level 1)
-//                 let brandDoc = null;
-//                 if (commerceLevel1) {
-//                     brandDoc = await Brand.findOne({
-//                         name: { $regex: new RegExp(commerceLevel1.trim(), "i") }
-//                     });
-
-//                     if (!brandDoc) {
-//                         brandDoc = await Brand.create({
-//                             name: commerceLevel1.trim(),
-//                             slug: commerceLevel1.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new brand: ${commerceLevel1}`);
-//                     }
-//                 }
-
-//                 // Category (Commerce Category - Level 2)
-//                 let categoryDoc = null;
-//                 if (commerceLevel2) {
-//                     categoryDoc = await Category.findOne({
-//                         name: { $regex: new RegExp(commerceLevel2.trim(), "i") }
-//                     });
-
-//                     if (!categoryDoc) {
-//                         categoryDoc = await Category.create({
-//                             name: commerceLevel2.trim(),
-//                             slug: commerceLevel2.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new category: ${commerceLevel2}`);
-//                     }
-//                 }
-
-//                 // SubCategory (Commerce Category - Level 3)
-//                 let subCategoryDoc = null;
-//                 if (commerceLevel3) {
-//                     subCategoryDoc = await SubCategory.findOne({
-//                         name: { $regex: new RegExp(commerceLevel3.trim(), "i") }
-//                     });
-
-//                     if (!subCategoryDoc) {
-//                         subCategoryDoc = await SubCategory.create({
-//                             name: commerceLevel3.trim(),
-//                             slug: commerceLevel3.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new subcategory: ${commerceLevel3}`);
-//                     }
-//                 }
-
-//                 // SubCategoryTwo (Commerce Category - Level 4)
-//                 let subCategoryTwoDoc = null;
-//                 if (commerceLevel4) {
-//                     subCategoryTwoDoc = await SubCategoryTwo.findOne({
-//                         name: { $regex: new RegExp(commerceLevel4.trim(), "i") }
-//                     });
-
-//                     if (!subCategoryTwoDoc) {
-//                         subCategoryTwoDoc = await SubCategoryTwo.create({
-//                             name: commerceLevel4.trim(),
-//                             slug: commerceLevel4.toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new subcategory two: ${commerceLevel4}`);
-//                     }
-//                 }
-
-//                 // Enhanced Types of packs parsing - Handle multiple pack types
-//                 let packsTypeDocs = [];
-//                 if (typesOfPacks) {
-//                     console.log(`Processing pack types: ${typesOfPacks}`);
-//                     packsTypeDocs = await parsePackTypes(typesOfPacks);
-//                 }
-
-//                 // Excluded units
-//                 const excludedUnitsDocs = [];
-//                 if (excludedUnitsOnStore) {
-//                     const units = excludedUnitsOnStore.split(",").map(u => u.trim()).filter(u => u);
-//                     for (const unitName of units) {
-//                         const unitDoc = await PacksType.findOne({
-//                             name: { $regex: new RegExp(unitName, "i") }
-//                         });
-
-//                         if (!unitDoc) {
-//                             const newUnitDoc = await PacksType.create({
-//                                 name: unitName,
-//                                 quantity: unitName
-//                             });
-//                             excludedUnitsDocs.push(newUnitDoc._id);
-//                             console.log(`Created new packs type for excluded unit: ${unitName}`);
-//                         } else {
-//                             excludedUnitsDocs.push(unitDoc._id);
-//                         }
-//                     }
-//                 }
-
-//                 // --- UPSERT PRODUCT ---
-//                 const existingProduct = await Product.findOne({ sku: cleanSku });
-
-//                 // Get the images paths from AWS S3
-//                 const imagePaths = await getProductImagesPaths(cleanSku);
-//                 console.log("imagePaths", imagePaths);
-
-//                 // Clean compare price - handle empty strings and convert to number
-//                 let cleanComparePrice = null;
-//                 if (comparePrice && comparePrice.trim() !== '') {
-//                     cleanComparePrice = parseFloat(comparePrice.toString().replace(/[^\d.]/g, "")) || null;
-//                 }
-
-//                 // Calculate tax percentages based on taxable status
-//                 const taxPercentages = cleanTaxable ? 10 : 0;
-
-//                 if (existingProduct) {
-//                     // Update existing product
-//                     existingProduct.internalId = internalId || '';
-//                     existingProduct.ProductName = cleanProductName;
-//                     existingProduct.eachPrice = cleanEachPrice;
-//                     existingProduct.type = type || "Inventory Item";
-//                     existingProduct.primaryUnitsType = primaryUnitsType || '';
-//                     existingProduct.pricingGroup = pricingGroupDoc?._id;
-//                     existingProduct.sellingUOMUnit = sellingUOMUnit || '';
-//                     existingProduct.stockLevel = cleanStockLevel;
-//                     existingProduct.typesOfPacks = packsTypeDocs.map(doc => doc._id);
-//                     existingProduct.excludedUnitsOnStore = excludedUnitsDocs;
-//                     existingProduct.displayInWebsite = cleanDisplayInWebsite;
-//                     existingProduct.inactive = cleanInactive;
-//                     existingProduct.commerceCategoriesOne = brandDoc?._id;
-//                     existingProduct.commerceCategoriesTwo = categoryDoc?._id;
-//                     existingProduct.commerceCategoriesThree = subCategoryDoc?._id;
-//                     existingProduct.commerceCategoriesFour = subCategoryTwoDoc?._id;
-//                     existingProduct.storeDescription = storeDescription || '';
-//                     existingProduct.pageTitle = pageTitle || '';
-//                     existingProduct.eachBarcodes = eachBarcodes || '';
-//                     existingProduct.packBarcodes = packBarcodes || '';
-//                     existingProduct.images = imagePaths;
-//                     existingProduct.path = cleanPath;
-//                     existingProduct.taxable = cleanTaxable;
-//                     existingProduct.taxPercentages = taxPercentages;
-//                     // existingProduct.sequence = sequence ? parseInt(sequence) : null;
-//                     existingProduct.comparePrice = cleanComparePrice;
-
-//                     await existingProduct.save();
-//                     importStats.updated++;
-//                     console.log(`✓ Updated: ${cleanSku}`);
-//                 } else {
-//                     // Create new product
-//                     const newProduct = await Product.create({
-//                         internalId: internalId || '',
-//                         sku: cleanSku,
-//                         ProductName: cleanProductName,
-//                         eachPrice: cleanEachPrice,
-//                         type: type || "Inventory Item",
-//                         primaryUnitsType: primaryUnitsType || '',
-//                         pricingGroup: pricingGroupDoc?._id,
-//                         sellingUOMUnit: sellingUOMUnit || '',
-//                         stockLevel: cleanStockLevel,
-//                         typesOfPacks: packsTypeDocs.map(doc => doc._id),
-//                         excludedUnitsOnStore: excludedUnitsDocs,
-//                         displayInWebsite: cleanDisplayInWebsite,
-//                         inactive: cleanInactive,
-//                         commerceCategoriesOne: brandDoc?._id,
-//                         commerceCategoriesTwo: categoryDoc?._id,
-//                         commerceCategoriesThree: subCategoryDoc?._id,
-//                         commerceCategoriesFour: subCategoryTwoDoc?._id,
-//                         storeDescription: storeDescription || '',
-//                         pageTitle: pageTitle || '',
-//                         eachBarcodes: eachBarcodes || '',
-//                         packBarcodes: packBarcodes || '',
-//                         images: imagePaths,
-//                         path: cleanPath,
-//                         taxable: cleanTaxable,
-//                         taxPercentages: taxPercentages,
-//                         // sequence: sequence ? parseInt(sequence) : null,
-//                         comparePrice: cleanComparePrice
-//                     });
-
-//                     importStats.created++;
-//                     console.log(`✓ Created: ${cleanSku}`);
-//                 }
-
-//                 importStats.processed++;
-
-//             } catch (error) {
-//                 console.error(`❌ Error in row ${index + 3}:`, error.message);
-//                 importStats.errors++;
-//                 importStats.errorDetails.push({
-//                     row: index + 3,
-//                     error: error.message
-//                 });
-//             }
-//         }
-
-//         // Clean up uploaded file
-//         fs.unlinkSync(file.path);
-
-//         console.log("=== IMPORT FINISHED ===", importStats);
-//         res.status(200).json(new ApiResponse(200, { importStats }, "Import completed"));
-
-//     } catch (error) {
-//         // Clean up uploaded file in case of error
-//         if (file && fs.existsSync(file.path)) {
-//             fs.unlinkSync(file.path);
-//         }
-//         throw new ApiError(error.statusCode || 500, error.message);
-//     }
-// };
-
 const importProducts = async (req, res) => {
     const file = req.file;
 
@@ -1903,332 +1711,6 @@ const importProducts = async (req, res) => {
     }
 };
 
-
-// const importProducts = async (req, res) => {
-//     const file = req.file;
-
-//     if (!file) {
-//         throw new ApiError(400, "No file uploaded");
-//     }
-
-//     try {
-//         const results = [];
-//         const importStats = {
-//             totalRows: 0,
-//             processed: 0,
-//             created: 0,
-//             updated: 0,
-//             skipped: 0,
-//             errors: 0,
-//             errorDetails: []
-//         };
-
-//         let dataRows = [];
-
-//         // Determine file type and parse accordingly
-//         const fileExtension = file.originalname.toLowerCase().split('.').pop();
-
-//         if (fileExtension === 'csv') {
-//             // Parse CSV file
-//             dataRows = parseCSVFile(file.path);
-//         } else if (fileExtension === 'xlsx' || fileExtension === 'xls') {
-//             // Parse XLSX file
-//             dataRows = parseXLSXFile(file.path);
-//         } else {
-//             throw new ApiError(400, "Unsupported file format. Please upload CSV or XLSX files only.");
-//         }
-
-//         // Process each row
-//         for (const [index, rowData] of dataRows.entries()) {
-//             try {
-//                 // Skip empty rows or header rows
-//                 if (!rowData || rowData.length < 5 || !rowData[1] || rowData[1] === 'Name') {
-//                     continue;
-//                 }
-
-//                 const internalId = rowData[0];
-//                 const sku = rowData[1];
-//                 const productName = rowData[2];
-//                 const eachPrice = rowData[3];
-//                 const type = rowData[4];
-//                 const primaryUnitsType = rowData[5];
-//                 const sellingUOMUnit = rowData[6];
-//                 const stockLevel = rowData[7];
-//                 const typesOfPacks = rowData[8];
-//                 const excludedUnitsOnStore = rowData[9];
-//                 const pricingGroupName = rowData[10];
-//                 const displayInWebsite = rowData[11];
-//                 const inactive = rowData[12];
-//                 const commerceLevel1 = rowData[13];
-//                 const commerceLevel2 = rowData[14];
-//                 const commerceLevel3 = rowData[15];
-//                 const storeDescription = rowData[16];
-//                 const pageTitle = rowData[17];
-//                 const eachBarcodes = rowData[18];
-//                 const packBarcodes = rowData[19];
-
-//                 importStats.totalRows++;
-
-//                 // Skip empty rows
-//                 if (!sku || !productName) {
-//                     console.log(`Skipping row ${index + 1} - missing SKU or product name`);
-//                     importStats.skipped++;
-//                     continue;
-//                 }
-
-//                 // Clean values
-//                 const cleanSku = sku.toString().trim().toUpperCase();
-//                 const cleanProductName = productName.toString().trim();
-//                 const cleanEachPrice = parseFloat(eachPrice?.toString().replace(/[^\d.]/g, "")) || 0;
-//                 const cleanStockLevel = parseInt(stockLevel) || 0;
-//                 const cleanInactive = inactive?.toString().toLowerCase() === "yes";
-//                 const cleanDisplayInWebsite = displayInWebsite?.toString().toLowerCase() === "yes";
-
-//                 console.log(`Processing: ${cleanSku} - ${cleanProductName}`);
-
-//                 // --- FIND OR CREATE REFERENCES ---
-
-//                 // Pricing group
-//                 let pricingGroupDoc = null;
-//                 if (pricingGroupName) {
-//                     pricingGroupDoc = await PricingGroups.findOne({
-//                         name: { $regex: new RegExp(pricingGroupName.toString().trim(), "i") }
-//                     });
-
-//                     if (!pricingGroupDoc) {
-//                         pricingGroupDoc = await PricingGroups.create({
-//                             name: pricingGroupName.toString().trim(),
-//                             slug: pricingGroupName.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new pricing group: ${pricingGroupName}`);
-//                     }
-//                 }
-
-//                 // Brand (Commerce Category - Level 1)
-//                 let brandDoc = null;
-//                 if (commerceLevel1) {
-//                     brandDoc = await Brand.findOne({
-//                         name: { $regex: new RegExp(commerceLevel1.toString().trim(), "i") }
-//                     });
-
-//                     if (!brandDoc) {
-//                         brandDoc = await Brand.create({
-//                             name: commerceLevel1.toString().trim(),
-//                             slug: commerceLevel1.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new brand: ${commerceLevel1}`);
-//                     }
-//                 }
-
-//                 // Category (Commerce Category - Level 2)
-//                 let categoryDoc = null;
-//                 if (commerceLevel2) {
-//                     categoryDoc = await Category.findOne({
-//                         name: { $regex: new RegExp(commerceLevel2.toString().trim(), "i") }
-//                     });
-
-//                     if (!categoryDoc) {
-//                         categoryDoc = await Category.create({
-//                             name: commerceLevel2.toString().trim(),
-//                             slug: commerceLevel2.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new category: ${commerceLevel2}`);
-//                     }
-//                 }
-
-//                 // SubCategory (Commerce Category - Level 3)
-//                 let subCategoryDoc = null;
-//                 if (commerceLevel3) {
-//                     subCategoryDoc = await SubCategory.findOne({
-//                         name: { $regex: new RegExp(commerceLevel3.toString().trim(), "i") }
-//                     });
-
-//                     if (!subCategoryDoc) {
-//                         subCategoryDoc = await SubCategory.create({
-//                             name: commerceLevel3.toString().trim(),
-//                             slug: commerceLevel3.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-")
-//                         });
-//                         console.log(`Created new subcategory: ${commerceLevel3}`);
-//                     }
-//                 }
-
-//                 // Enhanced Types of packs parsing - Handle multiple pack types
-//                 let packsTypeDocs = [];
-//                 if (typesOfPacks) {
-//                     console.log(`Processing pack types: ${typesOfPacks}`);
-//                     packsTypeDocs = await parsePackTypes(typesOfPacks.toString());
-//                 }
-
-//                 // Excluded units
-//                 const excludedUnitsDocs = [];
-//                 if (excludedUnitsOnStore) {
-//                     const units = excludedUnitsOnStore.toString().split(",").map(u => u.trim()).filter(u => u);
-//                     for (const unitName of units) {
-//                         const unitDoc = await PacksType.findOne({
-//                             name: { $regex: new RegExp(unitName, "i") }
-//                         });
-
-//                         if (!unitDoc) {
-//                             const newUnitDoc = await PacksType.create({
-//                                 name: unitName,
-//                                 quantity: unitName
-//                             });
-//                             excludedUnitsDocs.push(newUnitDoc._id);
-//                             console.log(`Created new packs type for excluded unit: ${unitName}`);
-//                         } else {
-//                             excludedUnitsDocs.push(unitDoc._id);
-//                         }
-//                     }
-//                 }
-
-//                 // --- UPSERT PRODUCT ---
-//                 const existingProduct = await Product.findOne({ sku: cleanSku });
-
-//                 if (existingProduct) {
-//                     // Update existing product
-//                     existingProduct.internalId = internalId;
-//                     existingProduct.ProductName = cleanProductName;
-//                     existingProduct.eachPrice = cleanEachPrice;
-//                     existingProduct.type = type || "Inventory Item";
-//                     existingProduct.primaryUnitsType = primaryUnitsType;
-//                     existingProduct.pricingGroup = pricingGroupDoc?._id;
-//                     existingProduct.sellingUOMUnit = sellingUOMUnit;
-//                     existingProduct.stockLevel = cleanStockLevel;
-//                     existingProduct.typesOfPacks = packsTypeDocs.map(doc => doc._id);
-//                     existingProduct.excludedUnitsOnStore = excludedUnitsDocs;
-//                     existingProduct.displayInWebsite = cleanDisplayInWebsite;
-//                     existingProduct.inactive = cleanInactive;
-//                     existingProduct.commerceCategoriesOne = brandDoc?._id;
-//                     existingProduct.commerceCategoriesTwo = categoryDoc?._id;
-//                     existingProduct.commerceCategoriesThree = subCategoryDoc?._id;
-//                     existingProduct.storeDescription = storeDescription;
-//                     existingProduct.pageTitle = pageTitle;
-//                     existingProduct.eachBarcodes = eachBarcodes;
-//                     existingProduct.packBarcodes = packBarcodes;
-
-//                     await existingProduct.save();
-//                     importStats.updated++;
-//                     console.log(`✓ Updated: ${cleanSku}`);
-//                 } else {
-//                     // Create new product
-//                     const newProduct = await Product.create({
-//                         internalId: internalId,
-//                         sku: cleanSku,
-//                         ProductName: cleanProductName,
-//                         eachPrice: cleanEachPrice,
-//                         type: type || "Inventory Item",
-//                         primaryUnitsType: primaryUnitsType,
-//                         pricingGroup: pricingGroupDoc?._id,
-//                         sellingUOMUnit: sellingUOMUnit,
-//                         stockLevel: cleanStockLevel,
-//                         typesOfPacks: packsTypeDocs.map(doc => doc._id),
-//                         excludedUnitsOnStore: excludedUnitsDocs,
-//                         displayInWebsite: cleanDisplayInWebsite,
-//                         inactive: cleanInactive,
-//                         commerceCategoriesOne: brandDoc?._id,
-//                         commerceCategoriesTwo: categoryDoc?._id,
-//                         commerceCategoriesThree: subCategoryDoc?._id,
-//                         storeDescription: storeDescription,
-//                         pageTitle: pageTitle,
-//                         eachBarcodes: eachBarcodes,
-//                         packBarcodes: packBarcodes
-//                     });
-
-//                     importStats.created++;
-//                     console.log(`✓ Created: ${cleanSku}`);
-//                 }
-
-//                 importStats.processed++;
-
-//             } catch (error) {
-//                 console.error(`❌ Error in row ${index + 1}:`, error.message);
-//                 importStats.errors++;
-//                 importStats.errorDetails.push({
-//                     row: index + 1,
-//                     error: error.message
-//                 });
-//             }
-//         }
-
-//         // Clean up uploaded file
-//         fs.unlinkSync(file.path);
-
-//         console.log("=== IMPORT FINISHED ===", importStats);
-//         res.status(200).json(new ApiResponse(200, { importStats }, "Import completed"));
-
-//     } catch (error) {
-//         // Clean up uploaded file in case of error
-//         if (file && fs.existsSync(file.path)) {
-//             fs.unlinkSync(file.path);
-//         }
-//         throw new ApiError(error.statusCode || 500, error.message);
-//     }
-// };
-
-// Helper function to parse CSV files
-// function parseCSVFile(filePath) {
-//     const fileContent = fs.readFileSync(filePath, 'utf8');
-//     const lines = fileContent.split('\n').filter(line => line.trim() !== '');
-
-//     // Skip the first two header rows as per your original logic
-//     const dataRows = lines.slice(2);
-//     const parsedRows = [];
-
-//     for (const row of dataRows) {
-//         // Parse CSV row manually (handling quoted fields with commas)
-//         const columns = [];
-//         let currentColumn = '';
-//         let inQuotes = false;
-
-//         for (let i = 0; i < row.length; i++) {
-//             const char = row[i];
-
-//             if (char === '"') {
-//                 inQuotes = !inQuotes;
-//             } else if (char === ',' && !inQuotes) {
-//                 columns.push(currentColumn.trim());
-//                 currentColumn = '';
-//             } else {
-//                 currentColumn += char;
-//             }
-//         }
-//         columns.push(currentColumn.trim());
-
-//         if (columns.length > 0) {
-//             parsedRows.push(columns);
-//         }
-//     }
-
-//     return parsedRows;
-// }
-
-// // Helper function to parse XLSX files
-// function parseXLSXFile(filePath) {
-//     try {
-//         const workbook = XLSX.readFile(filePath);
-//         const sheetName = workbook.SheetNames[0]; // Use the first sheet
-//         const worksheet = workbook.Sheets[sheetName];
-
-//         // Convert sheet to JSON array
-//         const jsonData = XLSX.utils.sheet_to_json(worksheet, {
-//             header: 1, // Return arrays instead of objects
-//             raw: false, // Get formatted text values
-//             defval: '' // Default value for empty cells
-//         });
-
-//         // Skip the first two header rows as per your original logic
-//         return jsonData.slice(2);
-
-//     } catch (error) {
-//         console.error('Error parsing XLSX file:', error);
-//         throw new ApiError(500, `Failed to parse XLSX file: ${error.message}`);
-//     }
-// }
-
-
-
-// Export products to CSV
-
 const exportProductsCSV = async (req, res) => {
     try {
         // Fetch all products with populated references
@@ -2239,13 +1721,14 @@ const exportProductsCSV = async (req, res) => {
             .populate('commerceCategoriesThree')
             .populate('typesOfPacks')
             .populate('excludedUnitsOnStore')
+            .populate('defaultPackType')
             .sort({ sequence: 1 });
 
         // Create CSV header rows (exactly matching the import format)
-        const headerRow1 = ',,SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,,,';
+        const headerRow1 = ',SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,Default Pack Type,Discount Category group name,,,,,,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
         // const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
-        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
 
 
 
@@ -2265,6 +1748,7 @@ const exportProductsCSV = async (req, res) => {
                 product.sellingUOMUnit || '',
                 product.stockLevel?.toString() || '0',
                 product.typesOfPacks?.map(pack => pack.name).join(',') || '',
+                product.defaultPackType?.name || '',
                 product.excludedUnitsOnStore?.map(unit => unit.name).join(',') || '',
                 product.pricingGroup?.name || '',
                 product.displayInWebsite ? 'Yes' : 'No',
@@ -2340,15 +1824,16 @@ const exportProductsByCategories = async (req, res) => {
             .populate('commerceCategoriesFour')
             .populate('typesOfPacks')
             .populate('excludedUnitsOnStore')
+            .populate('defaultPackType')
             .sort({ sequence: 1 });
 
         console.log(`Found ${products.length} products for export`);
 
         // Create CSV header rows (exactly matching the import format)
-        const headerRow1 = ',,SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,,Discount Category group name,,,,,,,,';
+        const headerRow1 = ',SKU,Product Description,Each Price,,,,Stock Level,Types of Packs,Default Pack Type,Discount Category group name,,,,,,,,';
         const headerRow2 = ',,,,,,,,,,,,,,,,,,,';
         // const headerRow3 = 'sequence,Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
-        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
+        const headerRow3 = 'Internal ID,Name,Description,Each Price of Base Price,Type,Primary Units Type,Selling UOM unit,Available,,,Excluded Units on Store,Pricing Group,Display in Web Site,Inactive,Commerce Category - Level 1,Commerce Category - Level 2,Commerce Category - Level 3,Commerce Category - Level 4,Store Description,Page Title,Each Barcodes,Pack Barcodes,taxable,compare price';
 
         // Prepare CSV content
         let csvContent = `${headerRow1}\n${headerRow2}\n${headerRow3}\n`;
@@ -2366,6 +1851,7 @@ const exportProductsByCategories = async (req, res) => {
                 product.sellingUOMUnit || '',
                 product.stockLevel?.toString() || '0',
                 product.typesOfPacks?.map(pack => pack?.name).join(',') || '',
+                product.defaultPackType?.name || '',
                 product.excludedUnitsOnStore?.map(unit => unit?.name).join(',') || '',
                 product.pricingGroup?.name || '',
                 product.displayInWebsite ? 'Yes' : 'No',
@@ -3296,6 +2782,7 @@ const getProductsByCategorySlugs = async (req, res) => {
                             as: 'packTypes'
                         }
                     },
+
                     // Unwind arrays created by lookups (preserving nulls is automatic for arrays in Mongo, but we want object or null)
                     { $addFields: { brand: { $arrayElemAt: ["$brand", 0] } } },
                     { $addFields: { category: { $arrayElemAt: ["$category", 0] } } },
@@ -3369,7 +2856,8 @@ const getProductsByCategorySlugs = async (req, res) => {
                 inactive: product.inactive,
                 // Deprecated field emulation if needed, or best seller debug info
                 isBestSeller: product.isBestSeller,
-                sellingQuantity: product.sellingQuantity
+                sellingQuantity: product.sellingQuantity,
+                defaultPackType: product.defaultPackType
             })),
             pagination: {
                 currentPage: pageNum,
@@ -3401,9 +2889,6 @@ const getProductsByCategorySlugs = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
-
-// End of getProductsByCategorySlugs
-
 
 //new search function with best seller filter
 const searchProducts = async (req, res) => {

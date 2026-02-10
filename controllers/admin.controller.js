@@ -245,7 +245,7 @@ const createNewAdmin = async (req, res) => {
 
     const { email, password, role, username } = req.body;
 
-    if ([email, password, role].some((field) => field?.trim() === "")) {
+    if ([email, role].some((field) => field?.trim() === "")) {
         throw new ApiError(400, "all fields are required")
     }
 

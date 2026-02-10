@@ -140,6 +140,11 @@ const productSchema = new mongoose.Schema(
             type: Number,
             default: null
         },
+        defaultPackType: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'PacksType',
+            default: null
+        }
 
     },
     {
