@@ -1093,7 +1093,7 @@ const updateProduct = async (req, res) => {
         const { id } = req.params;
         const updateData = req.body;
 
-        // console.log("Update data received:", updateData);
+        console.log("Update data received:", updateData);
         // console.log("Files received:", req.files);
 
         // Find product
@@ -1270,7 +1270,15 @@ const updateProduct = async (req, res) => {
             updateData.typesOfPacks = packTypesObjects;
         }
 
+        // Sanitize defaultPackType
+        if (updateData.defaultPackType === 'null' || updateData.defaultPackType === '') {
+            updateData.defaultPackType = null;
+        }
+
         if (updateData.defaultPackType) {
+            if (!mongoose.Types.ObjectId.isValid(updateData.defaultPackType)) {
+                throw new ApiError(400, `Invalid Default Pack Type ID: ${updateData.defaultPackType}`);
+            }
             const defaultPackTypeExists = await PacksType.findById(updateData.defaultPackType);
             if (!defaultPackTypeExists) {
                 throw new ApiError(400, "Default Pack Type not found");
@@ -1527,7 +1535,7 @@ const updateProduct = async (req, res) => {
             updateData.comparePrice = updateData.comparePrice === '' ? null : parseFloat(updateData.comparePrice);
         }
         if (updateData.defaultPackType) {
-            updateData.defaultPackType = updateData.defaultPackType === '' ? null : updateData.defaultPackType;
+            updateData.defaultPackType = updateData.defaultPackType === null ? null : updateData.defaultPackType;
         }
 
         delete updateData.imagesToDelete;

@@ -1036,20 +1036,49 @@ async function processChunk(chunkData) {
       const sellingUOMUnit = columns[6];
       const stockLevel = columns[7];
       const typesOfPacks = columns[8];
-      const excludedUnitsOnStore = columns[9];
-      const pricingGroupName = columns[10];
-      const displayInWebsite = columns[11];
-      const inactive = columns[12];
-      const commerceLevel1 = columns[13];
-      const commerceLevel2 = columns[14];
-      const commerceLevel3 = columns[15];
-      const commerceLevel4 = columns[16];
-      const storeDescription = columns[17];
-      const pageTitle = columns[18];
-      const eachBarcodes = columns[19];
-      const packBarcodes = columns[20];
-      const taxable = columns[21];
-      const comparePrice = columns[22];
+
+      // Process Default Pack Type
+      let defaultPackTypeId = null;
+      const defaultPackTypeName = columns[9]?.trim();
+
+      if (defaultPackTypeName && defaultPackTypeName !== '') {
+        const cacheKey = defaultPackTypeName.toLowerCase();
+        if (cache.packTypes.has(cacheKey)) {
+          defaultPackTypeId = cache.packTypes.get(cacheKey);
+        } else {
+          try {
+            const packDoc = await PacksType.findOne({
+              name: { $regex: new RegExp(`^${defaultPackTypeName}$`, "i") }
+            });
+
+            if (packDoc) {
+              cache.packTypes.set(cacheKey, packDoc._id);
+              defaultPackTypeId = packDoc._id;
+            } else {
+              // Optional: Create if not exists? For now, we only link if exists as per request "fetch it by the name"
+              // If creation is desired, it can be added here similar to parsePackTypes
+              console.log(`⚠️ Default Pack Type not found: ${defaultPackTypeName}`);
+            }
+          } catch (error) {
+            console.error(`Error looking up default pack type ${defaultPackTypeName}:`, error.message);
+          }
+        }
+      }
+
+      const excludedUnitsOnStore = columns[10];
+      const pricingGroupName = columns[11];
+      const displayInWebsite = columns[12];
+      const inactive = columns[13];
+      const commerceLevel1 = columns[14];
+      const commerceLevel2 = columns[15];
+      const commerceLevel3 = columns[16];
+      const commerceLevel4 = columns[17];
+      const storeDescription = columns[18];
+      const pageTitle = columns[19];
+      const eachBarcodes = columns[20];
+      const packBarcodes = columns[21];
+      const taxable = columns[22];
+      const comparePrice = columns[23];
 
       if (!sku || !productName || sku.trim() === '' || productName.trim() === '') {
         results.skipped++;
@@ -1169,7 +1198,8 @@ async function processChunk(chunkData) {
         path: cleanPath,
         taxable: cleanTaxable,
         taxPercentages: taxPercentages,
-        comparePrice: cleanComparePrice
+        comparePrice: cleanComparePrice,
+        defaultPackType: defaultPackTypeId
       };
 
       // ✅ Check if product exists (from cache)
