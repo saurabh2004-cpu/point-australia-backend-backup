@@ -1037,7 +1037,7 @@ async function processChunk(chunkData) {
       const stockLevel = columns[7];
       const typesOfPacks = columns[8];
 
-      // Process Default Pack Type
+      // Process Default Pack Type  
       let defaultPackTypeId = null;
       const defaultPackTypeName = columns[9]?.trim();
 
