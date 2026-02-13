@@ -489,8 +489,21 @@ const deleteUser = async (req, res) => {
 };
 
 const getUser = async (req, res) => {
+    console.log("get customer requesttt ", req.params.id)
+    const Id = req.params.id
     try {
-        const user = await User.findById(req.params.id);
+
+        let user = null
+        if (mongoose.Types.ObjectId.isValid(Id)) {
+            user = await User.findById(Id);
+        }
+
+        if (!user) {
+            user = await User.findOne({
+                customerId: Id
+            })
+        }
+
         if (!user) {
             throw new ApiError(404, "User not found");
         }

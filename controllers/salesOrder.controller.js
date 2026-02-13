@@ -2333,10 +2333,7 @@ const getProductsBySalesOrderNumberDashboard = async (req, res) => {
 // Update a sales order
 const updateSalesOrder = async (req, res) => {
 
-    // const {}
     try {
-
-        console.log("req.body", req.body)
         const {
             customerName,
             salesChannel,
@@ -2345,6 +2342,8 @@ const updateSalesOrder = async (req, res) => {
             trackingNumber,
             date,
             deliveryVendor,
+            comments,
+            shippingRate
         } = req.body;
         // delete req.body.deliveryVendor;
 
@@ -2357,6 +2356,7 @@ const updateSalesOrder = async (req, res) => {
                 shippingAddress,
                 trackingNumber,
                 date,
+                comments
             },
             { new: true, runValidators: true }
         );
@@ -2370,11 +2370,101 @@ const updateSalesOrder = async (req, res) => {
             return res.json(new ApiResponse(404, null, "Sales order not found"));
         }
 
+        // STEP: Handle shippingRate update and recalculate totals
+        if (shippingRate !== undefined) {
+            const documentNumber = req.params.id;
+
+            // Fetch all orders with the same documentNumber
+            const allOrdersWithSameDoc = await SalesOrder.find({
+                documentNumber: documentNumber
+            });
+
+            if (allOrdersWithSameDoc.length === 0) {
+                return res.json(new ApiResponse(404, null, "No sales orders found with this document number"));
+            }
+
+            // Calculate cumulative subtotal from all items
+            let cumulativeSubTotal = 0;
+            let taxPercentageToUse = 0;
+            let hasTaxableItems = false;
+
+            for (const order of allOrdersWithSameDoc) {
+                // Calculate item-level subtotal
+                const itemSubTotal = parseFloat(order.unitsQuantity || 0) *
+                    parseFloat(order.packQuantity || 0) *
+                    parseFloat(order.amount || 0);
+
+                // Get tax info from the product or product group
+                let taxable = false;
+                let taxPercentages = 0;
+
+                if (order.isProductGroup) {
+                    const productGroup = await ProductGroup.findOne({ sku: order.itemSku });
+                    if (productGroup) {
+                        taxable = productGroup.taxable || false;
+                        taxPercentages = productGroup.taxPercentages || 0;
+                    }
+                } else {
+                    const product = await Product.findOne({ sku: order.itemSku });
+                    if (product) {
+                        taxable = product.taxable || false;
+                        taxPercentages = product.taxPercentages || 0;
+                    }
+                }
+
+                // Store tax percentage from first taxable item (for shipping rate tax)
+                if (taxable && taxPercentages > 0 && !hasTaxableItems) {
+                    taxPercentageToUse = taxPercentages;
+                    hasTaxableItems = true;
+                }
+
+                // Add to cumulative subtotal
+                cumulativeSubTotal += itemSubTotal;
+            }
+
+            // Apply tax on (subTotal + shippingRate)
+            const newShippingRate = parseFloat(shippingRate);
+            const taxableBase = cumulativeSubTotal + newShippingRate;
+
+            // Calculate total tax amount (applied on subtotal + shipping)
+            let cumulativeTaxAmount = 0;
+            if (hasTaxableItems && taxPercentageToUse > 0) {
+                cumulativeTaxAmount = (taxableBase * taxPercentageToUse) / 100;
+            }
+
+            // Calculate final total: subtotal + shippingRate + tax
+            const cumulativeTotalAmount = cumulativeSubTotal + newShippingRate + cumulativeTaxAmount;
+
+            console.log("Shipping rate recalculation (tax on subtotal + shipping):", {
+                cumulativeSubTotal,
+                newShippingRate,
+                taxableBase,
+                taxPercentageToUse,
+                cumulativeTaxAmount,
+                cumulativeTotalAmount
+            });
+
+            // Update ALL entries with the same documentNumber with synchronized values
+            await SalesOrder.updateMany(
+                { documentNumber: documentNumber },
+                {
+                    subTotal: cumulativeSubTotal,
+                    taxAmount: cumulativeTaxAmount,
+                    shippingRate: newShippingRate,
+                    totalAmount: cumulativeTotalAmount,
+                    finalAmount: cumulativeTotalAmount
+                }
+            );
+
+            console.log(`Updated ${allOrdersWithSameDoc.length} orders with new shipping rate and recalculated totals`);
+        }
+
         res.json(new ApiResponse(200, salesOrder, "Sales order updated successfully"));
     } catch (error) {
         throw new ApiError(error.statusCode || 500, error.message || "Internal server error");
     }
 };
+
 
 // const updateSalesOrderItem = async (req, res) => {
 //     try {
