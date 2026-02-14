@@ -407,6 +407,7 @@ export const getCurrentSalesRep = async (req, res) => {
         throw new ApiError(error.statusCode || 500, error.message || "Failed to retrieve sales representative");
     }
 };
+
 export const getCurrentUser = async (req, res) => {
 
     try {

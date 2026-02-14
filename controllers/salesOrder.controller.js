@@ -1277,21 +1277,21 @@ const createBulkSalesOrder = async (req, res) => {
         console.log(`Total processing time: ${totalTime}ms (${(totalTime / items.length).toFixed(2)}ms per item)`);
 
         // Send email asynchronously
-        // sendMail(
-        //     'Sales Order Created',
-        //     customerDoc.customerEmail,
-        //     buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
-        //         documentNumber, customerName: customerDoc.customerName, salesChannel, date,
-        //         trackingNumber, customerPO, shippingAddress,
-        //         billingAddress, comments,
-        //         summary: {
-        //             individualProducts: items.filter(i => !i.productGroup).length,
-        //             productGroups: items.filter(i => i.productGroup).length,
-        //             totalOrders: savedOrders.length
-        //         },
-        //         items: salesOrders,
-        //     })
-        // ).catch(err => console.error('Email error:', err));
+        sendMail(
+            'Sales Order Created',
+            customerDoc.customerEmail,
+            buildBulkSalesOrderCreatedHtmlTemplate(savedOrders, {
+                documentNumber, customerName: customerDoc.customerName, salesChannel, date,
+                trackingNumber, customerPO, shippingAddress,
+                billingAddress, comments,
+                summary: {
+                    individualProducts: items.filter(i => !i.productGroup).length,
+                    productGroups: items.filter(i => i.productGroup).length,
+                    totalOrders: savedOrders.length
+                },
+                items: salesOrders,
+            })
+        ).catch(err => console.error('Email error:', err));
 
         const responseData = {
             orders: savedOrders,
